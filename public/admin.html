@@ -11,9 +11,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="css/admin.css">
+    <link rel="stylesheet" href="css/admin.css?v=admin-ai-auto-20261129">
 </head>
 
 <body>
@@ -57,6 +57,11 @@
                 <a href="#suspicious" class="nav-link">
                     <span>⚑</span> Suspicious Reports
                     <span class="nav-count" id="suspiciousCount">2</span>
+                </a>
+
+                <a href="#duplicates" class="nav-link">
+                    <span>⧉</span> Duplicate Dashboard
+                    <span class="nav-count" id="duplicateSuggestionCount">0</span>
                 </a>
 
                 <a href="#activity" class="nav-link">
@@ -116,6 +121,11 @@
 
                 <div class="topbar-right">
 
+                    <button type="button" class="admin-ui-toggle" id="adminLanguageToggle" aria-label="Switch to Bangla" title="Switch language">বাংলা</button>
+                    <button type="button" class="admin-ui-toggle theme-toggle" id="adminThemeToggle" aria-label="Switch to dark theme" title="Change color theme">☾</button>
+
+                    <button type="button" class="admin-refresh-btn" id="refreshAdmin" aria-label="Refresh dashboard">↻ <span>Refresh</span></button>
+
                     <div class="system-status">
                         <span class="online-dot"></span>
                         System Online
@@ -143,58 +153,69 @@
 
                 </div>
 
+                <div class="admin-inspiration">
+                    <div class="inspiration-copy">
+                        <span class="inspiration-eyebrow"><span class="inspiration-spark">✦</span> COMMUNITY IMPACT</span>
+                        <blockquote>“Every report resolved is one more step toward a better city.”</blockquote>
+                        <p>Review with care. Route with purpose.</p>
+                        <small>— Civic Fix Admin Team</small>
+                        <div class="inspiration-tags"><span>Review</span><b>·</b><span>Route</span><b>·</b><span>Resolve</span></div>
+                    </div>
+                    <img src="images/how-to-use.png" alt="Citizens report neighborhood problems and city teams repair them" class="inspiration-image">
+                </div>
+
 
                 <!-- STATISTICS -->
 
                 <div class="stats-grid">
 
-                    <div class="stat-card">
+                    <div class="stat-card clickable-stat" role="button" tabindex="0" data-status-filter="all" title="Show all reports">
 
                         <div class="stat-top">
                             <span>Total Reports</span>
                             <span class="stat-icon blue">▤</span>
                         </div>
 
-                        <h2 id="totalReports">6</h2>
+                        <h2 id="totalReports">0</h2>
                         <small>All submitted reports</small>
 
                     </div>
 
 
-                    <div class="stat-card">
+                    <div class="stat-card clickable-stat" role="button" tabindex="0" data-status-filter="Pending Review" title="Filter pending reports">
 
                         <div class="stat-top">
                             <span>Pending Review</span>
                             <span class="stat-icon orange">◷</span>
                         </div>
 
-                        <h2 id="pendingReports">4</h2>
+                        <h2 id="pendingReports">0</h2>
                         <small>Waiting for admin review</small>
 
                     </div>
 
 
-                    <div class="stat-card">
+                    <div class="stat-card clickable-stat" role="button" tabindex="0" data-status-filter="Forwarded" title="Filter forwarded reports">
 
                         <div class="stat-top">
                             <span>Forwarded</span>
                             <span class="stat-icon green">↗</span>
                         </div>
 
-                        <h2 id="forwardedReports">1</h2>
+                        <h2 id="forwardedReports">0</h2>
                         <small>Sent to institutions</small>
 
                     </div>
 
 
-                    <div class="stat-card">
+                    <div class="stat-card clickable-stat" role="button" tabindex="0" data-status-filter="flagged" title="Review flagged reports">
 
                         <div class="stat-top">
                             <span>Flagged Reports</span>
                             <span class="stat-icon red">⚑</span>
                         </div>
 
-                        <h2 id="flaggedReports">2</h2>
+                        <h2 id="flaggedReports">0</h2>
                         <small>Require additional checking</small>
 
                     </div>
@@ -230,6 +251,7 @@
                                         <th>Report ID</th>
                                         <th>Issue</th>
                                         <th>Priority</th>
+                                        <th>AI Confidence</th>
                                         <th>Status</th>
                                         <th>Action</th>
                                     </tr>
@@ -263,7 +285,7 @@
                             <span class="summary-dot orange"></span>
 
                             <div>
-                                <strong id="aiPending">4 reports</strong>
+                                <strong id="aiPending">0 reports</strong>
                                 <small>Awaiting admin verification</small>
                             </div>
                         </div>
@@ -272,7 +294,7 @@
                             <span class="summary-dot red"></span>
 
                             <div>
-                                <strong id="aiFlagged">2 reports</strong>
+                                <strong id="aiFlagged">0 reports</strong>
                                 <small>Potentially suspicious or duplicate</small>
                             </div>
                         </div>
@@ -281,14 +303,15 @@
                             <span class="summary-dot green"></span>
 
                             <div>
-                                <strong>AI Assistance</strong>
-                                <small>Suggestions require admin confirmation</small>
+                                <strong>Automatic AI analysis</strong>
+                                <small>New reports are analyzed after submission; admins review suggestions</small>
                             </div>
                         </div>
 
                         <a href="#reports" class="ai-review-link">
                             Review Reports →
                         </a>
+                        <button type="button" class="action-btn" id="queueUnprocessedReports">Analyze older and stuck reports</button>
 
                     </div>
 
@@ -308,33 +331,7 @@
 
                     </div>
 
-                    <div class="institution-grid">
-
-                        <div class="institution-item">
-                            <div class="institution-icon">🏙️</div>
-                            <div>
-                                <strong>City Corporation</strong>
-                                <small>Roads, drainage and waste management</small>
-                            </div>
-                        </div>
-
-                        <div class="institution-item">
-                            <div class="institution-icon">💧</div>
-                            <div>
-                                <strong>WASA</strong>
-                                <small>Water supply and sewerage</small>
-                            </div>
-                        </div>
-
-                        <div class="institution-item">
-                            <div class="institution-icon">⚡</div>
-                            <div>
-                                <strong>Palli Bidyut</strong>
-                                <small>Electricity supply and outages</small>
-                            </div>
-                        </div>
-
-                    </div>
+                    <div class="institution-grid" id="institutionGrid"></div>
 
                 </div>
 
@@ -372,8 +369,14 @@
                         <select id="statusFilter">
                             <option value="all">All Statuses</option>
                             <option value="Pending Review">Pending Review</option>
+                            <option value="Under Review">Under Review</option>
+                            <option value="In Progress">In Progress</option>
                             <option value="Forwarded">Forwarded</option>
+                            <option value="Resolved">Resolved</option>
+                            <option value="Reopened">Reopened</option>
                             <option value="Rejected">Rejected</option>
+                            <option value="Closed">Closed</option>
+                            <option value="On Hold">On Hold</option>
                         </select>
 
                         <select id="priorityFilter">
@@ -381,6 +384,21 @@
                             <option value="High">High Priority</option>
                             <option value="Medium">Medium Priority</option>
                             <option value="Low">Low Priority</option>
+                        </select>
+
+                        <select id="confidenceFilter" aria-label="Filter by AI confidence">
+                            <option value="all">All AI confidence</option>
+                            <option value="high">High confidence · 80%+</option>
+                            <option value="medium">Medium confidence · 60–79%</option>
+                            <option value="low">Low confidence · below 60%</option>
+                            <option value="none">Not analyzed</option>
+                        </select>
+
+                        <select id="sortFilter" aria-label="Sort reports">
+                            <option value="newest">Newest first</option>
+                            <option value="oldest">Oldest first</option>
+                            <option value="priority">Highest priority</option>
+                            <option value="low_confidence">Lowest AI confidence</option>
                         </select>
 
                     </div>
@@ -397,6 +415,7 @@
                                     <th>Issue</th>
                                     <th>Category</th>
                                     <th>AI Priority</th>
+                                    <th>AI Confidence</th>
                                     <th>AI Flag</th>
                                     <th>Status</th>
                                     <th>Action</th>
@@ -447,6 +466,45 @@
             </section>
 
 
+            <!-- DUPLICATE REVIEW DASHBOARD -->
+
+            <section class="page-section duplicate-section" id="duplicates">
+
+                <div class="section-title">
+                    <div>
+                        <h1>Duplicate Dashboard</h1>
+                        <p>Review AI matches and confirm which reports belong together.</p>
+                    </div>
+                    <button type="button" class="admin-refresh-btn" id="refreshDuplicates">↻ Refresh</button>
+                </div>
+
+                <div class="panel duplicate-panel">
+                    <div class="panel-header">
+                        <div>
+                            <h3>Needs your review</h3>
+                            <p>AI suggestions stay separate until an admin confirms the match.</p>
+                        </div>
+                    </div>
+                    <div id="duplicateSuggestions" class="duplicate-list" aria-live="polite">
+                        <p class="empty-state">Loading duplicate suggestions…</p>
+                    </div>
+                </div>
+
+                <div class="panel duplicate-panel">
+                    <div class="panel-header">
+                        <div>
+                            <h3>Confirmed duplicate groups</h3>
+                            <p>Linked reports are shown together in the assigned institution's portal.</p>
+                        </div>
+                    </div>
+                    <div id="confirmedDuplicateGroups" class="duplicate-list" aria-live="polite">
+                        <p class="empty-state">Loading confirmed groups…</p>
+                    </div>
+                </div>
+
+            </section>
+
+
             <!-- ACTIVITY HISTORY -->
 
             <section class="page-section activity-section" id="activity">
@@ -470,7 +528,7 @@
             <!-- FOOTER -->
 
             <footer class="admin-footer">
-                Civic Fix Admin Workspace · Frontend Demonstration
+                Civic Fix Admin Workspace · Connected to Civic Fix database
             </footer>
 
         </main>
@@ -530,6 +588,11 @@
 
                 </div>
 
+                <div class="modal-images-section" id="modalImagesSection" hidden>
+                    <h4>Report photos</h4>
+                    <div class="modal-images" id="modalImages"></div>
+                </div>
+
 
                 <div class="ai-analysis-box">
 
@@ -561,7 +624,19 @@
                             <strong id="modalFlag"></strong>
                         </div>
 
+                        <div>
+                            <small>Suggested Institution</small>
+                            <strong id="modalSuggestedInstitution"></strong>
+                        </div>
+
                     </div>
+
+                    <p class="confidence-note">Confidence describes how certain the AI is about its suggestion; it does not confirm whether the report is valid.</p>
+
+                    <p class="confidence-note" id="modalAIStatus">Analysis has not run yet.</p>
+                    <button class="action-btn" type="button" id="analyzeReportBtn">Analyze report with AI</button>
+
+                    <p class="ai-explanation" id="modalImageAnalysis" hidden></p>
 
                     <p class="ai-explanation" id="modalAIExplanation"></p>
 
@@ -570,24 +645,31 @@
 
                 <div class="routing-area">
 
-                    <h3>Admin Decision</h3>
+                    <h3>Review and update</h3>
+
+                    <label for="statusSelect">Report status</label>
+                    <select id="statusSelect">
+                        <option value="pending">Pending review</option>
+                        <option value="under_review">Under review</option>
+                        <option value="forwarded">Forwarded</option>
+                        <option value="in_progress">In progress</option>
+                        <option value="resolved">Resolved</option>
+                        <option value="reopened">Reopened</option>
+                        <option value="on_hold">On hold</option>
+                        <option value="rejected">Rejected</option>
+                        <option value="closed">Closed</option>
+                    </select>
 
                     <label for="institutionSelect">Select Responsible Institution</label>
 
                     <select id="institutionSelect">
 
-                        <option value="">Choose an institution</option>
-
-                        <option value="City Corporation">City Corporation</option>
-
-                        <option value="WASA">WASA</option>
-
-                        <option value="Palli Bidyut">Palli Bidyut</option>
+                        <option value="">Loading institutions…</option>
 
                     </select>
 
                     <p class="routing-help">
-                        Verify the AI suggestion and select the correct institution before forwarding.
+                        Review the AI institution suggestion above, then select the responsible institution. Forwarding the report still requires you to choose an institution.
                     </p>
 
                 </div>
@@ -601,8 +683,8 @@
                     Reject Report
                 </button>
 
-                <button class="action-btn forward-btn" id="forwardBtn">
-                    Forward to Institution →
+                <button class="action-btn forward-btn" id="saveStatusBtn">
+                    Save status
                 </button>
 
             </div>
@@ -611,8 +693,11 @@
 
     </div>
 
+    <div class="admin-toast" id="adminToast" role="status" aria-live="polite" hidden></div>
 
-    <script src="js/admin.js"></script>
+
+    <script src="js/admin.js?v=admin-ai-auto-20261129"></script>
+    <script src="js/admin-ui.js?v=admin-themes-bn-20261118"></script>
 
 </body>
 </html>

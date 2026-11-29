@@ -126,7 +126,8 @@ let selectedRole =
 
 if (
     selectedRole !== "citizen" &&
-    selectedRole !== "admin"
+    selectedRole !== "admin" &&
+    selectedRole !== "institution"
 ) {
 
     // Default role
@@ -225,6 +226,18 @@ function setupPortalDesign() {
         methodToggle.hidden = true;
         googleLoginSection.hidden = true;
 
+    } else if (selectedRole === "institution") {
+        document.title = "City Corporation Portal Login | Civic Fix";
+        loginPortalIcon.textContent = "🏛️";
+        loginTitle.textContent = "Institution Login";
+        loginSubtitle.textContent = "Sign in to manage assigned civic reports.";
+        portalTag.textContent = "CITY CORPORATION PORTAL";
+        portalTitle.textContent = "Resolve issues. Keep citizens informed.";
+        portalDescription.textContent = "Review assigned complaints, track response deadlines, and submit completed work for citizen confirmation.";
+        loginButtonText.textContent = "Login as Institution";
+        methodToggle.hidden = true;
+        googleLoginSection.hidden = true;
+
     }
 
 }
@@ -257,7 +270,7 @@ setLoginMethod("email");
 
 function applyLoginLanguage() {
     document.documentElement.lang = currentLanguage;
-    document.title = currentLanguage === "bn" ? "লগইন | Civic Fix" : (selectedRole === "admin" ? "Admin Login | Civic Fix" : "Citizen Login | Civic Fix");
+    document.title = currentLanguage === "bn" ? "লগইন | Civic Fix" : (selectedRole === "admin" ? "Admin Login | Civic Fix" : selectedRole === "institution" ? "City Corporation Portal Login | Civic Fix" : "Citizen Login | Civic Fix");
     document.querySelector(".back-link").textContent = t("back");
     document.querySelector(".feature-list .feature-item:nth-child(1) span:last-child").textContent = t("secure");
     document.querySelector(".feature-list .feature-item:nth-child(2) span:last-child").textContent = t("track");
@@ -280,12 +293,12 @@ function applyLoginLanguage() {
     const prompt = document.querySelector(".login-register-prompt");
     prompt.firstChild.textContent = `${t("newHere")} `;
     prompt.querySelector("a").textContent = t("create");
-    portalTag.textContent = selectedRole === "admin" ? t("adminTag") : t("citizenTag");
+    portalTag.textContent = selectedRole === "admin" ? t("adminTag") : selectedRole === "institution" ? "CITY CORPORATION PORTAL" : t("citizenTag");
     portalTitle.textContent = selectedRole === "admin" ? t("adminTitle") : t("citizenTitle");
     portalDescription.textContent = selectedRole === "admin" ? t("adminDesc") : t("citizenDesc");
-    loginTitle.textContent = selectedRole === "admin" ? t("adminLogin") : t("citizenLogin");
-    loginSubtitle.textContent = selectedRole === "admin" ? t("adminSubtitle") : t("citizenSubtitle");
-    loginButtonText.textContent = selectedRole === "admin" ? t("loginAdmin") : t("loginCitizen");
+    loginTitle.textContent = selectedRole === "admin" ? t("adminLogin") : selectedRole === "institution" ? "Institution Login" : t("citizenLogin");
+    loginSubtitle.textContent = selectedRole === "admin" ? t("adminSubtitle") : selectedRole === "institution" ? "Sign in to manage assigned civic reports." : t("citizenSubtitle");
+    loginButtonText.textContent = selectedRole === "admin" ? t("loginAdmin") : selectedRole === "institution" ? "Login as Institution" : t("loginCitizen");
     document.getElementById("languageToggle").textContent = t("language");
     document.getElementById("languageToggle").setAttribute("aria-label", currentLanguage === "en" ? "Switch language to Bangla" : "Switch language to English");
     setLoginMethod(loginMethod);
@@ -580,6 +593,10 @@ loginForm.addEventListener(
                     600
                 );
 
+            }
+
+            else if (data.user.role === "institution") {
+                window.setTimeout(() => { window.location.href = "/institution.html"; }, 600);
             }
 
 

@@ -132,10 +132,10 @@ function getFriendlyStatus(status) {
         under_review: "Under review",
         forwarded: "Forwarded",
         in_progress: "In progress",
-        resolved: "Resolved",
+        resolved: "Awaiting confirmation",
         reopened: "Reopened",
         rejected: "Rejected",
-        closed: "Closed",
+        closed: "Solved",
         on_hold: "On hold"
     };
 
@@ -150,10 +150,10 @@ function getTranslatedStatus(status) {
         "Under review": "যাচাই হচ্ছে",
         "Forwarded": "পাঠানো হয়েছে",
         "In progress": "কাজ চলছে",
-        "Resolved": "সমাধান হয়েছে",
+        "Awaiting confirmation": "নাগরিকের নিশ্চিতকরণ অপেক্ষমাণ",
         "Reopened": "পুনরায় খোলা হয়েছে",
         "Rejected": "বাতিল করা হয়েছে",
-        "Closed": "বন্ধ হয়েছে",
+        "Solved": "সমাধান নিশ্চিত হয়েছে",
         "On hold": "স্থগিত রয়েছে"
     };
 
@@ -171,6 +171,31 @@ function getStatusClass(status) {
     if (value === "reopened") return "reopened";
 
     return "forwarded";
+}
+
+function renderReportTimeline(status) {
+    const normalized = getFriendlyStatus(status).toLowerCase();
+    const rejected = normalized === "rejected";
+    let stage = 0;
+    if (["forwarded"].includes(normalized)) stage = 1;
+    if (["in progress", "reopened", "on hold"].includes(normalized)) stage = 2;
+    if (["awaiting confirmation", "solved", "resolved", "closed"].includes(normalized)) stage = 3;
+    if (rejected) stage = 3;
+
+    const labels = currentLanguage === "bn"
+        ? ["জমা", "পাঠানো", "কাজ চলছে", rejected ? "বাতিল" : "সমাধান"]
+        : ["Submitted", "Forwarded", "In progress", rejected ? "Rejected" : "Resolved"];
+    const spoken = labels.slice(0, stage + 1).join(", ");
+
+    return `<div class="report-timeline" role="img" aria-label="${escapeHTML(spoken)}">
+        ${labels.map((label, index) => `
+            <div class="report-timeline-step">
+                <span class="report-timeline-dot${index <= stage && (index < 3 || !rejected) ? " is-complete" : ""}${index === stage && !rejected ? " is-current" : ""}${index === 3 && rejected ? " is-rejected" : ""}"></span>
+                <span class="report-timeline-label${index <= stage && (index < 3 || !rejected) ? " is-complete" : ""}${index === 3 && rejected ? " is-rejected" : ""}">${escapeHTML(label)}</span>
+            </div>
+            ${index < labels.length - 1 ? `<span class="report-timeline-connector${index < stage ? " is-complete" : ""}${index === 2 && rejected ? " is-rejected" : ""}"></span>` : ""}
+        `).join("")}
+    </div>`;
 }
 
 function normalizeReport(report) {
@@ -1232,6 +1257,7 @@ function renderRecentReports() {
             <div class="mini-report-info">
                 <strong>${escapeHTML(report.title)}</strong>
                 <small>${escapeHTML(report.id)} · ${escapeHTML(report.date)}</small>
+                ${renderReportTimeline(report.status)}
                 ${renderReportImages(report.images)}
             </div>
 
@@ -1296,9 +1322,13 @@ function renderAllReports() {
                 <strong>${escapeHTML(report.title)}</strong>
                 <p>${escapeHTML(report.category)} · ${escapeHTML(report.location)}</p>
                 <p>${escapeHTML(report.id)} · ${escapeHTML(report.date)}</p>
+                ${renderReportTimeline(report.status)}
                 ${report.description
                     ? `<p class="citizen-report-description">${escapeHTML(report.description)}</p>`
                     : ""}
+                ${report.resolution_note ? `<p class="citizen-report-description"><strong>Institution update:</strong> ${escapeHTML(report.resolution_note)}</p>` : ""}
+                ${report.response_due_at && !["closed", "rejected"].includes(String(report.status).toLowerCase()) ? `<p class="citizen-report-description">Response deadline: ${escapeHTML(formatDate(report.response_due_at))} · ${escapeHTML(report.response_priority || "standard")} priority</p>` : ""}
+                ${report.status === "Awaiting confirmation" && report.citizen_decision === "pending" ? `<div class="citizen-confirm-resolution"><strong>Has this issue been fixed?</strong><button type="button" onclick="confirmReportResolution(${Number(report.report_id)}, true)">Yes, mark solved</button><button type="button" onclick="confirmReportResolution(${Number(report.report_id)}, false)">No, reopen</button></div>` : ""}
                 ${renderReportImages(report.images)}
             </div>
 
@@ -1310,6 +1340,22 @@ function renderAllReports() {
         </article>
     `).join("");
 }
+
+async function confirmReportResolution(reportId, accepted) {
+    try {
+        const response = await fetch(`${API_URL}/reports/${reportId}/confirmation`, {
+            method: "PATCH", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ accepted })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || "Could not save your response.");
+        showToast(data.message);
+        await loadCitizenReports();
+    } catch (error) {
+        showToast(error.message || "Could not save your response.");
+    }
+}
+window.confirmReportResolution = confirmReportResolution;
 
 
 /* =========================================================

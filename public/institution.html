@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7f8">
+  <title>City Corporation Portal | Civic Fix</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+  <link rel="stylesheet" href="css/institution.css?v=duplicate-groups-20261129">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Civic Fix home"><span class="brand-mark">C</span><span class="brand-word">Civic<span>Fix</span></span></a>
+      <div class="topbar-right">
+        <span class="workspace-label"><span class="online-dot"></span> Institution workspace</span>
+        <span class="topbar-divider"></span>
+        <div class="identity"><span class="identity-avatar" aria-hidden="true">⌂</span><span id="institutionName">Institution</span></div>
+        <button class="signout" id="logoutButton" type="button"><span aria-hidden="true">↗</span> Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="eyebrow-line"></span> CITY CORPORATION PORTAL</div>
+        <h1>Good work starts<br><span>with a clear response.</span></h1>
+        <p>Manage community reports, stay ahead of deadlines, and keep every citizen informed.</p>
+        <div class="hero-foot"><span class="hero-foot-icon">✓</span> Every update is shared with the citizen who reported it.</div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+        <div class="art-building"><div class="building-roof"></div><div class="building-body"><div class="building-columns"><i></i><i></i><i></i><i></i></div><div class="building-door"></div></div><div class="building-base"></div></div>
+        <div class="art-check"><span>✓</span><small>Community<br>care</small></div>
+        <div class="art-leaf leaf-one">✳</div><div class="art-leaf leaf-two">✳</div>
+      </div>
+      <div class="hero-glow"></div>
+    </section>
+
+    <section class="stats" aria-label="Report summary">
+      <article class="stat-card stat-assigned"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3.75h7l4 4v12.5H7a2 2 0 0 1-2-2v-12.5a2 2 0 0 1 2-2Z"/><path d="M14 3.75v4h4M8.5 12h6M8.5 15.5h6"/></svg></span><div><small>Assigned to you</small><strong id="assignedCount">—</strong><span class="stat-caption">Total reports in your queue</span></div></article>
+      <article class="stat-card stat-progress"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/><path d="M12 7v5l3.5 2M16.5 3.5h4v4"/></svg></span><div><small>Work in progress</small><strong id="progressCount">—</strong><span class="stat-caption">Your team is working on these</span></div></article>
+      <article class="stat-card stat-awaiting"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5h16v11H9l-5 3v-14Z"/><path d="m9 11.5 2 2 4-4"/></svg></span><div><small>Awaiting citizen</small><strong id="awaitingCount">—</strong><span class="stat-caption">Fixes sent for confirmation</span></div></article>
+      <article class="stat-card stat-overdue"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2M12 2v1.5"/></svg></span><div><small>Past deadline</small><strong id="overdueCount">—</strong><span class="stat-caption">Reports needing attention</span></div></article>
+    </section>
+
+    <section class="reports-section">
+      <div class="section-heading"><div><div class="eyebrow muted-eyebrow">YOUR WORK QUEUE</div><h2>Community reports</h2><p>Prioritize urgent issues and keep each report moving.</p></div><button class="refresh" id="refreshButton" type="button"><span aria-hidden="true">↻</span> Refresh</button></div>
+      <div class="toolbar">
+        <label class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg><input id="reportSearch" type="search" placeholder="Search reports or locations" aria-label="Search reports or locations"></label>
+        <label class="filter-label" for="statusFilter">Filter</label>
+        <select id="statusFilter"><option value="all">All reports</option><option value="open">Needs action</option><option value="resolved">Awaiting citizen</option><option value="closed">Solved</option></select>
+        <span id="message" class="message" role="status" aria-live="polite"></span>
+      </div>
+      <section id="reportList" class="report-list" aria-live="polite"><div class="empty">Loading assigned reports…</div></section>
+    </section>
+    <footer class="page-footer"><span class="footer-mark">C</span><span>Civic Fix <i>·</i> City Corporation workspace</span><span class="footer-secure"><span>●</span> Secure portal</span></footer>
+  </main>
+
+  <dialog id="reportDetailsDialog" class="details-dialog" aria-labelledby="detailTitle">
+    <div class="details-content">
+      <button class="dialog-close" id="closeDetails" type="button" aria-label="Close report details">×</button>
+      <div id="detailBadges" class="detail-badges"></div>
+      <h2 id="detailTitle">Report details</h2>
+      <p id="detailCategory" class="detail-category"></p>
+      <div class="detail-location"><span class="detail-panel-icon" aria-hidden="true">⌖</span><div><small>REPORTED LOCATION</small><p id="detailLocation"></p></div></div>
+      <div class="detail-map-wrap"><div id="detailLocationMap" role="region" aria-label="Map showing the reported problem location"></div><div class="map-caption"><span class="map-pin-dot"></span><span id="mapCaption">Problem location</span><a id="openMapLink" href="#" target="_blank" rel="noopener noreferrer">Open map ↗</a></div></div>
+      <section class="detail-description"><h3>Problem description</h3><p id="detailDescription"></p></section>
+      <figure id="detailPhotoWrap" class="detail-photo-wrap" hidden><img id="detailPhoto" alt="Photo attached to this report"><figcaption>Photo submitted with the report</figcaption></figure>
+      <section id="detailResolutionWrap" class="detail-resolution" hidden><h3>Resolution update</h3><p id="detailResolution"></p></section>
+      <div class="detail-meta"><div><small>REPORTED BY</small><strong id="detailCitizen"></strong></div><div><small>ASSIGNED</small><strong id="detailAssigned"></strong></div><div><small>RESPONSE DEADLINE</small><strong id="detailDue"></strong></div></div>
+      <div class="detail-actions"><button class="secondary" id="detailProgressButton" type="button">Mark in progress</button><button class="primary" id="detailResolveButton" type="button">Submit resolution <span>→</span></button></div>
+    </div>
+  </dialog>
+
+  <dialog id="resolutionDialog">
+    <form method="dialog" id="resolutionForm">
+      <button class="dialog-close" value="cancel" aria-label="Close">×</button>
+      <span class="dialog-icon" aria-hidden="true">✓</span>
+      <span class="eyebrow muted-eyebrow">CLOSE THE LOOP</span>
+      <h2>Share the completed work</h2>
+      <p id="resolutionTitle" class="dialog-report-title"></p>
+      <label for="resolutionNote">What did your team do?</label>
+      <textarea id="resolutionNote" minlength="10" maxlength="2000" required placeholder="Describe the work completed and where it was done."></textarea>
+      <div class="dialog-hint"><span>i</span> The citizen will receive this update and confirm whether the issue is solved.</div>
+      <div class="dialog-actions"><button class="secondary" value="cancel">Cancel</button><button class="primary" id="submitResolution" value="submit">Send for confirmation <span>→</span></button></div>
+    </form>
+  </dialog>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+  <script src="js/institution.js?v=duplicate-groups-20261129"></script>
+</body>
+</html>

@@ -4,6 +4,7 @@ uploads/
 .DS_Store
 Thumbs.db
 env
+.expo-cli-home/
 config/env
 .env
 .env.*
