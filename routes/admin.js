@@ -9,7 +9,7 @@ const userId = req => Number(req.session.user.user_id);
 
 async function getReport(id) {
         const [rows] = await db.query(
-        `SELECT r.report_id, r.tracking_code, r.title, r.description, r.category,
+        `SELECT r.report_id, CONCAT('CF-', r.report_id) AS tracking_code, r.title, r.description, r.category,
                 r.location, r.latitude, r.longitude, r.status, r.created_at,
                 r.user_id, u.full_name AS citizen_name, u.username AS citizen_username,
                 a.institution_id, a.priority, i.institution_name,
@@ -36,7 +36,7 @@ async function getReport(id) {
 router.get("/reports", async (req, res) => {
     try {
         const [reports] = await db.query(
-            `SELECT r.report_id, r.tracking_code, r.title, r.description, r.category,
+            `SELECT r.report_id, CONCAT('CF-', r.report_id) AS tracking_code, r.title, r.description, r.category,
                     r.location, r.latitude, r.longitude, r.status, r.created_at,
                     r.user_id, u.full_name AS citizen_name, u.username AS citizen_username,
                     a.institution_id, a.priority, i.institution_name,
@@ -378,8 +378,8 @@ router.get("/duplicate-suggestions", async (_req, res) => {
     try {
         const [suggestions] = await db.query(
             `SELECT s.report_id, s.possible_duplicate_report_id AS candidate_report_id,
-                    s.confidence_score, s.explanation, r.tracking_code, r.title, r.category, r.location, r.description,
-                    d.tracking_code AS candidate_tracking_code, d.title AS candidate_title,
+                    s.confidence_score, s.explanation, CONCAT('CF-', r.report_id) AS tracking_code, r.title, r.category, r.location, r.description,
+                    CONCAT('CF-', d.report_id) AS candidate_tracking_code, d.title AS candidate_title,
                     d.category AS candidate_category, d.location AS candidate_location, d.description AS candidate_description
              FROM admin_ai_suggestions s JOIN reports r ON r.report_id = s.report_id
              JOIN reports d ON d.report_id = s.possible_duplicate_report_id
@@ -388,7 +388,7 @@ router.get("/duplicate-suggestions", async (_req, res) => {
         );
         const [links] = await db.query("SELECT report_id, duplicate_report_id FROM admin_report_duplicates ORDER BY created_at DESC LIMIT 200");
         const groups = await Promise.all(links.map(async link => {
-            const [pair] = await db.query("SELECT report_id, tracking_code, title, category, location, description FROM reports WHERE report_id IN (?, ?)", [link.report_id, link.duplicate_report_id]);
+            const [pair] = await db.query("SELECT report_id, CONCAT('CF-', report_id) AS tracking_code, title, category, location, description FROM reports WHERE report_id IN (?, ?)", [link.report_id, link.duplicate_report_id]);
             return { reports: pair };
         }));
         res.json({ success: true, suggestions, groups });
