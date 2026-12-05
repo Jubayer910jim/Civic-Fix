@@ -205,8 +205,8 @@ function convertDatabaseReport(databaseReport) {
     }
     const confidenceScore = databaseReport.confidence_score === null || databaseReport.confidence_score === undefined || databaseReport.confidence_score === ""
         ? null : Number(databaseReport.confidence_score);
-    if (Number.isFinite(confidenceScore) && confidenceScore < 50) flags.push("Low confidence (<50%)");
-    const flag = flags.length ? flags.join(" · ") : "None";
+    const hasAIAnalysis = databaseReport.ai_analysis_status === "complete";
+    const flag = !hasAIAnalysis ? "Not analyzed" : flags.length ? flags.join(" · ") : "None";
 
 
     const priority = databaseReport.suggested_priority;
@@ -231,8 +231,7 @@ function convertDatabaseReport(databaseReport) {
                "Untitled Report",
 
 
-        category: databaseReport.ai_suggested_category ||
-                  databaseReport.category_name ||
+        category: databaseReport.category_name ||
                   "Uncategorized",
 
 
@@ -240,6 +239,8 @@ function convertDatabaseReport(databaseReport) {
 
 
         flag: flag,
+
+        aiInstitution: hasAIAnalysis ? databaseReport.ai_suggested_institution_name || "No recommendation" : "Not analyzed",
 
 
         confidence: databaseReport.confidence_score === null || databaseReport.confidence_score === undefined || databaseReport.confidence_score === ""
@@ -264,8 +265,6 @@ function convertDatabaseReport(databaseReport) {
                      "No description provided.",
 
 
-        aiExplanation: databaseReport.ai_explanation ||
-                       "AI analysis is not available yet.",
         aiError: databaseReport.ai_error_message || "",
 
         imageAnalysisSummary: databaseReport.image_analysis_summary || "",
@@ -644,6 +643,8 @@ function renderReports() {
 
             <td>${escapeHTML(flagText)}</td>
 
+            <td>${escapeHTML(report.aiInstitution)}</td>
+
             <td>
                 <span class="status ${getStatusClass(report.status)}">
                     ${escapeHTML(report.status)}
@@ -700,6 +701,7 @@ function renderRecentReports() {
 
         const row = document.createElement("tr");
 
+        const flagText = report.flag === "None" ? "—" : report.flag;
 
         row.innerHTML = `
 
@@ -718,6 +720,10 @@ function renderRecentReports() {
             </td>
 
             <td>${report.confidence === null ? '<span class="confidence confidence-none">—</span>' : `<span class="confidence ${getConfidenceClass(report.confidence)}" title="${confidenceLabel(report.confidence)}">${report.confidence}%</span>`}</td>
+
+            <td>${escapeHTML(flagText)}</td>
+
+            <td>${escapeHTML(report.aiInstitution)}</td>
 
             <td>
                 <span class="status ${getStatusClass(report.status)}">
@@ -791,10 +797,6 @@ function openReport(reportId) {
         report.description;
 
 
-    document.getElementById("modalCategory").textContent =
-        report.category;
-
-
     document.getElementById("modalPriority").textContent =
         report.priority;
 
@@ -810,9 +812,6 @@ function openReport(reportId) {
         report.suggestedInstitution || "No suggestion";
 
 
-    document.getElementById("modalAIExplanation").textContent =
-        report.aiExplanation;
-
     const imageAnalysis = document.getElementById("modalImageAnalysis");
     const relevance = report.imageOverallRelevance === null || report.imageOverallRelevance === undefined
         ? "" : ` Photo relevance estimate: ${report.imageOverallRelevance}%.`;
@@ -821,7 +820,7 @@ function openReport(reportId) {
 
     const aiStatusLabels = {
         pending: "AI analysis is running…",
-        complete: "AI analysis complete. Review these suggestions before acting.",
+        complete: "AI review complete. Check the priority, confidence, flag, and institution.",
         failed: report.aiError ? `AI analysis failed: ${report.aiError}` : "AI analysis failed. Check the server key, quota, and logs, then retry.",
         not_analyzed: "Analysis has not run yet."
     };
@@ -829,12 +828,12 @@ function openReport(reportId) {
         ? aiStatusLabels.failed
         : aiStatusLabels[report.analysisStatus] || "AI analysis status is unavailable.";
     analyzeReportButton.textContent = report.analysisStatus === "pending"
-        ? "Review running…" : report.analysisStatus === "complete" ? "Review again with Groq" : report.analysisStatus === "failed" ? "Retry Groq review" : "Review suggestions with Groq";
+        ? "AI review running…" : report.analysisStatus === "complete" ? "Re-run AI review" : report.analysisStatus === "failed" ? "Retry AI review" : "Analyze report with AI";
     analyzeReportButton.disabled = report.analysisStatus === "pending";
 
 
-    institutionSelect.value = report.institution || "";
-    const priorityValue = report.assignedPriority || report.priority.toLowerCase();
+    institutionSelect.value = report.institution || report.aiInstitution || "";
+    const priorityValue = report.assignedPriority || (report.priority !== "Not analyzed" ? report.priority.toLowerCase() : "medium");
     document.getElementById("decisionPriority").value = ["low", "medium", "high"].includes(priorityValue) ? priorityValue : "medium";
     statusSelect.value = report.statusValue;
     institutionSelect.disabled = false;
@@ -888,7 +887,7 @@ function scheduleAIAnalysisRefresh(reportId) {
         if (aiAnalysisPollAttempts >= 15) {
             document.getElementById("modalAIStatus").textContent = "Analysis is taking longer than expected. Check the server log, then retry if the report remains pending.";
             analyzeReportButton.disabled = false;
-            analyzeReportButton.textContent = "Retry Groq review";
+            analyzeReportButton.textContent = "Retry AI review";
             aiAnalysisRefreshTimer = null;
             return;
         }
@@ -1325,24 +1324,24 @@ analyzeReportButton.addEventListener("click", async () => {
         return;
     }
     analyzeReportButton.disabled = true;
-    analyzeReportButton.textContent = "Reviewing with Groq…";
+    analyzeReportButton.textContent = "AI review running…";
     try {
         const response = await fetch(`/api/admin/reports/${encodeURIComponent(selectedReport.databaseId)}/ai-suggestions`, {
             method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: "{}"
         });
         const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.success) throw new Error(data.message || "Could not request Groq suggestions.");
-        showToast(data.message || "Groq suggestions are ready for review.");
+        if (!response.ok || !data.success) throw new Error(data.message || "Could not request AI suggestions.");
+        showToast(data.message || "AI suggestions are ready for review.");
         aiAnalysisPollAttempts = 0;
         aiAnalysisPollReportId = selectedReportId;
         await loadReports();
         openReport(selectedReportId);
     } catch (error) {
-        const message = error instanceof Error ? error.message : "Could not request Groq suggestions.";
+        const message = error instanceof Error ? error.message : "Could not request AI suggestions.";
         showToast(message, "error");
         document.getElementById("modalAIStatus").textContent = message;
         analyzeReportButton.disabled = false;
-        analyzeReportButton.textContent = "Retry Groq review";
+        analyzeReportButton.textContent = "Retry AI review";
     }
 });
 
@@ -1488,17 +1487,6 @@ async function loadAdminAnnouncements() {
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load announcements.");
         container.innerHTML = (data.announcements || []).map(item => `<article class="admin-announcement-item"><strong>${escapeHTML(item.title)}</strong><p>${escapeHTML(item.message)}</p><small>${escapeHTML(item.audience === "user" ? `To ${item.recipient_name || item.recipient_username || "selected account"}` : item.audience)} · ${escapeHTML(formatDate(item.created_at))}</small></article>`).join("") || `<p class="empty-state">No announcements published yet.</p>`;
     } catch (error) { container.textContent = error instanceof Error ? error.message : "Unable to load announcements."; }
-}
-
-async function loadAdminRules() {
-    const form = document.getElementById("adminRulesForm");
-    if (!form) return;
-    try {
-        const response = await fetch("/api/admin/rules", { headers: { Accept: "application/json" } });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load admin rules.");
-        for (const field of ["defaultPriority", "highPriorityKeywords", "routingRules"]) form.elements[field].value = data.rules?.[field] || "";
-    } catch (error) { showToast(error instanceof Error ? error.message : "Unable to load admin rules.", "error"); }
 }
 
 async function loadAdminNotifications() {
@@ -1700,19 +1688,6 @@ document.getElementById("announcementForm")?.addEventListener("submit", async ev
     } catch (error) { showToast(error instanceof Error ? error.message : "Unable to publish announcement.", "error"); }
 });
 
-document.getElementById("adminRulesForm")?.addEventListener("submit", async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const rules = Object.fromEntries(new FormData(form));
-    try {
-        const response = await fetch("/api/admin/rules", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ rules }) });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.success) throw new Error(data.message || "Unable to save admin rules.");
-        showToast("Basic rules saved.");
-    } catch (error) { showToast(error instanceof Error ? error.message : "Unable to save admin rules.", "error"); }
-});
-
-
 /* ==========================================
    22. INITIALIZE ADMIN DASHBOARD
 ========================================== */
@@ -1734,7 +1709,7 @@ async function initializeDashboard() {
     if (welcome) welcome.textContent = `Welcome back, ${adminName}`;
 
     await loadReports();
-    await Promise.all([loadInstitutions(), loadActivities(), loadDuplicateDashboard(), loadAdminAnnouncements(), loadAdminRules(), loadAdminConversations(), loadAdminNotifications()]);
+    await Promise.all([loadInstitutions(), loadActivities(), loadDuplicateDashboard(), loadAdminAnnouncements(), loadAdminConversations(), loadAdminNotifications()]);
     window.setInterval(() => {
         if (activeAdminConversationId) refreshAdminConversation();
         loadAdminConversations();

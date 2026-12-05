@@ -86,10 +86,6 @@
                     <span>♧</span> Notifications
                 </a>
 
-                <a href="#rules" class="nav-link">
-                    <span>⚙</span> Basic Rules
-                </a>
-
                 <a href="#user-management" class="nav-link">
                     <span>♙</span> Users & Messages
                 </a>
@@ -266,8 +262,10 @@
                                     <tr>
                                         <th>Report ID</th>
                                         <th>Issue</th>
-                                        <th>Priority</th>
+                                        <th>AI Priority</th>
                                         <th>AI Confidence</th>
+                                        <th>AI Flag</th>
+                                        <th>AI Institution</th>
                                         <th>Status</th>
                                         <th>Action</th>
                                     </tr>
@@ -437,6 +435,7 @@
                                     <th>AI Priority</th>
                                     <th>AI Confidence</th>
                                     <th>AI Flag</th>
+                                    <th>AI Institution</th>
                                     <th>Status</th>
                                     <th>Action</th>
                                 </tr>
@@ -571,16 +570,6 @@
                 <div class="panel admin-management-panel"><div id="adminReceivedNotifications" class="admin-announcement-list"></div></div>
             </section>
 
-            <section class="page-section" id="rules">
-                <div class="section-title"><div><h1>Basic Rules</h1><p>Guidance for report triage and optional Groq suggestions. Admins make final decisions.</p></div></div>
-                <div class="panel admin-management-panel"><form id="adminRulesForm" class="admin-management-form">
-                    <label>Default priority<select name="defaultPriority"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
-                    <label>High-priority keywords <small>Comma-separated words that should prompt closer review.</small><textarea name="highPriorityKeywords" rows="3" maxlength="2000"></textarea></label>
-                    <label>Institution routing guidance <small>One rule per line, for example: water, leak = WASA</small><textarea name="routingRules" rows="6" maxlength="5000"></textarea></label>
-                    <button type="submit" class="action-btn forward-btn">Save rules</button>
-                </form></div>
-            </section>
-
             <section class="page-section" id="user-management">
                 <div class="section-title"><div><h1>Users & Messages</h1><p>Find registered citizens, admins, authority, and institution users. Block accounts or message them directly.</p></div></div>
                 <div class="admin-user-grid">
@@ -684,12 +673,7 @@
                     <div class="ai-data-grid">
 
                         <div>
-                            <small>Suggested Category</small>
-                            <strong id="modalCategory"></strong>
-                        </div>
-
-                        <div>
-                            <small>Suggested Priority</small>
+                            <small>AI Priority</small>
                             <strong id="modalPriority"></strong>
                         </div>
 
@@ -704,7 +688,7 @@
                         </div>
 
                         <div>
-                            <small>Suggested Institution</small>
+                            <small>AI Institution</small>
                             <strong id="modalSuggestedInstitution"></strong>
                         </div>
 
@@ -713,12 +697,10 @@
                     <p class="confidence-note">Confidence describes how certain the AI is about its suggestion; it does not confirm whether the report is valid.</p>
 
                     <p class="confidence-note" id="modalAIStatus">Analysis has not run yet.</p>
-                    <p class="ai-privacy-note">Groq receives the report title, description, and category for an optional suggestion. Citizen identity and exact location stay on Civic Fix. Suggestions are advisory; an admin makes every decision.</p>
-                    <button class="action-btn" type="button" id="analyzeReportBtn">Review suggestions with Groq</button>
+                    <p class="ai-privacy-note">AI reviews the report and recommends its priority, confidence, flag, and destination institution. Review the recommendation before forwarding the report.</p>
+                    <button class="action-btn" type="button" id="analyzeReportBtn">Analyze report with AI</button>
 
                     <p class="ai-explanation" id="modalImageAnalysis" hidden></p>
-
-                    <p class="ai-explanation" id="modalAIExplanation"></p>
 
                 </div>
 
