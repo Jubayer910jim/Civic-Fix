@@ -1581,7 +1581,7 @@ app.get("/api/institution/reports", requireRole("institution"), async (req, res)
         const account = await getInstitutionAccount(getLoggedInUserId(req));
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
         const [reports] = await db.query(
-            `SELECT r.report_id, r.tracking_code, r.title, r.description,
+            `SELECT r.report_id, CONCAT('CF-', r.report_id) AS tracking_code, r.title, r.description,
                     r.location, r.latitude, r.longitude, a.priority,
                     r.status, r.created_at, u.full_name AS citizen_name,
                     r.category, i.institution_name
