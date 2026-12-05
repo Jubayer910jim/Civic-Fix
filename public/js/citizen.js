@@ -818,6 +818,8 @@ function renderNewsfeed() {
         list.innerHTML = reports.map(report => {
             const reportId = Number(report.report_id);
             const images = Array.isArray(report.images) ? report.images : [];
+            const scheduleStart = String(report.schedule_start_date || "").slice(0, 10);
+            const scheduleEnd = String(report.schedule_end_date || "").slice(0, 10);
             const imageMarkup = images.map((image, index) => {
                 const url = getSafeReportImageUrl(image);
                 if (!url) return "";
@@ -855,6 +857,7 @@ function renderNewsfeed() {
                     <p class="newsfeed-description" data-newsfeed-description="${reportId}">${escapeHTML(description)}</p>
                     ${canExpandDescription ? `<button type="button" class="newsfeed-read-more" data-newsfeed-expand="${reportId}" aria-expanded="false">${escapeHTML(getCurrentText("Read more", "আরও দেখুন"))}</button>` : ""}
                     <p class="newsfeed-location">⌖ ${escapeHTML(report.location || "")}</p>
+                    ${scheduleStart && scheduleEnd ? `<div class="newsfeed-work-schedule ${Number(report.work_overdue) ? "is-overdue" : ""}"><strong>${escapeHTML(getCurrentText("Work schedule", "কাজের সময়সূচি"))}</strong><span>${escapeHTML(report.handling_institution || getCurrentText("Responsible institution", "দায়িত্বপ্রাপ্ত প্রতিষ্ঠান"))}</span><span>${escapeHTML(getCurrentText("Start", "শুরু"))}: ${escapeHTML(scheduleStart)} · ${escapeHTML(getCurrentText("Target end", "সমাপ্তির লক্ষ্যমাত্রা"))}: ${escapeHTML(scheduleEnd)}</span>${Number(report.work_overdue) ? `<b>${escapeHTML(getCurrentText("Work is overdue", "কাজের সময়সীমা পেরিয়েছে"))}</b>` : ""}</div>` : ""}
                     ${imageMarkup ? `<div class="newsfeed-images">${imageMarkup}</div>` : ""}
                     <div class="newsfeed-report-footer">
                         <button type="button" class="newsfeed-comments-toggle" data-comments-toggle="${reportId}" aria-expanded="false">

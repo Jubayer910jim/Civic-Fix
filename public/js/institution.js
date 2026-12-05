@@ -28,6 +28,10 @@ const translations = {
         reportEvidence: "Report evidence", untitled: "Untitled report", generalIssue: "General issue", locationMissing: "Location not given",
         noDescription: "No description provided.", reportedBy: "Reported by", citizen: "Citizen", priority: "Priority", submitted: "Submitted",
         markInProgress: "Mark in progress", markResolved: "Mark resolved", tryAgain: "Try again", reportUpdated: "Report progress updated.",
+        reportLocation: "Open report location", workSchedule: "Work schedule", plannedStart: "Planned start date", targetEnd: "Target completion date",
+        scheduleSaved: "Schedule saved. The citizen and administrators were notified.", scheduleError: "Unable to save the work schedule.",
+        scheduledPeriod: "Scheduled work", overdue: "Work is overdue", delayExplanation: "Progress or delay explanation", explanationPlaceholder: "Explain the current progress or why work is delayed…",
+        postUpdate: "Post update", explanationPosted: "Update posted and shared with the citizen and administrators.", explanationError: "Unable to post the explanation.",
         askAdministrator: "Ask an administrator to link this account to an institution.",
         pending: "Awaiting action", closed: "Closed", rejected: "Rejected", priorityColon: "Priority:",
         inbox: "Inbox", notifications: "Notifications", directMessages: "DIRECT MESSAGES", inboxDescription: "Message registered citizens, administrators and other institution users.",
@@ -54,6 +58,10 @@ const translations = {
         reportEvidence: "প্রতিবেদনের ছবি", untitled: "শিরোনামহীন প্রতিবেদন", generalIssue: "সাধারণ সমস্যা", locationMissing: "অবস্থান দেওয়া হয়নি",
         noDescription: "কোনো বিবরণ দেওয়া হয়নি।", reportedBy: "প্রতিবেদনকারী", citizen: "নাগরিক", priority: "অগ্রাধিকার", submitted: "জমা হয়েছে",
         markInProgress: "কাজ শুরু করুন", markResolved: "সমাধান চিহ্নিত করুন", tryAgain: "আবার চেষ্টা করুন", reportUpdated: "প্রতিবেদনের অগ্রগতি আপডেট হয়েছে।",
+        reportLocation: "প্রতিবেদনের অবস্থান খুলুন", workSchedule: "কাজের সময়সূচি", plannedStart: "কাজ শুরুর তারিখ", targetEnd: "সমাধানের লক্ষ্যমাত্রার তারিখ",
+        scheduleSaved: "সময়সূচি সংরক্ষিত হয়েছে। নাগরিক ও প্রশাসকদের জানানো হয়েছে।", scheduleError: "কাজের সময়সূচি সংরক্ষণ করা যায়নি।",
+        scheduledPeriod: "নির্ধারিত কাজ", overdue: "কাজের সময়সীমা পেরিয়েছে", delayExplanation: "অগ্রগতি বা বিলম্বের ব্যাখ্যা", explanationPlaceholder: "বর্তমান অগ্রগতি বা কাজ দেরি হওয়ার কারণ লিখুন…",
+        postUpdate: "আপডেট দিন", explanationPosted: "আপডেটটি নাগরিক ও প্রশাসকদের জানানো হয়েছে।", explanationError: "ব্যাখ্যাটি পাঠানো যায়নি।",
         askAdministrator: "এই অ্যাকাউন্টটি কোনো প্রতিষ্ঠানের সঙ্গে যুক্ত করতে প্রশাসকের সঙ্গে যোগাযোগ করুন।",
         pending: "কাজ শুরু হয়নি", closed: "বন্ধ", rejected: "বাতিল", priorityColon: "অগ্রাধিকার:",
         inbox: "ইনবক্স", notifications: "নোটিফিকেশন", directMessages: "সরাসরি বার্তা", inboxDescription: "নিবন্ধিত নাগরিক, প্রশাসক ও অন্য প্রতিষ্ঠানের ব্যবহারকারীদের বার্তা পাঠান।",
@@ -334,6 +342,14 @@ function renderReports() {
             return url ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHTML(url)}" alt="${escapeHTML(t("reportEvidence"))}" loading="lazy"></a>` : "";
         }).join("");
         const canUpdate = !["closed", "rejected", "resolved"].includes(key);
+        const scheduleStart = String(report.schedule_start_date || "").slice(0, 10);
+        const scheduleEnd = String(report.schedule_end_date || "").slice(0, 10);
+        const hasCoordinates = report.latitude !== null && report.latitude !== undefined && report.latitude !== "" &&
+            report.longitude !== null && report.longitude !== undefined && report.longitude !== "" &&
+            Number.isFinite(Number(report.latitude)) && Number.isFinite(Number(report.longitude));
+        const locationQuery = hasCoordinates
+            ? `${report.latitude},${report.longitude}` : String(report.location_address || "");
+        const mapUrl = locationQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(locationQuery)}` : "";
         return `<details class="report-card">
             <summary class="report-summary">
                 <span class="report-main"><span class="report-number">${escapeHTML(report.tracking_code || `#${id}`)}</span><span class="report-main-text"><h3>${escapeHTML(report.title || t("untitled"))}</h3><p>${escapeHTML(report.category_name || t("generalIssue"))} · ${escapeHTML(report.location_address || t("locationMissing"))}</p></span></span>
@@ -342,7 +358,19 @@ function renderReports() {
             <div class="report-detail">
                 <p class="report-description">${escapeHTML(report.description || t("noDescription"))}</p>
                 <div class="report-meta"><span>${escapeHTML(t("reportedBy"))} <strong>${escapeHTML(report.citizen_name || t("citizen"))}</strong></span>${report.priority ? `<span>${escapeHTML(t("priorityColon"))} <strong>${escapeHTML(report.priority)}</strong></span>` : ""}<span>${escapeHTML(t("submitted"))} ${escapeHTML(formatDateTime(report.created_at))}</span></div>
+                ${mapUrl ? `<a class="report-location-link" href="${escapeHTML(mapUrl)}" target="_blank" rel="noopener noreferrer">⌖ ${escapeHTML(report.location_address || t("reportLocation"))} · ${escapeHTML(t("reportLocation"))}</a>` : `<p class="report-location-link">⌖ ${escapeHTML(report.location_address || t("locationMissing"))}</p>`}
+                ${scheduleStart && scheduleEnd ? `<section class="institution-work-schedule ${Number(report.work_overdue) ? "is-overdue" : ""}"><strong>${escapeHTML(t("scheduledPeriod"))}: ${escapeHTML(scheduleStart)} – ${escapeHTML(scheduleEnd)}</strong>${Number(report.work_overdue) ? `<span>${escapeHTML(t("overdue"))}</span>` : ""}</section>` : ""}
                 ${images ? `<div class="report-images">${images}</div>` : ""}
+                ${canUpdate ? `<form class="institution-schedule-form" data-schedule-form data-report-id="${id}">
+                    <strong>${escapeHTML(t("workSchedule"))}</strong>
+                    <label>${escapeHTML(t("plannedStart"))}<input type="date" name="start_date" required value="${escapeHTML(scheduleStart)}"></label>
+                    <label>${escapeHTML(t("targetEnd"))}<input type="date" name="end_date" required value="${escapeHTML(scheduleEnd)}"></label>
+                    <button type="submit">${escapeHTML(t("workSchedule"))}</button>
+                </form>` : ""}
+                ${canUpdate && Number(report.work_overdue) ? `<form class="institution-explanation-form" data-explanation-form data-report-id="${id}">
+                    <label>${escapeHTML(t("delayExplanation"))}<textarea name="comment" maxlength="1000" required placeholder="${escapeHTML(t("explanationPlaceholder"))}"></textarea></label>
+                    <button type="submit">${escapeHTML(t("postUpdate"))}</button>
+                </form>` : ""}
                 ${canUpdate ? `<div class="report-actions"><button type="button" data-report-status="in_progress" data-report-id="${id}"${key === "in_progress" ? " disabled" : ""}>${escapeHTML(t("markInProgress"))}</button><button type="button" class="resolve" data-report-status="resolved" data-report-id="${id}">${escapeHTML(t("markResolved"))}</button></div>` : ""}
             </div>
         </details>`;
@@ -400,6 +428,37 @@ $("reportList").addEventListener("click", async event => {
             method: "PATCH", body: JSON.stringify({ status: button.dataset.reportStatus })
         });
         showToast(t("reportUpdated"));
+        await loadReports();
+    } catch (error) {
+        showToast(localizedError(error));
+        button.disabled = false;
+    }
+});
+
+$("reportList").addEventListener("submit", async event => {
+    const scheduleForm = event.target.closest("[data-schedule-form]");
+    const explanationForm = event.target.closest("[data-explanation-form]");
+    const form = scheduleForm || explanationForm;
+    if (!form) return;
+    event.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+        if (scheduleForm) {
+            await apiRequest(`/api/institution/reports/${Number(form.dataset.reportId)}/schedule`, {
+                method: "PUT",
+                body: JSON.stringify({
+                    start_date: form.elements.start_date.value,
+                    end_date: form.elements.end_date.value
+                })
+            });
+            showToast(t("scheduleSaved"));
+        } else {
+            await apiRequest(`/api/institution/reports/${Number(form.dataset.reportId)}/comments`, {
+                method: "POST", body: JSON.stringify({ comment: form.elements.comment.value })
+            });
+            showToast(t("explanationPosted"));
+        }
         await loadReports();
     } catch (error) {
         showToast(localizedError(error));

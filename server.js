@@ -1565,6 +1565,12 @@ async function getInstitutionAccount(userId) {
     return rows[0] || null;
 }
 
+function isValidDateOnly(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 app.get("/api/institution/profile", requireRole("institution"), async (req, res) => {
     try {
         const profile = await getInstitutionAccount(getLoggedInUserId(req));
@@ -1582,13 +1588,18 @@ app.get("/api/institution/reports", requireRole("institution"), async (req, res)
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
         const [reports] = await db.query(
             `SELECT r.report_id, CONCAT('CF-', r.report_id) AS tracking_code, r.title, r.description,
-                    r.location, r.latitude, r.longitude, a.priority,
+                    r.location AS location_address, r.latitude, r.longitude, a.priority,
                     r.status, r.created_at, u.full_name AS citizen_name,
-                    r.category, i.institution_name
+                    r.category AS category_name, i.institution_name,
+                    DATE_FORMAT(s.start_date, '%Y-%m-%d') AS schedule_start_date,
+                    DATE_FORMAT(s.end_date, '%Y-%m-%d') AS schedule_end_date,
+                    s.overdue_notified_at,
+                    CASE WHEN s.end_date < CURRENT_DATE AND r.status NOT IN ('resolved', 'closed', 'rejected') THEN 1 ELSE 0 END AS work_overdue
              FROM reports r
              LEFT JOIN users u ON u.user_id = r.user_id
              JOIN admin_report_assignments a ON a.report_id = r.report_id
              JOIN institutions i ON i.institution_id = a.institution_id
+             LEFT JOIN institution_report_schedules s ON s.report_id = r.report_id AND s.institution_id = a.institution_id
              WHERE a.institution_id = ?
              ORDER BY r.created_at DESC, r.report_id DESC`, [account.institution_id]
         );
@@ -1603,6 +1614,117 @@ app.get("/api/institution/reports", requireRole("institution"), async (req, res)
     } catch (error) {
         console.error("Institution reports error:", error.message);
         return res.status(500).json({ success: false, message: "Unable to load assigned reports." });
+    }
+});
+
+app.put("/api/institution/reports/:reportId/schedule", requireRole("institution"), async (req, res) => {
+    const reportId = Number(req.params.reportId);
+    const startDate = req.body?.start_date;
+    const endDate = req.body?.end_date;
+    if (!Number.isSafeInteger(reportId) || reportId < 1 || !isValidDateOnly(startDate) || !isValidDateOnly(endDate) || endDate < startDate) {
+        return res.status(400).json({ success: false, message: "Choose valid start and target completion dates." });
+    }
+
+    const connection = await db.getConnection();
+    try {
+        const account = await getInstitutionAccount(getLoggedInUserId(req));
+        if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
+        await connection.beginTransaction();
+        const [assigned] = await connection.query(
+            `SELECT r.report_id, r.user_id, r.title
+             FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id
+             WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE`,
+            [reportId, account.institution_id]
+        );
+        if (!assigned.length) {
+            await connection.rollback();
+            return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
+        }
+        const report = assigned[0];
+        await connection.query(
+            `INSERT INTO institution_report_schedules
+                (report_id, institution_id, start_date, end_date, created_by_user_id, overdue_notified_at)
+             VALUES (?, ?, ?, ?, ?, NULL)
+             ON DUPLICATE KEY UPDATE institution_id = VALUES(institution_id), start_date = VALUES(start_date),
+                end_date = VALUES(end_date), created_by_user_id = VALUES(created_by_user_id), overdue_notified_at = NULL`,
+            [reportId, account.institution_id, startDate, endDate, getLoggedInUserId(req)]
+        );
+
+        const scheduleText = `${account.institution_name} plans to work on “${report.title || `Report CF-${reportId}`}” from ${startDate} through ${endDate}.`;
+        if (report.user_id) {
+            await connection.query(
+                `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+                 VALUES ('Institution work schedule', ?, 'user', ?, ?, ?)`,
+                [scheduleText, report.user_id, reportId, getLoggedInUserId(req)]
+            );
+        }
+        await connection.query(
+            `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+             VALUES ('Institution work schedule', ?, 'admin', NULL, ?, ?)`,
+            [scheduleText, reportId, getLoggedInUserId(req)]
+        );
+        await connection.commit();
+        return res.json({ success: true, message: "Work schedule saved. The citizen and administrators were notified." });
+    } catch (error) {
+        await connection.rollback().catch(() => {});
+        console.error("Institution schedule update error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to save the work schedule." });
+    } finally {
+        connection.release();
+    }
+});
+
+app.post("/api/institution/reports/:reportId/comments", requireRole("institution"), async (req, res) => {
+    const reportId = Number(req.params.reportId);
+    const comment = typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
+    if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
+    if (!comment || comment.length > 1000) return res.status(400).json({ success: false, message: "Write an explanation of up to 1000 characters." });
+
+    const connection = await db.getConnection();
+    try {
+        const account = await getInstitutionAccount(getLoggedInUserId(req));
+        if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
+        await connection.beginTransaction();
+        const [assigned] = await connection.query(
+            `SELECT r.report_id, r.user_id, r.title
+             FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id
+             WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE`,
+            [reportId, account.institution_id]
+        );
+        if (!assigned.length) {
+            await connection.rollback();
+            return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
+        }
+        const report = assigned[0];
+        const [result] = await connection.query(
+            "INSERT INTO report_comments (report_id, user_id, comment_text) VALUES (?, ?, ?)",
+            [reportId, getLoggedInUserId(req), comment]
+        );
+        const message = `${account.institution_name} update on “${report.title || `Report CF-${reportId}`}”: ${comment}`;
+        if (report.user_id) {
+            await connection.query(
+                `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+                 VALUES ('Institution report update', ?, 'user', ?, ?, ?)`,
+                [message, report.user_id, reportId, getLoggedInUserId(req)]
+            );
+        }
+        await connection.query(
+            `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+             VALUES ('Institution report update', ?, 'admin', NULL, ?, ?)`,
+            [message, reportId, getLoggedInUserId(req)]
+        );
+        await connection.commit();
+        return res.status(201).json({ success: true, comment: {
+            comment_id: result.insertId, comment_text: comment,
+            author: req.session.user.full_name || account.institution_name,
+            created_at: new Date().toISOString()
+        }});
+    } catch (error) {
+        await connection.rollback().catch(() => {});
+        console.error("Institution report comment error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to post the report explanation." });
+    } finally {
+        connection.release();
     }
 });
 
@@ -2606,6 +2728,10 @@ app.get(
                     r.status,
                     r.created_at,
                     r.updated_at,
+                    DATE_FORMAT(s.start_date, '%Y-%m-%d') AS schedule_start_date,
+                    DATE_FORMAT(s.end_date, '%Y-%m-%d') AS schedule_end_date,
+                    i.institution_name AS handling_institution,
+                    CASE WHEN s.end_date < CURRENT_DATE AND r.status NOT IN ('resolved', 'closed', 'rejected') THEN 1 ELSE 0 END AS work_overdue,
                     CASE
                         WHEN ? IS NOT NULL AND ? IS NOT NULL
                             AND r.latitude IS NOT NULL AND r.longitude IS NOT NULL
@@ -2619,6 +2745,8 @@ app.get(
                     (SELECT COUNT(*) FROM report_comments rc WHERE rc.report_id = r.report_id) AS comment_count
                 FROM reports r
                 INNER JOIN users u ON u.user_id = r.user_id
+                LEFT JOIN institution_report_schedules s ON s.report_id = r.report_id
+                LEFT JOIN institutions i ON i.institution_id = s.institution_id
                 WHERE u.role = 'citizen'
                     AND u.account_status = 'active'
                 HAVING (? IS NULL OR distance_km <= ?)
@@ -2882,6 +3010,51 @@ app.use(
 // 23. START SERVER
 // ==========================================
 
+async function sendOverdueInstitutionScheduleAlerts() {
+    let connection;
+    try {
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        const [overdue] = await connection.query(
+            `SELECT s.report_id, s.created_by_user_id, r.user_id, r.title, i.institution_name,
+                    DATE_FORMAT(s.end_date, '%Y-%m-%d') AS end_date
+             FROM institution_report_schedules s
+             JOIN reports r ON r.report_id = s.report_id
+             JOIN institutions i ON i.institution_id = s.institution_id
+             WHERE s.end_date < CURRENT_DATE AND s.overdue_notified_at IS NULL
+               AND r.status NOT IN ('resolved', 'closed', 'rejected')
+             ORDER BY s.end_date ASC LIMIT 50 FOR UPDATE`
+        );
+        for (const item of overdue) {
+            const [claimed] = await connection.query(
+                "UPDATE institution_report_schedules SET overdue_notified_at = CURRENT_TIMESTAMP WHERE report_id = ? AND overdue_notified_at IS NULL",
+                [item.report_id]
+            );
+            if (!claimed.affectedRows) continue;
+            const dueDate = String(item.end_date).slice(0, 10);
+            const message = `${item.institution_name} has not marked “${item.title || `Report CF-${item.report_id}`}” as resolved by its target date (${dueDate}). The work is overdue.`;
+            if (item.user_id) {
+                await connection.query(
+                    `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+                     VALUES ('Institution work is overdue', ?, 'user', ?, ?, ?)`,
+                    [message, item.user_id, item.report_id, item.created_by_user_id]
+                );
+            }
+            await connection.query(
+                `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+                 VALUES ('Institution work is overdue', ?, 'admin', NULL, ?, ?)`,
+                [message, item.report_id, item.created_by_user_id]
+            );
+        }
+        await connection.commit();
+    } catch (error) {
+        await connection.rollback().catch(() => {});
+        console.error("Overdue institution schedule notification error:", error.message);
+    } finally {
+        connection?.release();
+    }
+}
+
 const PORT =
     process.env.PORT ||
     3000;
@@ -2890,6 +3063,9 @@ const PORT =
 app.listen(
     PORT,
     () => {
+
+        setTimeout(sendOverdueInstitutionScheduleAlerts, 15000);
+        setInterval(sendOverdueInstitutionScheduleAlerts, 5 * 60 * 1000);
 
         console.log(
             `Civic Fix server running at http://localhost:${PORT}`
