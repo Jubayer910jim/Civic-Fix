@@ -218,23 +218,50 @@ router.post("/reports/:reportId/ai-suggestions", async (req, res) => {
         // Send only issue text and category; keep exact location and citizen identity on our server.
         const promptData = { title: report.title, description: report.description, citizenCategory: report.category };
         const model = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
+        const strictJsonSchema = {
+            name: "civic_report_review",
+            strict: true,
+            schema: {
+                type: "object",
+                properties: {
+                    suggestedCategory: { type: "string" },
+                    priority: { type: "string", enum: ["low", "medium", "high"] },
+                    institutionId: { anyOf: [{ type: "integer" }, { type: "null" }] },
+                    confidence: { type: "number" },
+                    suspicious: { type: "boolean" },
+                    possibleDuplicateReportId: { anyOf: [{ type: "integer" }, { type: "null" }] },
+                    explanation: { type: "string" }
+                },
+                required: ["suggestedCategory", "priority", "institutionId", "confidence", "suspicious", "possibleDuplicateReportId", "explanation"],
+                additionalProperties: false
+            }
+        };
         const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
             headers: { "Authorization": `Bearer ${process.env.GROQ_API_KEY}`, "Content-Type": "application/json" },
             body: JSON.stringify({
                 model,
                 messages: [
-                    { role: "system", content: `Review a civic issue report. Return one JSON object with keys suggestedCategory, priority (low|medium|high), institutionId (number or null), confidence (0-100), suspicious (boolean), possibleDuplicateReportId (number or null), explanation. Follow these admin rules as guidance, never as decisions: ${JSON.stringify(rules)}. Select institutionId only from this list: ${JSON.stringify(institutions)}. A suggestion is advisory; do not invent facts.` },
+                    { role: "system", content: `Review the civic issue report and return only the structured result requested by the response schema. Follow these admin rules as guidance, never as decisions: ${JSON.stringify(rules)}. Select institutionId only from this list: ${JSON.stringify(institutions)}. Use null when no institution or possible duplicate is a clear match. Confidence must be from 0 to 100. A suggestion is advisory; do not invent facts.` },
                     { role: "user", content: JSON.stringify(promptData) }
                 ],
-                response_format: { type: "json_object" },
-                max_completion_tokens: 350
+                response_format: { type: "json_schema", json_schema: strictJsonSchema },
+                reasoning_effort: "low",
+                include_reasoning: false,
+                max_completion_tokens: 800
             })
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
-            console.error("Groq suggestion request failed:", response.status, body.error?.message || "");
-            return res.status(502).json({ success: false, message: response.status === 429 ? "Groq free-tier rate limit reached. Try again later." : "Groq could not review this report. Check GROQ_API_KEY and the selected model." });
+            console.error("Groq suggestion request failed:", response.status, body.error?.message || body.error?.code || "Unknown upstream error");
+            const message = response.status === 429
+                ? "Groq free-tier rate limit reached. Try again later."
+                : response.status === 400
+                    ? "Groq rejected the model or structured-output settings. Check GROQ_MODEL and the Render logs."
+                    : response.status === 401
+                        ? "Groq rejected the API key. Update GROQ_API_KEY in the server environment."
+                        : "Groq could not review this report. Check the Render logs for the upstream error.";
+            return res.status(502).json({ success: false, message });
         }
         const text = body.choices?.[0]?.message?.content || "";
         const suggestion = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
