@@ -19,6 +19,7 @@
                 <a class="active" href="#dashboard"><span>▦</span><span data-i18n="dashboard">Dashboard</span></a>
                 <a href="#delayReview"><span>◷</span><span data-i18n="caseDelays">Case delays</span><b id="navOverdueCount" hidden>0</b></a>
                 <a href="#feedback"><span>♡</span><span data-i18n="citizenFeedback">Citizen feedback</span></a>
+                <a href="#authorityNotifications"><span>♧</span><span data-i18n="notifications">Notifications</span><b id="navNotificationCount" hidden>0</b></a>
             </nav>
             <div class="sidebar-bottom"><div class="sidebar-note"><span>!</span><div><strong data-i18n="oversightOnly">Oversight view</strong><small data-i18n="oversightHint">Review progress across assigned institutions.</small></div></div>
                 <button class="logout-button" type="button" id="logoutButton" data-i18n="logout">Log out</button>
@@ -50,6 +51,7 @@
                     <article class="content-card repeat-card"><div class="section-heading"><div><span class="eyebrow" data-i18n="patterns">PATTERNS</span><h2 data-i18n="repeatTitle">Repeated delays by institution</h2><p data-i18n="repeatDescription">Institutions with more than one overdue open case.</p></div></div><div id="repeatList" class="repeat-list"><div class="table-state" data-i18n="loadingData">Loading oversight data…</div></div></article>
                 </section>
                 <section id="feedback" class="content-card feedback-card"><div class="section-heading"><div><span class="eyebrow" data-i18n="citizenVoice">CITIZEN VOICE</span><h2 data-i18n="feedbackTitle">Recent citizen feedback</h2><p data-i18n="feedbackDescription">Comments posted by citizens on their reports.</p></div><span class="feedback-count" id="feedbackSectionCount">0</span></div><div id="feedbackList" class="feedback-list"><div class="table-state" data-i18n="loadingData">Loading oversight data…</div></div></section>
+                <section id="authorityNotifications" class="content-card authority-notifications"><div class="section-heading"><div><span class="eyebrow" data-i18n="notifications">NOTIFICATIONS</span><h2 data-i18n="notifications">Notifications</h2><p data-i18n="notificationDescription">Updates from administrators appear here.</p></div><button type="button" class="refresh-button" id="refreshNotifications">↻ <span data-i18n="refresh">Refresh data</span></button></div><div id="authorityNotificationList" class="authority-notification-list"><div class="table-state" data-i18n="loadingData">Loading oversight data…</div></div></section>
                 <footer class="authority-footer"><span>© 2026 Civic Fix</span><span data-i18n="footer">Better services through transparent follow-up.</span><span id="lastRefreshed"></span></footer>
             </div>
         </main>

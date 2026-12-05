@@ -9,6 +9,7 @@ let currentTheme = localStorage.getItem("civicFixTheme") === "dark" ? "dark" : "
 let activeConversationUser = null;
 let inboxSearchTimer = null;
 let inboxConversations = [];
+let institutionAnnouncements = [];
 
 const translations = {
     en: {
@@ -230,16 +231,27 @@ function renderNotifications() {
     const incoming = inboxConversations.filter(message => Number(message.sender_id) !== Number(institutionProfile?.user_id));
     const officialNotifications = incoming.filter(message => ["admin", "authority", "institution"].includes(String(message.role || "").toLowerCase()));
     const inboxBadge = $("navInboxCount");
+    const announcementUnread = institutionAnnouncements.filter(item => !item.is_read).length;
     const notificationBadge = $("navNotificationCount");
     inboxBadge.textContent = String(incoming.length);
     inboxBadge.hidden = incoming.length === 0;
-    notificationBadge.textContent = String(officialNotifications.length);
-    notificationBadge.hidden = officialNotifications.length === 0;
-    if (!officialNotifications.length) { target.innerHTML = `<div class="empty-state">${escapeHTML(t("noNotifications"))}</div>`; return; }
-    target.innerHTML = officialNotifications.map(message => {
+    notificationBadge.textContent = String(officialNotifications.length + announcementUnread);
+    notificationBadge.hidden = officialNotifications.length + announcementUnread === 0;
+    if (!officialNotifications.length && !institutionAnnouncements.length) { target.innerHTML = `<div class="empty-state">${escapeHTML(t("noNotifications"))}</div>`; return; }
+    const messagesHTML = officialNotifications.map(message => {
         const name = message.full_name || message.username || "User";
         return `<article class="institution-notification">${messageAvatar(message)}<div><strong>${escapeHTML(t("notificationFrom"))} ${escapeHTML(name)}</strong><p>${escapeHTML(message.message_text || "")}</p><time>${escapeHTML(formatDateTime(message.created_at))}</time></div><button type="button" class="refresh-button" data-open-institution-chat="${Number(message.other_user_id)}" data-user-name="${escapeHTML(name)}">${escapeHTML(t("openChat"))}</button></article>`;
     }).join("");
+    const announcementsHTML = institutionAnnouncements.map(item => `<article class="institution-notification"><span class="institution-person-avatar" aria-hidden="true">CF</span><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><time>${escapeHTML(formatDateTime(item.created_at))}</time></div>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${currentLanguage === "bn" ? "পড়া হয়েছে" : "Mark read"}</button>`}</article>`).join("");
+    target.innerHTML = announcementsHTML + messagesHTML;
+}
+
+async function loadInstitutionAnnouncements() {
+    try {
+        const data = await apiRequest("/api/notifications");
+        institutionAnnouncements = data.notifications || [];
+        renderNotifications();
+    } catch (error) { showToast(localizedError(error)); }
 }
 
 async function openInstitutionConversation(userId, name = "") {
@@ -273,6 +285,7 @@ function showInstitutionPage(page, updateHash = true) {
     $("institutionSidebar").classList.remove("open");
     $("menuButton").setAttribute("aria-expanded", "false");
     if (page === "inbox" || page === "notifications") loadInstitutionConversations();
+    if (page === "notifications") loadInstitutionAnnouncements();
 }
 
 function statusKey(value) {
@@ -363,7 +376,9 @@ async function initialize() {
         setInstitutionAvatar(name);
         await loadReports();
         await loadInstitutionConversations();
+        await loadInstitutionAnnouncements();
         setInterval(loadInstitutionConversations, 30000);
+        setInterval(loadInstitutionAnnouncements, 60000);
     } catch (error) {
         if (!/sign in/i.test(error.message)) {
             $("reportList").innerHTML = `<div class="error-state">${escapeHTML(localizedError(error))}<br>${escapeHTML(t("askAdministrator"))}</div>`;
@@ -414,6 +429,13 @@ $("institutionUserSearch").addEventListener("input", event => {
 });
 for (const id of ["institutionSearchResults", "institutionConversationList", "institutionNotificationList"]) {
     $(id).addEventListener("click", event => {
+        const readButton = event.target.closest("[data-read-announcement]");
+        if (readButton) {
+            readButton.disabled = true;
+            apiRequest(`/api/notifications/${Number(readButton.dataset.readAnnouncement)}/read`, { method: "POST", body: "{}" })
+                .then(loadInstitutionAnnouncements).catch(error => { showToast(localizedError(error)); readButton.disabled = false; });
+            return;
+        }
         const button = event.target.closest("[data-open-institution-chat]");
         if (!button) return;
         if (id === "institutionNotificationList") showInstitutionPage("inbox");

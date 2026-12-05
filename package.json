@@ -10,6 +10,8 @@
     "dev": "nodemon server.js",
     "seed:institutions": "node scripts/seedInstitutionAccounts.js",
     "seed:authority": "node scripts/seedAuthorityAccount.js",
+    "seed:admin": "node scripts/seedAdminAccount.js",
+    "migrate:admin": "node scripts/migrateAdminPortal.js",
     "reset:institution-passwords": "node scripts/seedInstitutionAccounts.js --reset-passwords",
     "migrate:uploads:cloudinary": "node scripts/migrateUploadsToCloudinary.js"
   },

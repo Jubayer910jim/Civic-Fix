@@ -1543,7 +1543,38 @@ function navigate(sectionName) {
     }
     if (sectionName === "newsfeed") loadNewsfeed();
     if (sectionName === "inbox") loadInboxConversations();
+    if (sectionName === "notifications") loadCitizenNotifications();
 }
+
+async function loadCitizenNotifications() {
+    const target = $("notificationList");
+    if (!target || !isCitizenAuthenticated) return;
+    target.innerHTML = `<div class="notification-empty"><h3>${escapeHTML(getCurrentText("Loading notifications…", "নোটিফিকেশন লোড হচ্ছে…"))}</h3></div>`;
+    try {
+        const data = await apiRequest("/api/notifications");
+        const notifications = data.notifications || [];
+        const unread = notifications.filter(item => !item.is_read).length;
+        document.querySelectorAll(".notification-dot").forEach(dot => { dot.hidden = unread === 0; });
+        if (!notifications.length) {
+            target.innerHTML = `<div class="notification-empty"><span>♧</span><h3>${escapeHTML(getCurrentText("You're all caught up", "আপনি সব আপডেট দেখে ফেলেছেন"))}</h3><p>${escapeHTML(getCurrentText("New updates will appear here.", "নতুন আপডেট এখানে দেখা যাবে।"))}</p></div>`;
+            return;
+        }
+        target.classList.add("citizen-announcement-list");
+        target.innerHTML = notifications.map(item => `<article class="citizen-announcement ${item.is_read ? "read" : "unread"}"><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time>${escapeHTML(formatDate(item.created_at))}</time></div>${item.is_read ? "" : `<button type="button" class="small-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(getCurrentText("Mark read", "পড়া হয়েছে"))}</button>`}</article>`).join("");
+    } catch (error) {
+        target.innerHTML = `<div class="notification-empty"><p>${escapeHTML(error.message || "Unable to load notifications.")}</p></div>`;
+    }
+}
+
+$("notificationList")?.addEventListener("click", async event => {
+    const button = event.target.closest("[data-read-announcement]");
+    if (!button) return;
+    button.disabled = true;
+    try {
+        await apiRequest(`/api/notifications/${Number(button.dataset.readAnnouncement)}/read`, { method: "POST", body: "{}" });
+        await loadCitizenNotifications();
+    } catch (error) { showToast(error.message || "Unable to update notification."); button.disabled = false; }
+});
 
 // Buttons and links with data-section are handled in one place.
 document.addEventListener("click", event => {

@@ -12,17 +12,17 @@
 
 let reports = [];
 
-let activities = [
-
-    {
-        title: "Admin dashboard initialized",
-        description: "The admin workspace was opened.",
-        time: "Just now"
-    }
-
-];
+let activities = [];
 
 let selectedReportId = null;
+let aiAnalysisRefreshTimer = null;
+let aiAnalysisPollAttempts = 0;
+let aiAnalysisPollReportId = null;
+let duplicateDashboard = { suggestions: [], groups: [] };
+let adminUserSearchTimer = null;
+let announcementSearchTimer = null;
+let adminCurrentUserId = null;
+let activeAdminConversationId = null;
 
 
 /* ==========================================
@@ -38,6 +38,8 @@ const searchInput = document.getElementById("searchInput");
 const statusFilter = document.getElementById("statusFilter");
 
 const priorityFilter = document.getElementById("priorityFilter");
+const confidenceFilter = document.getElementById("confidenceFilter");
+const sortFilter = document.getElementById("sortFilter");
 
 const emptyState = document.getElementById("emptyState");
 
@@ -46,6 +48,10 @@ const reportModal = document.getElementById("reportModal");
 const closeModal = document.getElementById("closeModal");
 
 const institutionSelect = document.getElementById("institutionSelect");
+const statusSelect = document.getElementById("statusSelect");
+const saveStatusButton = document.getElementById("saveStatusBtn");
+const adminToast = document.getElementById("adminToast");
+const analyzeReportButton = document.getElementById("analyzeReportBtn");
 
 
 /* ==========================================
@@ -58,9 +64,10 @@ function formatStatus(status) {
 
     const statusMap = {
 
+        pending: "Pending Review",
         submitted: "Pending Review",
 
-        under_review: "Pending Review",
+        under_review: "Under Review",
 
         forwarded: "Forwarded",
 
@@ -72,7 +79,9 @@ function formatStatus(status) {
 
         closed: "Closed",
 
-        reopened: "Pending Review"
+        reopened: "Reopened",
+
+        on_hold: "On Hold"
 
     };
 
@@ -86,7 +95,7 @@ function formatStatus(status) {
 function formatPriority(priority) {
 
     if (!priority) {
-        return "Medium";
+        return "Not analyzed";
     }
 
     return priority.charAt(0).toUpperCase() +
@@ -109,7 +118,8 @@ function formatDate(dateValue) {
         return "Not available";
     }
 
-    return date.toLocaleDateString("en-BD", {
+    const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-BD";
+    return date.toLocaleDateString(locale, {
 
         day: "2-digit",
 
@@ -169,6 +179,15 @@ function escapeHTML(value) {
 
 }
 
+function showToast(message, type = "success") {
+    if (!adminToast) return;
+    adminToast.textContent = message;
+    adminToast.className = `admin-toast ${type}`;
+    adminToast.hidden = false;
+    window.clearTimeout(showToast.timer);
+    showToast.timer = window.setTimeout(() => { adminToast.hidden = true; }, 3600);
+}
+
 
 /* ==========================================
    4. CONVERT DATABASE REPORT
@@ -177,24 +196,20 @@ function escapeHTML(value) {
 
 function convertDatabaseReport(databaseReport) {
 
-    let flag = "None";
-
-
-    if (Number(databaseReport.is_suspicious) === 1) {
-
-        flag = "Suspicious";
-
+    const flags = [];
+    if (Number(databaseReport.is_suspicious) === 1) flags.push("Suspicious");
+    if (databaseReport.confirmed_duplicate_group_id) {
+        flags.push(`Confirmed Duplicate Group ${databaseReport.confirmed_duplicate_group_id}`);
+    } else if (Number(databaseReport.is_possible_duplicate) === 1) {
+        flags.push("Possible Duplicate");
     }
-
-    else if (Number(databaseReport.is_possible_duplicate) === 1) {
-
-        flag = "Possible Duplicate";
-
-    }
+    const confidenceScore = databaseReport.confidence_score === null || databaseReport.confidence_score === undefined || databaseReport.confidence_score === ""
+        ? null : Number(databaseReport.confidence_score);
+    if (Number.isFinite(confidenceScore) && confidenceScore < 50) flags.push("Low confidence (<50%)");
+    const flag = flags.length ? flags.join(" · ") : "None";
 
 
-    const priority = databaseReport.suggested_priority ||
-                     databaseReport.priority;
+    const priority = databaseReport.suggested_priority;
 
 
     return {
@@ -227,12 +242,15 @@ function convertDatabaseReport(databaseReport) {
         flag: flag,
 
 
-        confidence: formatConfidence(
-            databaseReport.confidence_score
-        ),
+        confidence: databaseReport.confidence_score === null || databaseReport.confidence_score === undefined || databaseReport.confidence_score === ""
+            ? null
+            : formatConfidence(databaseReport.confidence_score),
 
 
         status: formatStatus(databaseReport.status),
+        statusValue: String(databaseReport.status || "pending").toLowerCase() === "submitted"
+            ? "pending"
+            : String(databaseReport.status || "pending").toLowerCase(),
 
 
         location: databaseReport.location_address ||
@@ -248,15 +266,25 @@ function convertDatabaseReport(databaseReport) {
 
         aiExplanation: databaseReport.ai_explanation ||
                        "AI analysis is not available yet.",
+        aiError: databaseReport.ai_error_message || "",
+
+        imageAnalysisSummary: databaseReport.image_analysis_summary || "",
+        imageOverallRelevance: databaseReport.image_overall_relevance,
+
+        analysisStatus: databaseReport.ai_analysis_status || databaseReport.analysis_status || "not_analyzed",
 
 
         institution: databaseReport.institution_name || "",
+        suggestedInstitution: databaseReport.ai_suggested_institution_name || "",
+        assignedPriority: databaseReport.priority || "",
 
 
         latitude: databaseReport.latitude,
 
 
-        longitude: databaseReport.longitude
+        longitude: databaseReport.longitude,
+        createdAt: databaseReport.created_at,
+        images: Array.isArray(databaseReport.images) ? databaseReport.images : []
 
     };
 
@@ -271,24 +299,9 @@ async function loadReports() {
 
     try {
 
-        const response = await fetch("/api/admin/reports");
-
-
-        if (!response.ok) {
-
-            throw new Error("Failed to retrieve reports.");
-
-        }
-
-
-        const data = await response.json();
-
-
-        if (!data.success) {
-
-            throw new Error(data.message);
-
-        }
+        const response = await fetch("/api/admin/reports", { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || `Failed to retrieve reports (${response.status}).`);
 
 
         // Convert database reports.
@@ -304,6 +317,7 @@ async function loadReports() {
 
 
         refreshDashboard();
+        return true;
 
 
     } catch (error) {
@@ -319,15 +333,86 @@ async function loadReports() {
 
         if (emptyState) {
 
-            emptyState.textContent =
-                "Unable to load reports. Please check your database connection.";
+            emptyState.textContent = error instanceof Error
+                ? error.message
+                : "Unable to load reports. Please check your database connection.";
 
             emptyState.hidden = false;
 
         }
+        return false;
 
     }
 
+}
+
+async function loadInstitutions() {
+    const grid = document.getElementById("institutionGrid");
+    try {
+        const response = await fetch("/api/admin/institutions", { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load institutions.");
+
+        institutionSelect.innerHTML = '<option value="">Choose an institution</option>';
+        grid.innerHTML = "";
+        const directoryFilter = document.getElementById("institutionDirectoryFilter");
+        const announcementInstitution = document.getElementById("announcementInstitutionSelect");
+        if (directoryFilter) directoryFilter.innerHTML = '<option value="">All institutions</option>';
+        if (announcementInstitution) announcementInstitution.innerHTML = '<option value="">All institution users</option>';
+        const fallbackIcons = ["🏙️", "💧", "⚡", "🏢"];
+        const institutionLogo = name => {
+            const value = String(name || "").toLowerCase();
+            if (value.includes("wasa") || value.includes("water supply")) return "https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Dhaka_Water_Supply_and_Sewerage_Authority.svg";
+            if (value.includes("city corporation") || value.includes("corporation") || value.includes("dncc") || value.includes("dscc")) return "https://erevenue.dncc.gov.bd/images/logo_TL_Print.png";
+            if (value.includes("polli") || value.includes("palli") || value.includes("bidyut") || value.includes("biddut")) return "https://www.tbsnews.net/sites/default/files/styles/author/public/organization/logo/bangladesh_rural_electrification_board.jpg";
+            return "";
+        };
+        (data.institutions || []).forEach((institution, index) => {
+            const option = document.createElement("option");
+            option.value = institution.institution_name;
+            option.textContent = institution.institution_name;
+            institutionSelect.appendChild(option);
+            for (const select of [directoryFilter, announcementInstitution]) {
+                if (!select) continue;
+                const choice = document.createElement("option");
+                choice.value = String(select === announcementInstitution ? institution.account_user_id || "" : institution.institution_id);
+                choice.textContent = institution.institution_name + (select === announcementInstitution && institution.account_user_id ? ` · ${institution.account_name || institution.account_username || "institution user"}` : select === announcementInstitution ? " · no linked account" : "");
+                if (select === announcementInstitution && !institution.account_user_id) choice.disabled = true;
+                select.appendChild(choice);
+            }
+
+            const item = document.createElement("div");
+            item.className = "institution-item";
+            item.dataset.institutionId = String(institution.institution_id);
+            const logoUrl = institutionLogo(institution.institution_name);
+            item.innerHTML = `<div class="institution-icon">${logoUrl ? `<img src="${logoUrl}" alt="${escapeHTML(institution.institution_name)} logo" loading="lazy" referrerpolicy="no-referrer">` : `<span aria-hidden="true">${fallbackIcons[index % fallbackIcons.length]}</span>`}</div><div class="institution-item-copy"><strong>${escapeHTML(institution.institution_name)}</strong><small>Available for report assignment</small></div>`;
+            const logo = item.querySelector(".institution-icon img");
+            logo?.addEventListener("error", () => { item.querySelector(".institution-icon").innerHTML = `<span aria-hidden="true">${fallbackIcons[index % fallbackIcons.length]}</span>`; }, { once: true });
+            grid.appendChild(item);
+        });
+        if (!data.institutions?.length) grid.textContent = "No institutions have been added to the database yet.";
+        updateInstitutionDirectoryCount();
+        return true;
+    } catch (error) {
+        institutionSelect.innerHTML = '<option value="">Institutions unavailable</option>';
+        grid.textContent = error instanceof Error ? error.message : "Unable to load institutions.";
+        return false;
+    }
+}
+
+async function loadActivities() {
+    try {
+        const response = await fetch("/api/admin/activity", { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load activity history.");
+        activities = data.activities || [];
+        renderActivities();
+        return true;
+    } catch (error) {
+        activities = [{ title: "Activity history unavailable", description: error instanceof Error ? error.message : "Apply the admin database migration.", time: "" }];
+        renderActivities();
+        return false;
+    }
 }
 
 
@@ -358,7 +443,8 @@ function updateStatistics() {
     const flagged = reports.filter(function (report) {
 
         return report.flag !== "None" &&
-               report.status !== "Rejected";
+               report.status !== "Rejected" &&
+               report.status !== "Closed";
 
     }).length;
 
@@ -394,6 +480,10 @@ function updateStatistics() {
 
 function getPriorityClass(priority) {
 
+    if (priority === "Not analyzed") {
+        return "priority-none";
+    }
+
     if (priority === "High") {
 
         return "priority-high";
@@ -408,6 +498,20 @@ function getPriorityClass(priority) {
 
     return "priority-low";
 
+}
+
+function getConfidenceClass(score) {
+    if (score === null || score === undefined) return "confidence-none";
+    if (score >= 80) return "confidence-high";
+    if (score >= 60) return "confidence-medium";
+    return "confidence-low";
+}
+
+function confidenceLabel(score) {
+    if (score === null || score === undefined) return "Not analyzed";
+    if (score >= 80) return "High AI confidence";
+    if (score >= 60) return "Medium AI confidence";
+    return "Low AI confidence";
 }
 
 
@@ -450,17 +554,13 @@ function renderReports() {
     const selectedStatus = statusFilter.value;
 
     const selectedPriority = priorityFilter.value;
+    const selectedConfidence = confidenceFilter.value;
 
 
     const filteredReports = reports.filter(function (report) {
 
-        const matchesSearch =
-
-            report.id.toLowerCase().includes(searchText) ||
-
-            report.issue.toLowerCase().includes(searchText) ||
-
-            report.citizen.toLowerCase().includes(searchText);
+        const matchesSearch = [report.id, report.issue, report.citizen, report.category, report.location]
+            .some(value => String(value || "").toLowerCase().includes(searchText));
 
 
         const matchesStatus =
@@ -476,11 +576,34 @@ function renderReports() {
 
             report.priority === selectedPriority;
 
+        const score = report.confidence;
+        const matchesConfidence = selectedConfidence === "all" ||
+            (selectedConfidence === "none" && score === null) ||
+            (selectedConfidence === "low" && score !== null && score < 60) ||
+            (selectedConfidence === "medium" && score !== null && score >= 60 && score < 80) ||
+            (selectedConfidence === "high" && score !== null && score >= 80);
+
 
         return matchesSearch &&
                matchesStatus &&
-               matchesPriority;
+               matchesPriority &&
+               matchesConfidence;
 
+    });
+
+    const sortMode = sortFilter?.value || "newest";
+    filteredReports.sort((a, b) => {
+        if (sortMode === "priority") {
+            const rank = { High: 3, Medium: 2, Low: 1 };
+            return (rank[b.priority] || 0) - (rank[a.priority] || 0) || new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+        }
+        if (sortMode === "low_confidence") {
+            const scoreA = a.confidence === null ? 101 : a.confidence;
+            const scoreB = b.confidence === null ? 101 : b.confidence;
+            return scoreA - scoreB || new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+        }
+        const direction = sortMode === "oldest" ? 1 : -1;
+        return direction * (new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
     });
 
 
@@ -516,6 +639,8 @@ function renderReports() {
                     ${escapeHTML(report.priority)}
                 </span>
             </td>
+
+            <td>${report.confidence === null ? '<span class="confidence confidence-none">—</span>' : `<span class="confidence ${getConfidenceClass(report.confidence)}" title="${confidenceLabel(report.confidence)}">${report.confidence}%</span>`}</td>
 
             <td>${escapeHTML(flagText)}</td>
 
@@ -592,6 +717,8 @@ function renderRecentReports() {
                 </span>
             </td>
 
+            <td>${report.confidence === null ? '<span class="confidence confidence-none">—</span>' : `<span class="confidence ${getConfidenceClass(report.confidence)}" title="${confidenceLabel(report.confidence)}">${report.confidence}%</span>`}</td>
+
             <td>
                 <span class="status ${getStatusClass(report.status)}">
                     ${escapeHTML(report.status)}
@@ -633,6 +760,10 @@ function openReport(reportId) {
     }
 
 
+    if (String(aiAnalysisPollReportId) !== String(reportId)) {
+        aiAnalysisPollAttempts = 0;
+        aiAnalysisPollReportId = reportId;
+    }
     selectedReportId = reportId;
 
 
@@ -669,39 +800,105 @@ function openReport(reportId) {
 
 
     document.getElementById("modalConfidence").textContent =
-        report.confidence + "%";
+        report.confidence === null ? "Not analyzed" : `${report.confidence}% · ${confidenceLabel(report.confidence)}`;
 
 
     document.getElementById("modalFlag").textContent =
         report.flag;
 
+    document.getElementById("modalSuggestedInstitution").textContent =
+        report.suggestedInstitution || "No suggestion";
+
 
     document.getElementById("modalAIExplanation").textContent =
         report.aiExplanation;
 
+    const imageAnalysis = document.getElementById("modalImageAnalysis");
+    const relevance = report.imageOverallRelevance === null || report.imageOverallRelevance === undefined
+        ? "" : ` Photo relevance estimate: ${report.imageOverallRelevance}%.`;
+    imageAnalysis.textContent = report.imageAnalysisSummary ? `Photo analysis: ${report.imageAnalysisSummary}${relevance}` : "";
+    imageAnalysis.hidden = !report.imageAnalysisSummary;
+
+    const aiStatusLabels = {
+        pending: "AI analysis is running…",
+        complete: "AI analysis complete. Review these suggestions before acting.",
+        failed: report.aiError ? `AI analysis failed: ${report.aiError}` : "AI analysis failed. Check the server key, quota, and logs, then retry.",
+        not_analyzed: "Analysis has not run yet."
+    };
+    document.getElementById("modalAIStatus").textContent = report.analysisStatus === "failed"
+        ? aiStatusLabels.failed
+        : aiStatusLabels[report.analysisStatus] || "AI analysis status is unavailable.";
+    analyzeReportButton.textContent = report.analysisStatus === "pending"
+        ? "Review running…" : report.analysisStatus === "complete" ? "Review again with Groq" : report.analysisStatus === "failed" ? "Retry Groq review" : "Review suggestions with Groq";
+    analyzeReportButton.disabled = report.analysisStatus === "pending";
+
 
     institutionSelect.value = report.institution || "";
-
-
-    // Forward and Reject are not connected to MySQL yet.
-
-    const forwardButton = document.getElementById("forwardBtn");
-
+    const priorityValue = report.assignedPriority || report.priority.toLowerCase();
+    document.getElementById("decisionPriority").value = ["low", "medium", "high"].includes(priorityValue) ? priorityValue : "medium";
+    statusSelect.value = report.statusValue;
+    institutionSelect.disabled = false;
+    institutionSelect.required = report.statusValue === "forwarded";
     const rejectButton = document.getElementById("rejectBtn");
+    rejectButton.disabled = false;
+    rejectButton.textContent = "Reject Report";
+    saveStatusButton.disabled = false;
+    saveStatusButton.textContent = "Save status";
+    document.getElementById("evidenceRequestText").value = "";
+    document.getElementById("deleteReportKind").value = ["Resolved", "Closed"].includes(report.status) ? "completed" : "fake";
+    document.getElementById("deleteReportReason").value = "";
 
-
-    forwardButton.disabled = true;
-
-    rejectButton.disabled = true;
-
-
-    forwardButton.textContent = "Forwarding not connected yet";
-
-    rejectButton.textContent = "Rejection not connected yet";
+    const imageSection = document.getElementById("modalImagesSection");
+    const imageGrid = document.getElementById("modalImages");
+    imageGrid.replaceChildren();
+    (report.images || []).forEach(image => {
+        const source = image.image_url || image.image_path;
+        if (!source) return;
+        const link = document.createElement("a");
+        link.href = source;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.setAttribute("aria-label", "Open report photo in a new tab");
+        const photo = document.createElement("img");
+        photo.src = source;
+        photo.alt = `Photo attached to ${report.id}`;
+        photo.loading = "lazy";
+        link.appendChild(photo);
+        imageGrid.appendChild(link);
+    });
+    imageSection.hidden = imageGrid.childElementCount === 0;
 
 
     reportModal.classList.add("show");
 
+    if (report.analysisStatus === "pending") {
+        scheduleAIAnalysisRefresh(reportId);
+    } else {
+        window.clearTimeout(aiAnalysisRefreshTimer);
+        aiAnalysisRefreshTimer = null;
+        aiAnalysisPollAttempts = 0;
+    }
+
+}
+
+function scheduleAIAnalysisRefresh(reportId) {
+    window.clearTimeout(aiAnalysisRefreshTimer);
+    aiAnalysisRefreshTimer = window.setTimeout(async () => {
+        if (!reportModal.classList.contains("show") || String(selectedReportId) !== String(reportId)) return;
+        if (aiAnalysisPollAttempts >= 15) {
+            document.getElementById("modalAIStatus").textContent = "Analysis is taking longer than expected. Check the server log, then retry if the report remains pending.";
+            analyzeReportButton.disabled = false;
+            analyzeReportButton.textContent = "Retry Groq review";
+            aiAnalysisRefreshTimer = null;
+            return;
+        }
+        aiAnalysisPollAttempts++;
+        const loaded = await loadReports();
+        if (!loaded) return;
+        await loadDuplicateDashboard();
+        const latest = reports.find(item => String(item.id) === String(reportId));
+        if (latest) openReport(reportId);
+    }, 4000);
 }
 
 
@@ -714,6 +911,8 @@ function closeReportModal() {
     reportModal.classList.remove("show");
 
     selectedReportId = null;
+    window.clearTimeout(aiAnalysisRefreshTimer);
+    aiAnalysisRefreshTimer = null;
 
 }
 
@@ -733,17 +932,70 @@ reportModal.addEventListener("click", function (event) {
 
 
 /* ==========================================
-   13. FORWARD BUTTON
+   13. SAVE REPORT DECISION
 ========================================== */
 
-// Database forwarding will be implemented
-// after the report-loading stage is tested.
+statusSelect.addEventListener("change", function () {
+    const forwarding = statusSelect.value === "forwarded";
+    institutionSelect.required = forwarding;
+    if (!forwarding) institutionSelect.value = "";
+});
 
+institutionSelect.addEventListener("change", function () {
+    if (institutionSelect.value) {
+        statusSelect.value = "forwarded";
+        institutionSelect.required = true;
+    }
+});
 
-document.getElementById("forwardBtn").addEventListener("click", function () {
+async function updateSelectedReport(statusOverride) {
+    const report = reports.find(item => String(item.id) === String(selectedReportId));
+    if (!report) return;
 
-    alert("Forwarding will be connected to the database in the next stage.");
+    const status = statusOverride || statusSelect.value;
+    const institution = institutionSelect.value;
+    let reason = "";
+    if (status === "rejected") {
+        reason = window.prompt("Enter a reason for rejecting this report:", "")?.trim() || "";
+        if (!reason) {
+            showToast("A rejection reason is required.", "error");
+            return;
+        }
+    }
+    if (status === "forwarded" && !institution) {
+        showToast("Choose an institution before forwarding this report.", "error");
+        institutionSelect.focus();
+        return;
+    }
 
+    const rejectButton = document.getElementById("rejectBtn");
+    saveStatusButton.disabled = true;
+    rejectButton.disabled = true;
+    saveStatusButton.textContent = "Saving…";
+
+    try {
+        const response = await fetch(`/api/admin/reports/${encodeURIComponent(report.databaseId)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify({ status, institution: status === "forwarded" ? institution : undefined, priority: document.getElementById("decisionPriority").value, reason })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to update this report.");
+
+        await loadReports();
+        await loadActivities();
+        openReport(report.id);
+        showToast(data.message);
+    } catch (error) {
+        showToast(error instanceof Error ? error.message : "Unable to update this report.", "error");
+        saveStatusButton.disabled = false;
+        rejectButton.disabled = false;
+        saveStatusButton.textContent = "Save status";
+    }
+}
+
+saveStatusButton.addEventListener("click", function () {
+    updateSelectedReport();
 });
 
 
@@ -751,14 +1003,54 @@ document.getElementById("forwardBtn").addEventListener("click", function () {
    14. REJECT BUTTON
 ========================================== */
 
-// Database rejection will be implemented
-// after the report-loading stage is tested.
-
-
 document.getElementById("rejectBtn").addEventListener("click", function () {
+    if (window.confirm("Reject this report? The citizen will see the updated status in the app.")) {
+        updateSelectedReport("rejected");
+    }
+});
 
-    alert("Report rejection will be connected to the database in the next stage.");
+document.getElementById("requestEvidenceBtn")?.addEventListener("click", async () => {
+    if (!selectedReportId) return;
+    const report = reports.find(item => String(item.id) === String(selectedReportId));
+    const reason = document.getElementById("evidenceRequestText").value.trim();
+    if (!reason) { showToast("Describe the evidence the citizen should provide.", "error"); return; }
+    try {
+        const response = await fetch(`/api/admin/reports/${encodeURIComponent(report.databaseId)}/evidence`, {
+            method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ reason })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Could not send the evidence request.");
+        document.getElementById("evidenceRequestText").value = "";
+        await loadActivities();
+        showToast(data.message || "Evidence request sent.");
+    } catch (error) { showToast(error instanceof Error ? error.message : "Could not send the evidence request.", "error"); }
+});
 
+document.getElementById("deleteReportBtn")?.addEventListener("click", async event => {
+    const report = reports.find(item => String(item.id) === String(selectedReportId));
+    if (!report) return;
+    const kind = document.getElementById("deleteReportKind").value;
+    const reason = document.getElementById("deleteReportReason").value.trim();
+    if (kind !== "completed" && !reason) return showToast("Enter a reason for deleting a fake or duplicate report.", "error");
+    const confirmation = kind === "completed"
+        ? `Permanently delete completed report ${report.id} and its linked database records?`
+        : `Permanently delete report ${report.id} as ${kind}? This action cannot be undone.`;
+    if (!window.confirm(confirmation)) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/admin/reports/${encodeURIComponent(report.databaseId)}`, {
+            method: "DELETE", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ kind, reason })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to delete this report.");
+        closeReportModal();
+        await Promise.all([loadReports(), loadActivities(), loadDuplicateDashboard()]);
+        showToast(data.message || "Report deleted.");
+    } catch (error) {
+        showToast(error.message || "Unable to delete this report.", "error");
+        button.disabled = false;
+    }
 });
 
 
@@ -777,7 +1069,8 @@ function renderSuspiciousReports() {
     const suspiciousReports = reports.filter(function (report) {
 
         return report.flag !== "None" &&
-               report.status !== "Rejected";
+               report.status !== "Rejected" &&
+               report.status !== "Closed";
 
     });
 
@@ -827,6 +1120,128 @@ function renderSuspiciousReports() {
 
 }
 
+async function loadDuplicateDashboard() {
+    const suggestionsElement = document.getElementById("duplicateSuggestions");
+    const groupsElement = document.getElementById("confirmedDuplicateGroups");
+    if (!suggestionsElement || !groupsElement) return false;
+    try {
+        const response = await fetch("/api/admin/duplicate-suggestions", { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load duplicate reviews.");
+        duplicateDashboard = { suggestions: data.suggestions || [], groups: data.groups || [] };
+        document.getElementById("duplicateSuggestionCount").textContent = duplicateDashboard.suggestions.length;
+
+        suggestionsElement.replaceChildren();
+        if (!duplicateDashboard.suggestions.length) {
+            suggestionsElement.innerHTML = '<p class="empty-state">No AI duplicate suggestions need review.</p>';
+        } else {
+            suggestionsElement.innerHTML = duplicateDashboard.suggestions.map(item => `
+                <article class="duplicate-review-card">
+                    <div class="duplicate-pair">
+                        <section>
+                            <span class="duplicate-report-id">${escapeHTML(item.tracking_code)}</span>
+                            <h4>${escapeHTML(item.title || "Untitled report")}</h4>
+                            <p>${escapeHTML(item.category || "Uncategorized")} · ${escapeHTML(item.location || "Location not provided")}</p>
+                            <p class="duplicate-description">${escapeHTML(item.description || "No description provided.")}</p>
+                        </section>
+                        <span class="duplicate-link-mark" aria-label="Possible duplicate">↔</span>
+                        <section>
+                            <span class="duplicate-report-id">${escapeHTML(item.candidate_tracking_code)}</span>
+                            <h4>${escapeHTML(item.candidate_title || "Untitled report")}</h4>
+                            <p>${escapeHTML(item.candidate_category || "Uncategorized")} · ${escapeHTML(item.candidate_location || "Location not provided")}</p>
+                            <p class="duplicate-description">${escapeHTML(item.candidate_description || "No description provided.")}</p>
+                        </section>
+                    </div>
+                    <p class="duplicate-reason"><strong>AI assessment:</strong> ${escapeHTML(item.explanation || "The reports appear similar.")} <span>Classification confidence: ${item.confidence_score == null ? "Not available" : `${escapeHTML(item.confidence_score)}%`}</span></p>
+                    <div class="duplicate-actions">
+                        <button type="button" class="action-btn" data-duplicate-action="inspect" data-report-id="${escapeHTML(item.report_id)}">Inspect report</button>
+                        <button type="button" class="action-btn duplicate-confirm-btn" data-duplicate-action="confirm" data-report-id="${escapeHTML(item.report_id)}" data-candidate-id="${escapeHTML(item.candidate_report_id)}">Confirm and link</button>
+                        <button type="button" class="action-btn duplicate-dismiss-btn" data-duplicate-action="dismiss" data-report-id="${escapeHTML(item.report_id)}" data-candidate-id="${escapeHTML(item.candidate_report_id)}">Not duplicates</button>
+                    </div>
+                </article>`).join("");
+        }
+
+        groupsElement.replaceChildren();
+        if (!duplicateDashboard.groups.length) {
+            groupsElement.innerHTML = '<p class="empty-state">No duplicate groups have been confirmed yet.</p>';
+        } else {
+            groupsElement.innerHTML = duplicateDashboard.groups.map(group => `
+                <article class="duplicate-group-card">
+                    <h4>Duplicate group · ${group.reports.length} reports</h4>
+                    <div class="duplicate-group-members">${group.reports.map(item => `
+                        <div><strong>${escapeHTML(item.tracking_code)} · ${escapeHTML(item.title || "Untitled report")}</strong>
+                        <p>${escapeHTML(item.category || "Uncategorized")} · ${escapeHTML(item.location || "Location not provided")}</p>
+                        <small>${escapeHTML(item.description || "No description provided.")}</small></div>`).join("")}</div>
+                </article>`).join("");
+        }
+        return true;
+    } catch (error) {
+        const message = error instanceof Error ? error.message : "Unable to load duplicate reviews.";
+        suggestionsElement.textContent = message;
+        groupsElement.textContent = message;
+        return false;
+    }
+}
+
+document.getElementById("duplicateSuggestions")?.addEventListener("click", async event => {
+    const button = event.target.closest("button[data-duplicate-action]");
+    if (!button) return;
+    event.stopPropagation();
+    const reportId = Number(button.dataset.reportId);
+    const candidateReportId = Number(button.dataset.candidateId);
+    const action = button.dataset.duplicateAction;
+    if (action === "inspect") {
+        const report = reports.find(item => Number(item.databaseId) === reportId);
+        if (report) openReport(report.id);
+        return;
+    }
+    const confirmation = action === "confirm"
+        ? `Confirm CF-${reportId} and CF-${candidateReportId} are duplicates and link them together?`
+        : `Mark CF-${reportId} and CF-${candidateReportId} as not duplicates?`;
+    if (!window.confirm(confirmation)) return;
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/admin/duplicate-suggestions/${reportId}/${action}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ candidateReportId })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to update duplicate review.");
+        await Promise.all([loadDuplicateDashboard(), loadReports(), loadActivities()]);
+        showToast(data.message || "Duplicate review updated.");
+    } catch (error) {
+        button.disabled = false;
+        showToast(error instanceof Error ? error.message : "Unable to update duplicate review.", "error");
+    }
+});
+
+document.getElementById("refreshDuplicates")?.addEventListener("click", async () => {
+    const loaded = await loadDuplicateDashboard();
+    showToast(loaded ? "Duplicate dashboard refreshed." : "Unable to refresh duplicate dashboard.", loaded ? "success" : "error");
+});
+
+document.getElementById("queueUnprocessedReports")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = "Queueing reports…";
+    try {
+        const response = await fetch("/api/admin/reports/analyze-unprocessed", {
+            method: "POST",
+            headers: { Accept: "application/json" }
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to queue reports for AI analysis.");
+        showToast(data.message || "Reports queued for AI analysis.");
+        await loadReports();
+    } catch (error) {
+        showToast(error instanceof Error ? error.message : "Unable to queue reports for AI analysis.", "error");
+    } finally {
+        button.disabled = false;
+        button.textContent = "Analyze older and stuck reports";
+    }
+});
+
 
 /* ==========================================
    16. ACTIVITY HISTORY
@@ -848,17 +1263,22 @@ function renderActivities() {
         item.className = "activity-item";
 
 
+        const actionTitle = activity.title || (activity.action === "forwarded" ? "Report forwarded" : activity.action === "rejected" ? "Report rejected" : activity.action || "Admin action");
+        const created = activity.time || activity.created_at;
+        const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-BD";
+        const time = created ? new Date(created).toLocaleString(locale) : "";
+
         item.innerHTML = `
 
             <span class="activity-dot"></span>
 
             <div>
 
-                <strong>${escapeHTML(activity.title)}</strong>
+                <strong>${escapeHTML(actionTitle)}</strong>
 
                 <p>${escapeHTML(activity.description)}</p>
 
-                <small>${escapeHTML(activity.time)}</small>
+                <small>${escapeHTML(time)}</small>
 
             </div>
 
@@ -897,6 +1317,35 @@ document.addEventListener("click", function (event) {
 
 });
 
+analyzeReportButton.addEventListener("click", async () => {
+    if (!selectedReportId) return;
+    const selectedReport = reports.find(report => String(report.id) === String(selectedReportId));
+    if (!selectedReport?.databaseId) {
+        showToast("Could not find this report's database ID. Refresh the admin portal and try again.", "error");
+        return;
+    }
+    analyzeReportButton.disabled = true;
+    analyzeReportButton.textContent = "Reviewing with Groq…";
+    try {
+        const response = await fetch(`/api/admin/reports/${encodeURIComponent(selectedReport.databaseId)}/ai-suggestions`, {
+            method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: "{}"
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Could not request Groq suggestions.");
+        showToast(data.message || "Groq suggestions are ready for review.");
+        aiAnalysisPollAttempts = 0;
+        aiAnalysisPollReportId = selectedReportId;
+        await loadReports();
+        openReport(selectedReportId);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : "Could not request Groq suggestions.";
+        showToast(message, "error");
+        document.getElementById("modalAIStatus").textContent = message;
+        analyzeReportButton.disabled = false;
+        analyzeReportButton.textContent = "Retry Groq review";
+    }
+});
+
 
 /* ==========================================
    18. SEARCH AND FILTER
@@ -907,6 +1356,50 @@ searchInput.addEventListener("input", renderReports);
 statusFilter.addEventListener("change", renderReports);
 
 priorityFilter.addEventListener("change", renderReports);
+
+confidenceFilter.addEventListener("change", renderReports);
+
+sortFilter.addEventListener("change", renderReports);
+
+document.querySelectorAll(".clickable-stat").forEach(card => {
+    const activate = () => {
+        const filter = card.dataset.statusFilter;
+        if (filter === "flagged") {
+            window.location.hash = "suspicious";
+            document.querySelector('.nav-link[href="#suspicious"]')?.click();
+            return;
+        }
+        statusFilter.value = filter;
+        searchInput.value = "";
+        priorityFilter.value = "all";
+        confidenceFilter.value = "all";
+        sortFilter.value = "newest";
+        renderReports();
+        window.location.hash = "reports";
+        document.querySelector('.nav-link[href="#reports"]')?.classList.add("active");
+    };
+    card.addEventListener("click", activate);
+    card.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            activate();
+        }
+    });
+});
+
+document.getElementById("refreshAdmin").addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.classList.add("is-refreshing");
+    const results = await Promise.all([loadReports(), loadInstitutions(), loadActivities(), loadDuplicateDashboard()]);
+    button.disabled = false;
+    button.classList.remove("is-refreshing");
+    showToast(results.every(Boolean) ? "Dashboard data refreshed." : "Some dashboard data could not be refreshed.", results.every(Boolean) ? "success" : "error");
+});
+
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && reportModal.classList.contains("show")) closeReportModal();
+});
 
 
 /* ==========================================
@@ -950,7 +1443,7 @@ document.querySelectorAll(".nav-link").forEach(function (link) {
 
 document.getElementById("currentDate").textContent =
 
-    new Date().toLocaleDateString("en-BD", {
+    new Date().toLocaleDateString(localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-BD", {
 
         day: "numeric",
 
@@ -979,6 +1472,246 @@ function refreshDashboard() {
 
 }
 
+window.addEventListener("civic-admin-language-change", () => {
+    refreshDashboard();
+    const currentDate = document.getElementById("currentDate");
+    if (currentDate) currentDate.textContent = new Date().toLocaleDateString(localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-BD", { day: "numeric", month: "short", year: "numeric" });
+    if (selectedReportId !== null && reportModal.classList.contains("show")) openReport(selectedReportId);
+});
+
+async function loadAdminAnnouncements() {
+    const container = document.getElementById("adminAnnouncementList");
+    if (!container) return;
+    try {
+        const response = await fetch("/api/admin/announcements", { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load announcements.");
+        container.innerHTML = (data.announcements || []).map(item => `<article class="admin-announcement-item"><strong>${escapeHTML(item.title)}</strong><p>${escapeHTML(item.message)}</p><small>${escapeHTML(item.audience === "user" ? `To ${item.recipient_name || item.recipient_username || "selected account"}` : item.audience)} · ${escapeHTML(formatDate(item.created_at))}</small></article>`).join("") || `<p class="empty-state">No announcements published yet.</p>`;
+    } catch (error) { container.textContent = error instanceof Error ? error.message : "Unable to load announcements."; }
+}
+
+async function loadAdminRules() {
+    const form = document.getElementById("adminRulesForm");
+    if (!form) return;
+    try {
+        const response = await fetch("/api/admin/rules", { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load admin rules.");
+        for (const field of ["defaultPriority", "highPriorityKeywords", "routingRules"]) form.elements[field].value = data.rules?.[field] || "";
+    } catch (error) { showToast(error instanceof Error ? error.message : "Unable to load admin rules.", "error"); }
+}
+
+async function loadAdminNotifications() {
+    const container = document.getElementById("adminReceivedNotifications");
+    if (!container) return;
+    try {
+        const response = await fetch("/api/notifications", { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load notifications.");
+        const items = data.notifications || [];
+        container.innerHTML = items.map(item => `<article class="admin-announcement-item ${item.is_read ? "" : "unread"}"><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix Admin")} · ${escapeHTML(formatDate(item.created_at))}</small>${item.is_read ? "" : `<button type="button" class="action-btn" data-admin-notification-read="${Number(item.announcement_id)}">Mark read</button>`}</article>`).join("") || '<p class="empty-state">No notifications for this account.</p>';
+    } catch (error) { container.textContent = error.message || "Unable to load notifications."; }
+}
+
+function displayUserName(user) { return user.full_name || user.username || `User #${user.user_id}`; }
+
+async function searchAdminUsers() {
+    const query = document.getElementById("adminUserSearch").value.trim();
+    const target = document.getElementById("adminUserResults");
+    if (query.length < 2) { target.innerHTML = '<p class="empty-state">Type at least 2 characters.</p>'; return; }
+    try {
+        const role = document.getElementById("adminUserRole").value;
+        const response = await fetch(`/api/admin/users?q=${encodeURIComponent(query)}${role ? `&role=${encodeURIComponent(role)}` : ""}`, { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to search accounts.");
+        target.innerHTML = (data.users || []).map(user => `<article class="admin-user-result"><div class="admin-user-result-copy"><strong>${escapeHTML(displayUserName(user))}</strong><small>@${escapeHTML(user.username || "user")} · ${escapeHTML(user.role)} · ${escapeHTML(user.account_status)}</small></div><div class="admin-user-actions">${user.can_message ? `<button class="action-btn" data-admin-message="${Number(user.user_id)}" data-user-name="${escapeHTML(displayUserName(user))}" data-user-role="${escapeHTML(user.role)}">Message</button>` : ""}${user.account_status === "blocked" ? `<button class="action-btn user-unblock-btn" data-admin-unblock="${Number(user.user_id)}">Unblock</button>` : user.account_status === "active" ? `<button class="action-btn user-block-btn" data-admin-block="${Number(user.user_id)}">Block</button>` : ""}</div></article>`).join("") || '<p class="empty-state">No accounts matched this search.</p>';
+    } catch (error) { target.innerHTML = `<p class="empty-state">${escapeHTML(error.message || "Unable to search accounts.")}</p>`; }
+}
+
+async function loadAdminConversations() {
+    const target = document.getElementById("adminConversationList");
+    if (!target) return;
+    try {
+        const response = await fetch("/api/messages/conversations", { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load conversations.");
+        const items = data.conversations || [];
+        target.innerHTML = items.map(user => `<button type="button" class="admin-conversation-row" data-admin-message="${Number(user.other_user_id || user.user_id)}" data-user-name="${escapeHTML(displayUserName(user))}" data-user-role="${escapeHTML(user.role || "user")}"><strong>${escapeHTML(displayUserName(user))}</strong><small>${escapeHTML(user.role || "user")} · ${escapeHTML(user.message_text || "Open conversation")}</small></button>`).join("") || '<p class="empty-state">No conversations yet.</p>';
+    } catch (error) { target.innerHTML = `<p class="empty-state">${escapeHTML(error.message || "Unable to load conversations.")}</p>`; }
+}
+
+async function openAdminConversation(otherUserId, name, role) {
+    const id = Number(otherUserId);
+    if (!Number.isSafeInteger(id) || id < 1) return;
+    activeAdminConversationId = id;
+    document.getElementById("adminChatEmpty").hidden = true;
+    document.getElementById("adminChatActive").hidden = false;
+    document.getElementById("adminChatHeader").innerHTML = `<strong>${escapeHTML(name || `User #${id}`)}</strong><small>${escapeHTML(role || "user")}</small>`;
+    await refreshAdminConversation();
+}
+
+async function refreshAdminConversation() {
+    if (!activeAdminConversationId) return;
+    try {
+        const response = await fetch(`/api/messages/conversations/${activeAdminConversationId}`, { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load messages.");
+        const target = document.getElementById("adminChatMessages");
+        target.innerHTML = (data.messages || []).map(message => `<article class="admin-chat-message ${Number(message.sender_id) === adminCurrentUserId ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(new Date(message.created_at).toLocaleString())}</time></article>`).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
+        target.scrollTop = target.scrollHeight;
+    } catch (error) { showToast(error.message || "Unable to load messages.", "error"); }
+}
+
+document.getElementById("adminUserSearch")?.addEventListener("input", () => {
+    window.clearTimeout(adminUserSearchTimer);
+    adminUserSearchTimer = window.setTimeout(searchAdminUsers, 250);
+});
+document.getElementById("adminUserRole")?.addEventListener("change", searchAdminUsers);
+document.getElementById("refreshAdminConversations")?.addEventListener("click", loadAdminConversations);
+document.getElementById("refreshAdminNotifications")?.addEventListener("click", loadAdminNotifications);
+document.getElementById("adminChatForm")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!activeAdminConversationId) return;
+    const input = document.getElementById("adminChatInput");
+    const message = input.value.trim();
+    if (!message) return;
+    try {
+        const response = await fetch(`/api/messages/conversations/${activeAdminConversationId}`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ message }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to send message.");
+        input.value = "";
+        await Promise.all([refreshAdminConversation(), loadAdminConversations()]);
+    } catch (error) { showToast(error.message || "Unable to send message.", "error"); }
+});
+
+document.addEventListener("click", async event => {
+    const readNotification = event.target.closest("[data-admin-notification-read]");
+    if (readNotification) {
+        try {
+            const response = await fetch(`/api/notifications/${Number(readNotification.dataset.adminNotificationRead)}/read`, { method: "POST", headers: { Accept: "application/json" } });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.success) throw new Error(data.message || "Unable to mark this notification read.");
+            await loadAdminNotifications();
+        } catch (error) { showToast(error.message || "Unable to update notification.", "error"); }
+        return;
+    }
+    const userButton = event.target.closest("[data-admin-message]");
+    if (userButton) {
+        await openAdminConversation(userButton.dataset.adminMessage, userButton.dataset.userName, userButton.dataset.userRole);
+        document.getElementById("adminChatActive").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        return;
+    }
+    const blockButton = event.target.closest("[data-admin-block]");
+    const unblockButton = event.target.closest("[data-admin-unblock]");
+    if (blockButton || unblockButton) {
+        const button = blockButton || unblockButton;
+        const blocked = Boolean(blockButton);
+        const reason = blocked ? window.prompt("Reason for blocking this account:", "")?.trim() || "" : "";
+        if (blocked && !reason) return showToast("Provide a reason before blocking an account.", "error");
+        if (!blocked && !window.confirm("Unblock this account and restore access?")) return;
+        try {
+            const response = await fetch(`/api/admin/users/${Number(button.dataset.adminBlock || button.dataset.adminUnblock)}/block`, { method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ blocked, reason }) });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.success) throw new Error(data.message || "Unable to update account status.");
+            await searchAdminUsers();
+            showToast(data.message);
+        } catch (error) { showToast(error.message || "Unable to update account status.", "error"); }
+    }
+});
+
+document.getElementById("announcementAudience")?.addEventListener("change", event => {
+    const enabled = event.target.value === "user";
+    document.getElementById("announcementInstitutionFields").hidden = event.target.value !== "institution";
+    document.getElementById("specificRecipientFields").hidden = !enabled;
+    if (event.target.value !== "institution") document.getElementById("announcementInstitutionSelect").value = "";
+    if (!enabled) {
+        document.getElementById("announcementRecipientId").value = "";
+        document.getElementById("announcementRecipientChoice").textContent = "Choose an active recipient.";
+    }
+});
+document.getElementById("institutionDirectoryFilter")?.addEventListener("change", event => {
+    document.querySelectorAll("#institutionGrid .institution-item").forEach(item => {
+        item.hidden = Boolean(event.target.value && item.dataset.institutionId !== event.target.value);
+    });
+    updateInstitutionDirectoryCount();
+});
+function updateInstitutionDirectoryCount() {
+    const count = document.getElementById("institutionDirectoryCount");
+    if (!count) return;
+    const cards = [...document.querySelectorAll("#institutionGrid .institution-item")];
+    const shown = cards.filter(item => !item.hidden).length;
+    count.textContent = document.getElementById("institutionDirectoryFilter")?.value
+        ? `Showing ${shown} of ${cards.length} institutions`
+        : `${cards.length} institution${cards.length === 1 ? "" : "s"}`;
+}
+document.getElementById("announcementInstitutionSelect")?.addEventListener("change", event => {
+    const recipientId = event.target.value;
+    document.getElementById("announcementRecipientId").value = recipientId;
+    document.getElementById("announcementRecipientRoleValue").value = "institution";
+    document.getElementById("announcementRecipientChoice").textContent = recipientId
+        ? `Selected institution account: ${event.target.selectedOptions[0].textContent}`
+        : "This announcement will go to all institution users.";
+});
+document.getElementById("announcementRecipientRole")?.addEventListener("change", event => {
+    document.getElementById("announcementRecipientRoleValue").value = event.target.value;
+    document.getElementById("announcementRecipientId").value = "";
+    document.getElementById("announcementRecipientChoice").textContent = "Choose an active recipient.";
+    document.getElementById("announcementRecipientSearch").dispatchEvent(new Event("input"));
+});
+document.getElementById("announcementRecipientSearch")?.addEventListener("input", event => {
+    window.clearTimeout(announcementSearchTimer);
+    announcementSearchTimer = window.setTimeout(async () => {
+        const query = event.target.value.trim();
+        const results = document.getElementById("announcementRecipientResults");
+        if (query.length < 2) { results.innerHTML = ""; return; }
+        try {
+            const role = document.getElementById("announcementRecipientRole").value;
+            const response = await fetch(`/api/admin/users?q=${encodeURIComponent(query)}&role=${encodeURIComponent(role)}`, { headers: { Accept: "application/json" } });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.success) throw new Error(data.message || "Unable to search recipients.");
+            results.innerHTML = (data.users || []).filter(user => user.account_status === "active").map(user => `<button type="button" data-select-announcement-user="${Number(user.user_id)}" data-user-name="${escapeHTML(displayUserName(user))}">@${escapeHTML(user.username || "user")} · ${escapeHTML(displayUserName(user))}</button>`).join("") || '<small>No active recipient found.</small>';
+        } catch (error) { results.textContent = error.message || "Unable to search recipients."; }
+    }, 250);
+});
+document.addEventListener("click", event => {
+    const recipient = event.target.closest("[data-select-announcement-user]");
+    if (!recipient) return;
+    document.getElementById("announcementRecipientId").value = recipient.dataset.selectAnnouncementUser;
+    document.getElementById("announcementRecipientChoice").textContent = `Selected: ${recipient.dataset.userName}`;
+    document.getElementById("announcementRecipientResults").innerHTML = "";
+});
+
+document.getElementById("announcementForm")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const payload = Object.fromEntries(new FormData(form));
+    if (payload.audience === "institution" && payload.recipientUserId) {
+        payload.audience = "user";
+        payload.recipientRole = "institution";
+    }
+    try {
+        const response = await fetch("/api/admin/announcements", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to publish announcement.");
+        form.reset();
+        document.getElementById("announcementAudience").dispatchEvent(new Event("change"));
+        await loadAdminAnnouncements();
+        showToast("Announcement published.");
+    } catch (error) { showToast(error instanceof Error ? error.message : "Unable to publish announcement.", "error"); }
+});
+
+document.getElementById("adminRulesForm")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const rules = Object.fromEntries(new FormData(form));
+    try {
+        const response = await fetch("/api/admin/rules", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ rules }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to save admin rules.");
+        showToast("Basic rules saved.");
+    } catch (error) { showToast(error instanceof Error ? error.message : "Unable to save admin rules.", "error"); }
+});
+
 
 /* ==========================================
    22. INITIALIZE ADMIN DASHBOARD
@@ -986,8 +1719,26 @@ function refreshDashboard() {
 
 async function initializeDashboard() {
 
-    await loadReports();
+    const response = await fetch("/api/auth/me", { headers: { Accept: "application/json" } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success || data.user?.role !== "admin") {
+        window.location.replace("/login.html?role=admin");
+        return;
+    }
 
+    const adminName = data.user.full_name || "Administrator";
+    adminCurrentUserId = Number(data.user.user_id);
+    document.querySelector(".admin-profile strong").textContent = adminName;
+    document.querySelector(".top-avatar").textContent = adminName.slice(0, 1).toUpperCase();
+    const welcome = document.querySelector(".welcome-area h1");
+    if (welcome) welcome.textContent = `Welcome back, ${adminName}`;
+
+    await loadReports();
+    await Promise.all([loadInstitutions(), loadActivities(), loadDuplicateDashboard(), loadAdminAnnouncements(), loadAdminRules(), loadAdminConversations(), loadAdminNotifications()]);
+    window.setInterval(() => {
+        if (activeAdminConversationId) refreshAdminConversation();
+        loadAdminConversations();
+    }, 20000);
     console.log("Civic Fix Admin Dashboard connected.");
 
 }

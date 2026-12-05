@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 let dashboardData = { cases: [], feedback: [], repeated_delays: [], stats: {} };
+let authorityAnnouncements = [];
 let currentLanguage = localStorage.getItem("civicFixLanguage") === "bn" ? "bn" : "en";
 let currentTheme = localStorage.getItem("civicFixTheme") === "dark" ? "dark" : "light";
 
@@ -15,6 +16,8 @@ const translations = {
 };
 
 function t(key) { return translations[currentLanguage][key] || translations.en[key] || key; }
+Object.assign(translations.en, { notifications:"Notifications", notificationDescription:"Updates from administrators appear here.", markRead:"Mark read", noNotifications:"You're all caught up." });
+Object.assign(translations.bn, { notifications:"নোটিফিকেশন", notificationDescription:"প্রশাসকের পাঠানো আপডেট এখানে দেখা যাবে।", markRead:"পড়া হয়েছে", noNotifications:"নতুন কোনো আপডেট নেই।" });
 function escapeHTML(value) { return String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[char])); }
 function setTheme(theme) {
     currentTheme = theme === "dark" ? "dark" : "light";
@@ -84,6 +87,17 @@ function renderDashboard() {
     overdueBadge.hidden = !dashboardData.stats?.overdue_cases;
     renderCases(); renderRepeats(); renderFeedback();
 }
+async function loadAuthorityNotifications() {
+    const list = $("authorityNotificationList");
+    try {
+        const data = await apiRequest("/api/notifications");
+        authorityAnnouncements = data.notifications || [];
+        const unread = authorityAnnouncements.filter(item => !item.is_read).length;
+        const badge = $("navNotificationCount"); badge.textContent = String(unread); badge.hidden = unread === 0;
+        if (!authorityAnnouncements.length) { list.innerHTML = `<div class="table-state">${escapeHTML(t("noNotifications"))}</div>`; return; }
+        list.innerHTML = authorityAnnouncements.map(item => `<article class="authority-notification ${item.is_read ? "read" : "unread"}"><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB"))}</time></div>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`).join("");
+    } catch (error) { list.innerHTML = `<div class="table-state">${escapeHTML(error.message || t("loadError"))}</div>`; }
+}
 async function loadDashboard() {
     $("refreshButton").disabled = true;
     try {
@@ -93,6 +107,7 @@ async function loadDashboard() {
         $("accountName").textContent = name;
         $("accountAvatar").textContent = name.split(/\s+/).slice(0,2).map(part => part[0]).join("").toUpperCase();
         renderDashboard();
+        await loadAuthorityNotifications();
         $("lastRefreshed").textContent = `${t("updated")}: ${new Date().toLocaleTimeString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {hour:"2-digit",minute:"2-digit"})}`;
     } catch (error) {
         if (error.message !== t("signIn")) showToast(error.message || t("loadError"));
@@ -101,6 +116,13 @@ async function loadDashboard() {
 function showToast(message) { const toast = $("toast"); toast.textContent = message; toast.hidden = false; clearTimeout(showToast.timer); showToast.timer = setTimeout(() => { toast.hidden = true; }, 3500); }
 
 $("refreshButton").addEventListener("click", loadDashboard);
+$("refreshNotifications").addEventListener("click", loadAuthorityNotifications);
+$("authorityNotificationList").addEventListener("click", async event => {
+    const button = event.target.closest("[data-read-announcement]"); if (!button) return;
+    button.disabled = true;
+    try { await apiRequest(`/api/notifications/${Number(button.dataset.readAnnouncement)}/read`, { method:"POST", body:"{}" }); await loadAuthorityNotifications(); }
+    catch (error) { showToast(error.message || t("loadError")); button.disabled = false; }
+});
 $("caseFilter").addEventListener("change", renderCases);
 $("themeToggle").addEventListener("click", () => setTheme(currentTheme === "dark" ? "light" : "dark"));
 $("languageToggle").addEventListener("click", () => { currentLanguage = currentLanguage === "en" ? "bn" : "en"; localStorage.setItem("civicFixLanguage", currentLanguage); applyLanguage(); });

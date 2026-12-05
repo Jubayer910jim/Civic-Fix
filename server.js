@@ -91,6 +91,47 @@ app.use(
 // Registration and OTP routes
 app.use("/api/auth", authRoutes);
 
+// Admin portal APIs are mounted before the legacy admin endpoints below.
+app.use("/api/admin", requireRole("admin"), require("./routes/admin"));
+
+app.get("/api/notifications", requireRole("citizen", "admin", "authority", "institution"), async (req, res) => {
+    try {
+        const id = getLoggedInUserId(req);
+        const role = String(req.session.user.role || "").toLowerCase();
+        const [notifications] = await db.query(
+            `SELECT a.announcement_id, a.title, a.message, a.audience, a.report_id, a.created_at,
+                    u.full_name AS sender_name, r.title AS report_title,
+                    (rd.announcement_id IS NOT NULL) AS is_read
+             FROM admin_announcements a
+             LEFT JOIN users u ON u.user_id = a.created_by_user_id
+             LEFT JOIN reports r ON r.report_id = a.report_id
+             LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
+             WHERE a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?)
+             ORDER BY a.created_at DESC LIMIT 100`, [id, role, id]
+        );
+        return res.json({ success: true, notifications, unreadCount: notifications.filter(item => !item.is_read).length });
+    } catch (error) {
+        console.error("Notifications load error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load notifications." });
+    }
+});
+
+app.post("/api/notifications/:announcementId/read", requireRole("citizen", "admin", "authority", "institution"), async (req, res) => {
+    const announcementId = Number(req.params.announcementId);
+    if (!Number.isSafeInteger(announcementId) || announcementId < 1) return res.status(400).json({ success: false, message: "Invalid notification." });
+    try {
+        const id = getLoggedInUserId(req);
+        const role = String(req.session.user.role || "").toLowerCase();
+        const [visible] = await db.query("SELECT announcement_id FROM admin_announcements WHERE announcement_id = ? AND (audience = 'all' OR audience = ? OR (audience = 'user' AND recipient_user_id = ?)) LIMIT 1", [announcementId, role, id]);
+        if (!visible.length) return res.status(404).json({ success: false, message: "Notification not found." });
+        await db.query("INSERT IGNORE INTO admin_announcement_reads (announcement_id, user_id) VALUES (?, ?)", [announcementId, id]);
+        return res.json({ success: true });
+    } catch (error) {
+        console.error("Notification read error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to update this notification." });
+    }
+});
+
 
 // ==========================================
 // 5. IMAGE UPLOAD CONFIGURATION
@@ -287,7 +328,7 @@ const upload =
 
 // Check if user is logged in
 
-function requireLogin(
+async function requireLogin(
     req,
     res,
     next
@@ -310,7 +351,13 @@ function requireLogin(
 
     }
 
-    next();
+    try {
+        const [[account]] = await db.query("SELECT account_status FROM users WHERE user_id = ? LIMIT 1", [req.session.user.user_id]);
+        if (!account || account.account_status !== "active") {
+            return req.session.destroy(() => res.status(403).json({ success: false, message: "This account is blocked or inactive. Contact an administrator." }));
+        }
+        next();
+    } catch (error) { next(error); }
 
 }
 
@@ -323,7 +370,7 @@ function requireRole(
     ...allowedRoles
 ) {
 
-    return function (
+    return async function (
         req,
         res,
         next
@@ -367,7 +414,13 @@ function requireRole(
         }
 
 
-        next();
+        try {
+            const [[account]] = await db.query("SELECT account_status FROM users WHERE user_id = ? LIMIT 1", [req.session.user.user_id]);
+            if (!account || account.account_status !== "active") {
+                return req.session.destroy(() => res.status(403).json({ success: false, message: "This account is blocked or inactive. Contact an administrator." }));
+            }
+            next();
+        } catch (error) { next(error); }
 
     };
 
@@ -1529,14 +1582,14 @@ app.get("/api/institution/reports", requireRole("institution"), async (req, res)
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
         const [reports] = await db.query(
             `SELECT r.report_id, r.tracking_code, r.title, r.description,
-                    r.location_address, r.latitude, r.longitude, r.priority,
+                    r.location, r.latitude, r.longitude, a.priority,
                     r.status, r.created_at, u.full_name AS citizen_name,
-                    c.category_name, i.institution_name
+                    r.category, i.institution_name
              FROM reports r
-             LEFT JOIN users u ON u.user_id = r.citizen_id
-             LEFT JOIN issue_categories c ON c.category_id = r.category_id
-             JOIN institutions i ON i.institution_id = r.assigned_institution_id
-             WHERE r.assigned_institution_id = ?
+             LEFT JOIN users u ON u.user_id = r.user_id
+             JOIN admin_report_assignments a ON a.report_id = r.report_id
+             JOIN institutions i ON i.institution_id = a.institution_id
+             WHERE a.institution_id = ?
              ORDER BY r.created_at DESC, r.report_id DESC`, [account.institution_id]
         );
         await addImagesToReports(reports);
@@ -1563,11 +1616,22 @@ app.patch("/api/institution/reports/:reportId/status", requireRole("institution"
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
         const [result] = await db.query(
             `UPDATE reports SET status = ?, updated_at = CURRENT_TIMESTAMP
-             WHERE report_id = ? AND assigned_institution_id = ?
+             WHERE report_id = ? AND EXISTS (
+                 SELECT 1 FROM admin_report_assignments a
+                 WHERE a.report_id = reports.report_id AND a.institution_id = ?
+             )
                AND status IN ('forwarded', 'pending', 'submitted', 'under_review', 'in_progress')`,
             [status, reportId, account.institution_id]
         );
         if (!result.affectedRows) return res.status(404).json({ success: false, message: "Assigned report not found or it is closed." });
+        const [[report]] = await db.query("SELECT user_id, title FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
+        if (report?.user_id) {
+            const title = status === "resolved" ? "Your report was resolved" : "Your report is in progress";
+            const message = status === "resolved"
+                ? `The institution marked “${report.title || `Report #${reportId}`}” as resolved.`
+                : `The institution started work on “${report.title || `Report #${reportId}`}”.`;
+            await db.query("INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES (?, ?, 'user', ?, ?, ?)", [title, message, report.user_id, reportId, getLoggedInUserId(req)]);
+        }
         return res.json({ success: true, message: "Report status updated." });
     } catch (error) {
         console.error("Institution status update error:", error.message);
@@ -2437,7 +2501,7 @@ app.get("/api/messages/conversations", requireLogin, async (req, res) => {
                     u.full_name, u.username, u.role, u.profile_image
              FROM civic_messages m
              JOIN users u ON u.user_id = CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END
-             WHERE m.sender_id = ? OR m.recipient_id = ?
+             WHERE (m.sender_id = ? OR m.recipient_id = ?) AND u.account_status = 'active'
              ORDER BY m.message_id DESC LIMIT 500`,
             [userId, userId, userId, userId, userId]
         );
