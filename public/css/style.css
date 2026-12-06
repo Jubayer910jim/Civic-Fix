@@ -1084,6 +1084,52 @@ html[lang="bn"] body {
     font-family: "Hind Siliguri", "Nirmala UI", "Noto Sans Bengali", system-ui, sans-serif;
 }
 
+.service-availability {
+    padding: 28px 0 8px;
+    background: var(--section-bg, #f5f8f7);
+}
+
+.service-availability-card {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 17px 22px;
+    border: 1px solid #cfe8dc;
+    border-left: 4px solid var(--primary-color, #16a36a);
+    border-radius: 14px;
+    background: #effaf4;
+    color: #203c33;
+    box-shadow: 0 8px 24px rgba(18, 72, 52, .06);
+}
+
+.service-availability-card p { margin: 0; font-size: .94rem; line-height: 1.7; }
+.service-availability-icon { flex: 0 0 27px; width: 27px; height: 27px; stroke: #13825d; stroke-width: 1.8; }
+
+.live-stats-section { padding: 54px 0 76px; background: var(--section-bg, #f5f8f7); }
+.live-stats-heading { max-width: 680px; margin: 0 auto 25px; text-align: center; }
+.live-stats-heading .section-tag { margin-bottom: 10px; }
+.live-stats-heading h2 { margin: 0 0 8px; color: var(--navy); font-size: clamp(1.65rem, 3vw, 2.2rem); }
+.live-stats-heading p { margin: 0; color: var(--text); line-height: 1.6; }
+.live-stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 840px; margin: 0 auto; }
+.live-stat-card { display: flex; align-items: center; gap: 17px; min-width: 0; padding: 22px 25px; border: 1px solid rgba(120,140,130,.18); border-radius: 16px; background: var(--card-bg, #fff); box-shadow: 0 10px 30px rgba(0,0,0,.045); }
+.live-stat-card > div { display: grid; gap: 5px; }
+.live-stat-card > div > span { color: var(--text); font-size: .9rem; font-weight: 650; }
+.live-stat-card strong { color: var(--navy); font-size: clamp(1.8rem, 4vw, 2.5rem); line-height: 1.15; font-variant-numeric: tabular-nums; }
+.live-stat-icon { display: grid; flex: 0 0 52px; width: 52px; height: 52px; place-items: center; border-radius: 15px; font-size: 1.5rem; font-weight: 800; }
+.live-stat-icon.submitted { color: #126eab; background: #e7f4ff; }
+.live-stat-icon.resolved { color: #0d8058; background: #e4f8ed; }
+.live-stats-status { margin: 16px auto 0; color: var(--text); text-align: center; font-size: .88rem; }
+.live-stats-grid[aria-busy="true"] strong { color: #a0ada8; }
+
+.dark-mode .service-availability { background: var(--dark-bg, #101f24); }
+.dark-mode .service-availability-card { color: #d7eee3; border-color: #315c4b; border-left-color: #53c493; background: #18352b; }
+.dark-mode .service-availability-icon { stroke: #70d2a7; }
+.dark-mode .live-stats-section { background: var(--dark-bg, #101f24); }
+.dark-mode .live-stats-heading h2, .dark-mode .live-stat-card strong { color: #e6f1ec; }
+.dark-mode .live-stat-card { border-color: rgba(190,220,205,.14); background: #17292c; }
+
 
 /* RESPONSIVE TABLET */
 
@@ -1109,6 +1155,10 @@ html[lang="bn"] body {
 /* RESPONSIVE MOBILE */
 
 @media (max-width: 760px) {
+
+    .service-availability { padding-top: 20px; }
+    .live-stats-section { padding: 42px 0 58px; }
+    .live-stat-card { padding: 18px; }
 
     .section-padding {
         padding: 70px 0;
@@ -1220,6 +1270,13 @@ html[lang="bn"] body {
     .footer-bottom .container {
         flex-direction: column;
     }
+}
+
+@media (max-width: 560px) {
+    .service-availability-card { align-items: flex-start; gap: 11px; padding: 15px; }
+    .service-availability-card p { font-size: .88rem; }
+    .live-stats-grid { grid-template-columns: 1fr; gap: 12px; }
+    .live-stat-card { padding: 16px; }
 }
 
 

@@ -11,7 +11,7 @@
     <meta name="description"
         content="Civic Fix helps citizens report local problems, track complaints and build better communities.">
 
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=homepage-live-statistics-20261206">
 
     <style>
         /* Additional styles for the new homepage sections */
@@ -643,6 +643,37 @@
 
                 </div>
 
+            </div>
+        </section>
+
+
+        <section class="service-availability" aria-label="Service availability">
+            <div class="container">
+                <div class="service-availability-card">
+                    <svg class="service-availability-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 10.2c0 5.1-7 11-7 11s-7-5.9-7-11a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/></svg>
+                    <p data-en="Our services are currently available in Dhaka City only. We are working towards expanding our services to all cities across Bangladesh. Stay tuned for updates!" data-bn="আমাদের সেবা বর্তমানে শুধু ঢাকা শহরে চালু রয়েছে। বাংলাদেশের সব শহরে সেবা সম্প্রসারণে আমরা কাজ করছি। নতুন তথ্যের জন্য আমাদের সঙ্গে থাকুন!">Our services are currently available in Dhaka City only. We are working towards expanding our services to all cities across Bangladesh. Stay tuned for updates!</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="live-stats-section" aria-labelledby="liveStatsTitle">
+            <div class="container">
+                <div class="live-stats-heading">
+                    <span class="section-tag" data-en="COMMUNITY IMPACT" data-bn="কমিউনিটির প্রভাব">COMMUNITY IMPACT</span>
+                    <h2 id="liveStatsTitle" data-en="Civic action, in numbers" data-bn="সংখ্যায় নাগরিক উদ্যোগ">Civic action, in numbers</h2>
+                    <p data-en="Live totals from reports submitted through Civic Fix." data-bn="Civic Fix-এ জমা দেওয়া প্রতিবেদন থেকে সরাসরি হালনাগাদ তথ্য।">Live totals from reports submitted through Civic Fix.</p>
+                </div>
+                <div class="live-stats-grid" id="liveReportStatistics" aria-live="polite" aria-busy="true">
+                    <article class="live-stat-card">
+                        <span class="live-stat-icon submitted" aria-hidden="true">▤</span>
+                        <div><span data-en="Reports Submitted" data-bn="জমা দেওয়া প্রতিবেদন">Reports Submitted</span><strong id="totalReportsSubmitted">—</strong></div>
+                    </article>
+                    <article class="live-stat-card">
+                        <span class="live-stat-icon resolved" aria-hidden="true">✓</span>
+                        <div><span data-en="Reports Fixed" data-bn="সমাধান হওয়া প্রতিবেদন">Reports Fixed</span><strong id="totalReportsFixed">—</strong></div>
+                    </article>
+                </div>
+                <p id="liveStatsStatus" class="live-stats-status" role="status" hidden></p>
             </div>
         </section>
 
@@ -1567,7 +1598,7 @@
 
 
     <script src="js/main.js" defer></script>
-    <script src="js/index-page.js" defer></script>
+    <script src="js/index-page.js?v=public-live-statistics-20261206" defer></script>
 
 </body>
 

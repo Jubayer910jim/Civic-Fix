@@ -43,6 +43,23 @@ test("homepage and authority portal assets are served", async () => {
     assert.match(page, /Pollibiddut/);
 });
 
+test("homepage shows the service notice and live report statistic cards", async () => {
+    const page = await fetch(`${baseUrl}/`).then(response => response.text());
+    assert.match(page, /Our services are currently available in Dhaka City only/);
+    assert.match(page, /id="totalReportsSubmitted"/);
+    assert.match(page, /id="totalReportsFixed"/);
+    assert.match(page, /js\/index-page\.js/);
+    const homepageScript = await fetch(`${baseUrl}/js/index-page.js`).then(response => response.text());
+    assert.match(homepageScript, /api\/public\/statistics/);
+});
+
+test("public statistics endpoint has no write methods", async () => {
+    for (const method of ["POST", "PATCH", "DELETE"]) {
+        const response = await fetch(`${baseUrl}/api/public/statistics`, { method });
+        assert.equal(response.status, 404, `${method} must not be able to modify public statistics`);
+    }
+});
+
 test("API access control rejects unauthenticated protected routes", async () => {
     for (const path of ["/api/authority/announcements", "/api/institution/reports", "/api/admin/reports", "/api/citizen/reports"]) {
         const response = await fetch(`${baseUrl}${path}`);

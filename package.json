@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "npm run test:unit && npm run test:integration",
-    "test:unit": "node --test scripts/institutionAnnouncementRouting.test.js",
+    "test:unit": "node --test scripts/institutionAnnouncementRouting.test.js scripts/reportStatistics.test.js",
     "test:integration": "node --test scripts/server.integration.test.js",
     "test:coverage": "node --experimental-test-coverage --test --test-coverage-include=scripts/institutionAnnouncementRouting.js --test-coverage-lines=90 --test-coverage-functions=100 --test-coverage-branches=90 scripts/institutionAnnouncementRouting.test.js scripts/server.integration.test.js",
     "test:e2e": "playwright test",

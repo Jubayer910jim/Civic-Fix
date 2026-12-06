@@ -52,6 +52,7 @@ let previewObjectURLs = [];
 let profilePreviewObjectURL = null;
 let profileFocusReturn = null;
 let isSubmittingReport = false;
+let complaintSubmissionKey = "";
 let activeMessageUser = null;
 let inboxSearchTimer = null;
 let inboxRefreshTimer = null;
@@ -2295,6 +2296,21 @@ async function submitComplaint(event) {
     const form = $("complaintForm");
     const submitButton = form ? form.querySelector('button[type="submit"]') : null;
     const originalButtonHTML = submitButton ? submitButton.innerHTML : "";
+    const submissionFingerprint = JSON.stringify({
+        title, category, description, location, latitude, longitude,
+        images: selectedImageFiles.map(file => [file.name, file.size, file.lastModified])
+    });
+    try {
+        const previousSubmission = JSON.parse(sessionStorage.getItem("civicfix-report-submission") || "null");
+        if (previousSubmission?.fingerprint === submissionFingerprint && previousSubmission.key) {
+            complaintSubmissionKey = previousSubmission.key;
+        } else {
+            complaintSubmissionKey = crypto.randomUUID();
+            sessionStorage.setItem("civicfix-report-submission", JSON.stringify({ key: complaintSubmissionKey, fingerprint: submissionFingerprint }));
+        }
+    } catch {
+        complaintSubmissionKey = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    }
 
     isSubmittingReport = true;
 
@@ -2308,7 +2324,8 @@ async function submitComplaint(event) {
     try {
         const data = await apiRequest(`${API_URL}/reports`, {
             method: "POST",
-            body: formData
+            body: formData,
+            headers: { "Idempotency-Key": complaintSubmissionKey }
         });
 
         const report = data.report || data.data || {};
@@ -2338,6 +2355,9 @@ async function submitComplaint(event) {
         if (form) {
             form.reset();
         }
+
+        sessionStorage.removeItem("civicfix-report-submission");
+        complaintSubmissionKey = "";
 
         resetSelectedImages();
 

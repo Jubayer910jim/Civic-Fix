@@ -78,7 +78,68 @@
         "Switch to Bangla": "বাংলায় বদলান", "Switch to English": "ইংরেজিতে বদলান", "Switch to dark theme": "ডার্ক থিম চালু করুন",
         "Switch to light theme": "লাইট থিম চালু করুন", "Change color theme": "থিম বদলান", "Refresh dashboard": "ড্যাশবোর্ড রিফ্রেশ করুন",
         "Open report photo in a new tab": "প্রতিবেদনের ছবি নতুন ট্যাবে খুলুন", "Filter by AI confidence": "এআই নির্ভরযোগ্যতা দিয়ে ফিল্টার করুন",
-        "Sort reports": "প্রতিবেদন সাজান", "Citizens report neighborhood problems and city teams repair them": "নাগরিকেরা এলাকার সমস্যা জানান, আর শহরের দল তা সমাধান করে"
+        "Sort reports": "প্রতিবেদন সাজান", "Citizens report neighborhood problems and city teams repair them": "নাগরিকেরা এলাকার সমস্যা জানান, আর শহরের দল তা সমাধান করে",
+        "Civic Fix | Admin Dashboard": "Civic Fix | অ্যাডমিন ড্যাশবোর্ড", "Duplicate Dashboard": "ডুপ্লিকেট ড্যাশবোর্ড",
+        "← Back to Homepage": "← হোমপেজে ফিরুন", "Welcome back, Admin 👋": "আবার স্বাগতম, অ্যাডমিন 👋",
+        "“Every report resolved is one more step toward a better city.”": "“প্রতিটি সমাধান হওয়া প্রতিবেদন একটি উন্নত শহরের পথে আরও এক ধাপ।”",
+        "Automatic AI analysis": "স্বয়ংক্রিয় এআই বিশ্লেষণ",
+        "New reports are analyzed after submission; admins review suggestions": "জমা দেওয়ার পর নতুন প্রতিবেদন বিশ্লেষণ করা হয়; অ্যাডমিনেরা পরামর্শ যাচাই করেন",
+        Show: "দেখান", "All institutions": "সব প্রতিষ্ঠান", "Review AI matches and confirm which reports belong together.": "এআই-এর মিলগুলো পর্যালোচনা করে কোন প্রতিবেদনগুলো একই ঘটনার তা নিশ্চিত করুন।",
+        "Needs your review": "আপনার পর্যালোচনা প্রয়োজন", "AI suggestions stay separate until an admin confirms the match.": "অ্যাডমিন নিশ্চিত না করা পর্যন্ত এআই-এর পরামর্শগুলো আলাদা থাকবে।",
+        "Loading duplicate suggestions…": "ডুপ্লিকেটের পরামর্শ লোড হচ্ছে…", "Confirmed duplicate groups": "নিশ্চিত ডুপ্লিকেট প্রতিবেদন",
+        "Linked reports are shown together in the assigned institution's portal.": "লিংক করা প্রতিবেদনগুলো বরাদ্দকৃত প্রতিষ্ঠানের পোর্টালে একসাথে দেখা যাবে।",
+        "Loading confirmed groups…": "নিশ্চিত তালিকা লোড হচ্ছে…",
+        "Send official updates to citizens, institution users, or everyone.": "নাগরিক, প্রতিষ্ঠান ব্যবহারকারী অথবা সবাইকে আনুষ্ঠানিক আপডেট পাঠান।",
+        "Announcements appear in citizen and institution notifications.": "ঘোষণাগুলো নাগরিক ও প্রতিষ্ঠানের নোটিফিকেশনে দেখা যাবে।",
+        Title: "শিরোনাম", "Service update": "সেবার আপডেট", Message: "বার্তা", "Write your announcement": "ঘোষণাটি লিখুন", Audience: "প্রাপকগোষ্ঠী",
+        "Everyone: citizens, institutions, authority, admins": "সবাই: নাগরিক, প্রতিষ্ঠান, কর্তৃপক্ষ ও অ্যাডমিন",
+        Citizens: "নাগরিক", "Specific registered account": "নির্দিষ্ট নিবন্ধিত অ্যাকাউন্ট", Institution: "প্রতিষ্ঠান",
+        "All institution users": "সব প্রতিষ্ঠান ব্যবহারকারী", "Recipient role": "প্রাপকের ধরন", Admin: "অ্যাডমিন",
+        "Institution user": "প্রতিষ্ঠান ব্যবহারকারী", Authority: "কর্তৃপক্ষ", "Find recipient": "প্রাপক খুঁজুন",
+        "Search account name or username": "অ্যাকাউন্টের নাম বা ইউজারনেম খুঁজুন", "Choose an active recipient.": "সক্রিয় প্রাপক নির্বাচন করুন।",
+        "Messages and announcements addressed to this admin account.": "এই অ্যাডমিন অ্যাকাউন্টের জন্য পাঠানো বার্তা ও ঘোষণা।",
+        "Find registered citizens, admins, authority, and institution users. Block accounts or message them directly.": "নিবন্ধিত নাগরিক, অ্যাডমিন, কর্তৃপক্ষ ও প্রতিষ্ঠান ব্যবহারকারী খুঁজুন। অ্যাকাউন্ট ব্লক করুন বা সরাসরি বার্তা পাঠান।",
+        "Type at least 2 characters": "কমপক্ষে ২টি অক্ষর লিখুন", "All account types": "সব ধরনের অ্যাকাউন্ট", Admins: "অ্যাডমিন",
+        "Search for a registered account.": "নিবন্ধিত অ্যাকাউন্ট খুঁজুন।", "Select a user to chat": "চ্যাট করতে একজন ব্যবহারকারী নির্বাচন করুন",
+        "Your direct conversations with registered Civic Fix accounts appear here.": "Civic Fix-এর নিবন্ধিত অ্যাকাউন্টগুলোর সঙ্গে আপনার ব্যক্তিগত কথোপকথন এখানে দেখা যাবে।",
+        "Choose a conversation": "একটি কথোপকথন নির্বাচন করুন", Send: "পাঠান", Location: "অবস্থান",
+        "Institution resolution note": "প্রতিষ্ঠানের সমাধান নোট", "Under review": "পর্যালোচনাধীন", "In progress": "কাজ চলছে", "On hold": "স্থগিত",
+        Low: "কম", Medium: "মাঝারি", High: "উচ্চ",
+        "Tell the citizen what supporting evidence is needed": "কোন সহায়ক প্রমাণ প্রয়োজন তা নাগরিককে জানান",
+        "Review the AI institution suggestion above, then select the responsible institution. Forwarding the report still requires you to choose an institution.": "উপরে এআই-এর প্রস্তাবিত প্রতিষ্ঠান যাচাই করে দায়িত্বপ্রাপ্ত প্রতিষ্ঠান নির্বাচন করুন। প্রতিবেদন পাঠানোর জন্য আপনাকে প্রতিষ্ঠান নির্বাচন করতেই হবে।",
+        "Delete report as": "যে কারণে প্রতিবেদন মুছবেন", "Required for fake or duplicate reports": "ভুয়া বা ডুপ্লিকেট প্রতিবেদন হলে কারণ লিখতে হবে",
+        "A rejection reason is required.": "প্রতিবেদন বাতিলের কারণ লিখতে হবে।", "AI suggestions are ready for review.": "এআই-এর পরামর্শ পর্যালোচনার জন্য প্রস্তুত।",
+        "Admin action": "অ্যাডমিনের কার্যক্রম", "Analyze older and stuck reports": "পুরোনো ও আটকে থাকা প্রতিবেদন বিশ্লেষণ করুন",
+        "Announcement published.": "ঘোষণা প্রকাশ করা হয়েছে।", "Could not find this report's database ID. Refresh the admin portal and try again.": "প্রতিবেদনের ডেটাবেস আইডি পাওয়া যায়নি। অ্যাডমিন পোর্টাল রিফ্রেশ করে আবার চেষ্টা করুন।",
+        "Could not request AI suggestions.": "এআই-এর পরামর্শ চাওয়া যায়নি।", "Could not send the evidence request.": "প্রমাণের অনুরোধ পাঠানো যায়নি।",
+        "Duplicate dashboard refreshed.": "ডুপ্লিকেট ড্যাশবোর্ড রিফ্রেশ হয়েছে।", "Duplicate review updated.": "ডুপ্লিকেট পর্যালোচনা আপডেট হয়েছে।",
+        "Enter a reason for rejecting this report:": "প্রতিবেদন বাতিলের কারণ লিখুন:", "Evidence request sent.": "প্রমাণের অনুরোধ পাঠানো হয়েছে।",
+        "High AI confidence": "এআই-এর নির্ভরযোগ্যতা বেশি", "Low AI confidence": "এআই-এর নির্ভরযোগ্যতা কম", "Medium AI confidence": "এআই-এর নির্ভরযোগ্যতা মাঝারি",
+        "No suggestion": "কোনো পরামর্শ নেই", "Provide a reason before blocking an account.": "অ্যাকাউন্ট ব্লক করার আগে কারণ লিখুন।",
+        "Queueing reports…": "প্রতিবেদনগুলো সারিতে যোগ হচ্ছে…", "Reason for blocking this account:": "অ্যাকাউন্টটি ব্লক করার কারণ:",
+        "Report deleted.": "প্রতিবেদন মুছে ফেলা হয়েছে।", "Report loading error:": "প্রতিবেদন লোডে সমস্যা:", "Report rejected": "প্রতিবেদন বাতিল করা হয়েছে",
+        "Reports loaded from MySQL:": "MySQL থেকে প্রতিবেদন লোড হয়েছে:", "Reports queued for AI analysis.": "প্রতিবেদনগুলো এআই বিশ্লেষণের সারিতে যোগ হয়েছে।",
+        "The reports appear similar.": "প্রতিবেদনগুলো একই রকম মনে হচ্ছে।", "Unable to delete this report.": "প্রতিবেদনটি মোছা যায়নি।",
+        "Unable to load activity history.": "কার্যকলাপের ইতিহাস লোড করা যায়নি।", "Unable to load conversations.": "কথোপকথন লোড করা যায়নি।",
+        "Unable to load messages.": "বার্তা লোড করা যায়নি।", "Unable to load notifications.": "নোটিফিকেশন লোড করা যায়নি।",
+        "Unable to load reports. Please check your database connection.": "প্রতিবেদন লোড করা যায়নি। ডেটাবেস সংযোগ পরীক্ষা করুন।",
+        "Unable to log out. Please try again.": "লগ আউট করা যায়নি। আবার চেষ্টা করুন।", "Unable to mark this notification read.": "নোটিফিকেশনটি পড়া হয়েছে হিসেবে চিহ্নিত করা যায়নি।",
+        "Unable to queue reports for AI analysis.": "এআই বিশ্লেষণের জন্য প্রতিবেদন সারিতে যোগ করা যায়নি।", "Unable to search accounts.": "অ্যাকাউন্ট খোঁজা যায়নি।",
+        "Unable to search recipients.": "প্রাপক খোঁজা যায়নি।", "Unable to send message.": "বার্তা পাঠানো যায়নি।", "Unable to update notification.": "নোটিফিকেশন আপডেট করা যায়নি।",
+        "Unable to update this report.": "প্রতিবেদনটি আপডেট করা যায়নি।", "Unblock this account and restore access?": "এই অ্যাকাউন্ট আনব্লক করে প্রবেশাধিকার ফিরিয়ে দেবেন?",
+        "Refresh complete.": "রিফ্রেশ সম্পন্ন হয়েছে।", "Switch language": "ভাষা পরিবর্তন করুন",
+        "Filter institution directory": "প্রতিষ্ঠানের তালিকা ফিল্টার করুন", "↻ Refresh": "↻ রিফ্রেশ",
+        "Write a message...": "একটি বার্তা লিখুন...", Pending: "অপেক্ষমাণ", Active: "সক্রিয়", Blocked: "ব্লক করা",
+        "No AI duplicate suggestions need review.": "পর্যালোচনার জন্য এআই-এর কোনো ডুপ্লিকেট পরামর্শ নেই।",
+        "No duplicate groups have been confirmed yet.": "এখনও কোনো ডুপ্লিকেট গ্রুপ নিশ্চিত করা হয়নি।",
+        "AI assessment:": "এআই মূল্যায়ন:", "Classification confidence:": "শ্রেণিবিন্যাসের নির্ভরযোগ্যতা:",
+        "Inspect report": "প্রতিবেদন পরিদর্শন করুন", "Confirm and link": "নিশ্চিত করে লিংক করুন", "Not duplicates": "ডুপ্লিকেট নয়",
+        "Possible duplicate": "সম্ভাব্য ডুপ্লিকেট", "No accounts matched this search.": "এই খোঁজে কোনো অ্যাকাউন্ট পাওয়া যায়নি।",
+        "No announcements published yet.": "এখনও কোনো ঘোষণা প্রকাশ করা হয়নি।", "No notifications for this account.": "এই অ্যাকাউন্টের জন্য কোনো নোটিফিকেশন নেই।",
+        "No conversations yet.": "এখনও কোনো কথোপকথন নেই।", "No messages yet. Say hello.": "এখনও কোনো বার্তা নেই। কথা শুরু করুন।",
+        "Mark read": "পড়া হয়েছে হিসেবে চিহ্নিত করুন", "Open conversation": "কথোপকথন খুলুন", "Civic Fix update": "Civic Fix আপডেট",
+        "Civic Fix Admin": "Civic Fix অ্যাডমিন", citizen: "নাগরিক", admin: "অ্যাডমিন", institution: "প্রতিষ্ঠান", authority: "কর্তৃপক্ষ",
+        active: "সক্রিয়", blocked: "ব্লক করা"
     };
 
     const banglaToEnglish = Object.fromEntries(Object.entries(englishToBangla).map(([english, bangla]) => [bangla, english]));
@@ -91,6 +152,9 @@
     function translated(value) {
         const dictionary = language === "bn" ? englishToBangla : banglaToEnglish;
         if (dictionary[value]) return dictionary[value];
+        if (value.includes(" · ")) {
+            return value.split(" · ").map(part => dictionary[part] || part).join(" · ");
+        }
         if (language === "bn") {
             const welcome = value.match(/^Welcome back,\s*(.+)$/);
             if (welcome) return `আবার স্বাগতম, ${welcome[1]}`;
@@ -98,7 +162,15 @@
             if (count) return `${count[1]}টি প্রতিবেদন`;
             const assigned = value.match(/^Report forwarded to (.+)\.$/);
             if (assigned) return `${assigned[1]} প্রতিষ্ঠানে প্রতিবেদন পাঠানো হয়েছে।`;
+            const duplicateGroup = value.match(/^Duplicate group · (\d+) reports?$/);
+            if (duplicateGroup) return `ডুপ্লিকেট গ্রুপ · ${duplicateGroup[1]}টি প্রতিবেদন`;
+            if (value.startsWith("To ")) return value.replace(/^To /, "প্রাপক: ");
+            if (value.startsWith("Duplicate review updated")) return "ডুপ্লিকেট পর্যালোচনা আপডেট হয়েছে।";
             if (value.startsWith("Photo analysis: ")) return value.replace("Photo analysis: ", "ছবির বিশ্লেষণ: ").replace(" Photo relevance estimate: ", " ছবির প্রাসঙ্গিকতার অনুমান: ");
+            const duplicateConfirmation = value.match(/^Confirm CF-(\d+) and CF-(\d+) are duplicates and link them together\?$/);
+            if (duplicateConfirmation) return `CF-${duplicateConfirmation[1]} এবং CF-${duplicateConfirmation[2]} ডুপ্লিকেট হিসেবে নিশ্চিত করে একসাথে লিংক করবেন?`;
+            const notDuplicateConfirmation = value.match(/^Mark CF-(\d+) and CF-(\d+) as not duplicates\?$/);
+            if (notDuplicateConfirmation) return `CF-${notDuplicateConfirmation[1]} এবং CF-${notDuplicateConfirmation[2]} ডুপ্লিকেট নয় হিসেবে চিহ্নিত করবেন?`;
         } else {
             const welcome = value.match(/^আবার স্বাগতম,\s*(.+)$/);
             if (welcome) return `Welcome back, ${welcome[1]}`;

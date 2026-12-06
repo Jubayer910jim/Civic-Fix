@@ -20,7 +20,7 @@ const translations = {
         institutionAccount: "Institution account", reportManagement: "CIVIC FIX · REPORT MANAGEMENT", welcomeTitle: "Make progress visible.",
         welcomeDescription: "Review issues assigned to your institution and update citizens as your team works on them.",
         reportSummary: "Report summary", totalAssigned: "Total assigned", awaitingAction: "Awaiting action", inProgress: "In progress", resolved: "Resolved",
-        yourQueue: "YOUR QUEUE", queueDescription: "Open a report to review details and update its progress.", refresh: "Refresh",
+        yourQueue: "YOUR QUEUE", queueDescription: "Open a report to review details and update its progress.", refresh: "Refresh", refreshComplete: "Workspace data refreshed.",
         searchPlaceholder: "Search reports, categories or locations", filterStatus: "Filter by status", allStatuses: "All statuses",
         loadingReports: "Loading assigned reports…", footerMessage: "Working together for better communities", loadingAccount: "Loading account…",
         switchToBangla: "Switch to Bangla", switchToEnglish: "Switch to English", switchToDark: "Switch to dark mode", switchToLight: "Switch to light mode",
@@ -51,7 +51,7 @@ const translations = {
         institutionAccount: "প্রতিষ্ঠান অ্যাকাউন্ট", reportManagement: "CIVIC FIX · প্রতিবেদন পরিচালনা", welcomeTitle: "অগ্রগতি সবার সামনে আনুন।",
         welcomeDescription: "আপনার প্রতিষ্ঠানে বরাদ্দ করা সমস্যা পর্যালোচনা করুন এবং কাজ চলার সময় নাগরিকদের অগ্রগতি জানান।",
         reportSummary: "প্রতিবেদনের সারাংশ", totalAssigned: "মোট বরাদ্দ", awaitingAction: "কাজ শুরু হয়নি", inProgress: "কাজ চলছে", resolved: "সমাধান হয়েছে",
-        yourQueue: "আপনার তালিকা", queueDescription: "বিস্তারিত দেখতে ও অগ্রগতি জানাতে একটি প্রতিবেদন খুলুন।", refresh: "রিফ্রেশ",
+        yourQueue: "আপনার তালিকা", queueDescription: "বিস্তারিত দেখতে ও অগ্রগতি জানাতে একটি প্রতিবেদন খুলুন।", refresh: "রিফ্রেশ", refreshComplete: "কর্মক্ষেত্রের তথ্য রিফ্রেশ হয়েছে।",
         searchPlaceholder: "প্রতিবেদন, বিভাগ বা অবস্থান খুঁজুন", filterStatus: "অবস্থা অনুযায়ী দেখুন", allStatuses: "সব অবস্থা",
         loadingReports: "বরাদ্দকৃত প্রতিবেদন লোড হচ্ছে…", footerMessage: "উন্নত কমিউনিটির জন্য একসাথে কাজ করি", loadingAccount: "অ্যাকাউন্ট লোড হচ্ছে…",
         switchToBangla: "বাংলায় পরিবর্তন করুন", switchToEnglish: "ইংরেজিতে পরিবর্তন করুন", switchToDark: "ডার্ক মোড চালু করুন", switchToLight: "লাইট মোড চালু করুন",
@@ -231,8 +231,10 @@ async function loadInstitutionConversations() {
         inboxConversations = data.conversations || [];
         renderInboxPeople(inboxConversations, $("institutionConversationList"), t("noConversations"), true);
         renderNotifications();
+        return true;
     } catch (error) {
         $("institutionConversationList").innerHTML = `<p class="inbox-list-empty">${escapeHTML(error.message || t("conversationError"))}</p>`;
+        return false;
     }
 }
 
@@ -262,7 +264,8 @@ async function loadInstitutionAnnouncements() {
         const data = await apiRequest("/api/notifications");
         institutionAnnouncements = data.notifications || [];
         renderNotifications();
-    } catch (error) { showToast(localizedError(error)); }
+        return true;
+    } catch (error) { showToast(localizedError(error)); return false; }
 }
 
 async function openInstitutionConversation(userId, name = "") {
@@ -310,7 +313,8 @@ async function loadSentInstitutionAnnouncements() {
             const audiences = String(item.audiences || "").split(",").filter(Boolean).map(audience => t(({ citizen: "citizens", admin: "admins", authority: "authorities" })[audience] || audience)).join(", ");
             return `<article class="institution-notification official-announcement"><span class="institution-person-avatar" aria-hidden="true">▤</span><div><strong>${escapeHTML(item.title)}</strong><p>${escapeHTML(item.message)}</p><small>${escapeHTML(audiences)}</small><time>${escapeHTML(formatDateTime(item.created_at))}</time></div></article>`;
         }).join("") || `<div class="empty-state">${escapeHTML(t("noSentAnnouncements"))}</div>`;
-    } catch (error) { target.innerHTML = `<div class="empty-state">${escapeHTML(error.message || t("requestFailed"))}</div>`; }
+        return true;
+    } catch (error) { target.innerHTML = `<div class="empty-state">${escapeHTML(error.message || t("requestFailed"))}</div>`; return false; }
 }
 
 function statusKey(value) {
@@ -408,11 +412,28 @@ async function loadReports() {
         reportsLoaded = true;
         renderStats(data.stats || {});
         renderReports();
+        return true;
     } catch (error) {
         $("reportList").innerHTML = `<div class="error-state">${escapeHTML(localizedError(error))}<br><button type="button" class="refresh-button" id="retryButton">${escapeHTML(t("tryAgain"))}</button></div>`;
+        return false;
     } finally {
         refresh.disabled = false;
     }
+}
+
+async function refreshInstitutionWorkspace() {
+    const button = $("refreshButton");
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
+    const results = await Promise.allSettled([
+        loadReports(),
+        loadInstitutionConversations(),
+        loadInstitutionAnnouncements(),
+        loadSentInstitutionAnnouncements()
+    ]);
+    const failed = results.some(result => result.status === "rejected" || result.value === false);
+    showToast(failed ? t("requestFailed") : t("refreshComplete"));
+    if (button) button.disabled = false;
 }
 
 async function initialize() {
@@ -438,7 +459,19 @@ async function initialize() {
 
 $("reportSearch").addEventListener("input", renderReports);
 $("statusFilter").addEventListener("change", renderReports);
-$("refreshButton").addEventListener("click", loadReports);
+$("refreshButton").addEventListener("click", refreshInstitutionWorkspace);
+$("refreshInboxButton")?.addEventListener("click", async () => {
+    await Promise.all([loadInstitutionConversations(), activeConversationUser ? refreshInstitutionMessages() : Promise.resolve()]);
+    showToast(t("refreshComplete"));
+});
+$("refreshNotificationsButton")?.addEventListener("click", async () => {
+    await Promise.all([loadInstitutionConversations(), loadInstitutionAnnouncements()]);
+    showToast(t("refreshComplete"));
+});
+$("refreshInstitutionAnnouncements")?.addEventListener("click", async () => {
+    await loadSentInstitutionAnnouncements();
+    showToast(t("refreshComplete"));
+});
 $("reportList").addEventListener("click", async event => {
     const retry = event.target.closest("#retryButton");
     if (retry) return loadReports();

@@ -1613,7 +1613,8 @@ async function refreshAdminConversation() {
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load messages.");
         const target = document.getElementById("adminChatMessages");
-        target.innerHTML = (data.messages || []).map(message => `<article class="admin-chat-message ${Number(message.sender_id) === adminCurrentUserId ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(new Date(message.created_at).toLocaleString())}</time></article>`).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
+        const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-GB";
+        target.innerHTML = (data.messages || []).map(message => `<article class="admin-chat-message ${Number(message.sender_id) === adminCurrentUserId ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(new Date(message.created_at).toLocaleString(locale))}</time></article>`).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
         target.scrollTop = target.scrollHeight;
     } catch (error) { showToast(error.message || "Unable to load messages.", "error"); }
 }

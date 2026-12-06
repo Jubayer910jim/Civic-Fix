@@ -25,6 +25,12 @@ const db = require("./config/db");
 const { hasInstitutionKey, selectInstitutionRecipients } = require("./scripts/institutionAnnouncementRouting");
 const MySQLSessionStore = require("./config/sessionStore");
 const { configured: cloudImageStorageConfigured, uploadLocalImage, destroyImage, publicIdFromUrl } = require("./config/cloudinary");
+const {
+    ensureReportStatisticsSchema,
+    initializeReportStatistics,
+    incrementSubmitted,
+    incrementFixedOnce
+} = require("./scripts/reportStatistics");
 
 
 
@@ -723,6 +729,29 @@ app.get(
 
     }
 );
+
+// Public read-only homepage totals. Mutation is restricted to the transactional
+// report submission and status-update handlers below.
+app.get("/api/public/statistics", async (_req, res) => {
+    let connection;
+    try {
+        await ensureReportStatisticsSchema(db);
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        await initializeReportStatistics(connection);
+        const [[statistics]] = await connection.query(
+            "SELECT total_submitted, total_fixed FROM public_report_statistics WHERE statistics_id = 1"
+        );
+        await connection.commit();
+        return res.json({ success: true, statistics });
+    } catch (error) {
+        await connection?.rollback().catch(() => {});
+        console.error("Public report statistics error:", error.message);
+        return res.status(500).json({ success: false, message: "Live report statistics are temporarily unavailable." });
+    } finally {
+        connection?.release();
+    }
+});
 
 
 // ==========================================
@@ -1976,10 +2005,15 @@ app.patch("/api/institution/reports/:reportId/status", requireRole("institution"
     const status = typeof req.body?.status === "string" ? req.body.status : "";
     if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
     if (!["in_progress", "resolved"].includes(status)) return res.status(400).json({ success: false, message: "Choose In progress or Resolved." });
+    let connection;
     try {
         const account = await getInstitutionAccount(getLoggedInUserId(req));
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
-        const [result] = await db.query(
+        await ensureReportStatisticsSchema(db);
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        await initializeReportStatistics(connection);
+        const [result] = await connection.query(
             `UPDATE reports SET status = ?, updated_at = CURRENT_TIMESTAMP
              WHERE report_id = ? AND EXISTS (
                  SELECT 1 FROM admin_report_assignments a
@@ -1988,19 +2022,27 @@ app.patch("/api/institution/reports/:reportId/status", requireRole("institution"
                AND status IN ('forwarded', 'pending', 'submitted', 'under_review', 'in_progress')`,
             [status, reportId, account.institution_id]
         );
-        if (!result.affectedRows) return res.status(404).json({ success: false, message: "Assigned report not found or it is closed." });
-        const [[report]] = await db.query("SELECT user_id, title FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
+        if (!result.affectedRows) {
+            await connection.rollback();
+            return res.status(404).json({ success: false, message: "Assigned report not found or it is closed." });
+        }
+        if (status === "resolved") await incrementFixedOnce(connection, reportId);
+        const [[report]] = await connection.query("SELECT user_id, title FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
         if (report?.user_id) {
             const title = status === "resolved" ? "Your report was resolved" : "Your report is in progress";
             const message = status === "resolved"
                 ? `The institution marked “${report.title || `Report #${reportId}`}” as resolved.`
                 : `The institution started work on “${report.title || `Report #${reportId}`}”.`;
-            await db.query("INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES (?, ?, 'user', ?, ?, ?)", [title, message, report.user_id, reportId, getLoggedInUserId(req)]);
+            await connection.query("INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES (?, ?, 'user', ?, ?, ?)", [title, message, report.user_id, reportId, getLoggedInUserId(req)]);
         }
+        await connection.commit();
         return res.json({ success: true, message: "Report status updated." });
     } catch (error) {
+        await connection?.rollback().catch(() => {});
         console.error("Institution status update error:", error.message);
         return res.status(500).json({ success: false, message: "Unable to update this report." });
+    } finally {
+        connection?.release();
     }
 });
 
@@ -2451,6 +2493,11 @@ app.post(
             const hasLongitude = longitude != null && String(longitude).trim() !== "";
             if (hasLatitude !== hasLongitude) return reject(400, "Provide both latitude and longitude.");
 
+            const idempotencyKey = String(req.get("Idempotency-Key") || "").trim();
+            if (idempotencyKey && !/^[a-zA-Z0-9_-]{16,100}$/.test(idempotencyKey)) {
+                return reject(400, "The report submission key is invalid. Please refresh and try again.");
+            }
+
             let validLatitude = null;
             let validLongitude = null;
             if (hasLatitude) {
@@ -2479,8 +2526,34 @@ app.post(
             if (cloudAssets.length) deleteUploadedFiles(uploadedFiles);
             const imagePath = storedUploads[0]?.imagePath || null;
 
+            await ensureReportStatisticsSchema(db);
             connection = await db.getConnection();
             await connection.beginTransaction();
+            await initializeReportStatistics(connection);
+
+            if (idempotencyKey) {
+                const [claim] = await connection.query(
+                    "INSERT IGNORE INTO report_submission_idempotency (user_id, request_key) VALUES (?, ?)",
+                    [citizenId, idempotencyKey]
+                );
+                if (claim.affectedRows === 0) {
+                    const [[existing]] = await connection.query(
+                        "SELECT report_id FROM report_submission_idempotency WHERE user_id = ? AND request_key = ? FOR UPDATE",
+                        [citizenId, idempotencyKey]
+                    );
+                    if (!existing?.report_id) throw new Error("The previous report submission is still processing.");
+                    await connection.commit();
+                    deleteUploadedFiles(uploadedFiles);
+                    for (const publicId of cloudAssets) await destroyImage(publicId);
+                    return res.status(200).json({
+                        success: true,
+                        message: "This report was already submitted.",
+                        report: { report_id: existing.report_id, tracking_code: `CF-${existing.report_id}` },
+                        duplicateRequest: true
+                    });
+                }
+            }
+
             const [result] = await connection.query(
                 `INSERT INTO reports
                     (user_id, title, description, category, location, image_path, latitude, longitude, status)
@@ -2490,6 +2563,13 @@ app.post(
             );
 
             const reportId = result.insertId;
+            await incrementSubmitted(connection);
+            if (idempotencyKey) {
+                await connection.query(
+                    "UPDATE report_submission_idempotency SET report_id = ? WHERE user_id = ? AND request_key = ?",
+                    [reportId, citizenId, idempotencyKey]
+                );
+            }
             for (let index = 0; index < uploadedFiles.length; index++) {
                 const file = uploadedFiles[index];
                 await connection.query(
@@ -2544,8 +2624,10 @@ app.delete("/api/citizen/reports/:reportId", requireRole("citizen"), async (req,
     if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
     let connection;
     try {
+        await ensureReportStatisticsSchema(db);
         connection = await db.getConnection();
         await connection.beginTransaction();
+        await initializeReportStatistics(connection);
         const ownerId = getLoggedInUserId(req);
         const [reports] = await connection.query("SELECT report_id, image_path FROM reports WHERE report_id = ? AND user_id = ? FOR UPDATE", [reportId, ownerId]);
         if (!reports.length) {

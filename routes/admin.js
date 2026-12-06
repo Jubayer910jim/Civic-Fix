@@ -2,6 +2,11 @@
 
 const express = require("express");
 const db = require("../config/db");
+const {
+    ensureReportStatisticsSchema,
+    initializeReportStatistics,
+    incrementFixedOnce
+} = require("../scripts/reportStatistics");
 
 const router = express.Router();
 const priorities = ["low", "medium", "high"];
@@ -255,7 +260,9 @@ router.delete("/reports/:reportId", async (req, res) => {
     if (kind !== "completed" && !reason) return res.status(400).json({ success: false, message: "Add a reason before deleting a fake or duplicate report." });
     const connection = await db.getConnection();
     try {
+        await ensureReportStatisticsSchema(db);
         await connection.beginTransaction();
+        await initializeReportStatistics(connection);
         const [rows] = await connection.query("SELECT report_id, status FROM reports WHERE report_id = ? FOR UPDATE", [id]);
         if (!rows.length) { await connection.rollback(); return res.status(404).json({ success: false, message: "Report not found." }); }
         const status = String(rows[0].status || "").toLowerCase();
@@ -490,7 +497,9 @@ router.patch("/reports/:reportId", async (req, res) => {
     if (status === "rejected" && !reason) return res.status(400).json({ success: false, message: "A rejection reason is required." });
     const connection = await db.getConnection();
     try {
+        await ensureReportStatisticsSchema(db);
         await connection.beginTransaction();
+        await initializeReportStatistics(connection);
         const [rows] = await connection.query("SELECT report_id, user_id FROM reports WHERE report_id = ? FOR UPDATE", [id]);
         if (!rows.length) { await connection.rollback(); return res.status(404).json({ success: false, message: "Report not found." }); }
         const report = rows[0];
@@ -502,6 +511,7 @@ router.patch("/reports/:reportId", async (req, res) => {
             await connection.query("INSERT INTO admin_report_assignments (report_id, institution_id, priority, assigned_by_user_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE institution_id = VALUES(institution_id), priority = VALUES(priority), assigned_by_user_id = VALUES(assigned_by_user_id), assigned_at = CURRENT_TIMESTAMP", [id, matches[0].institution_id, priority, userId(req)]);
         }
         await connection.query("UPDATE reports SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE report_id = ?", [status, id]);
+        if (["resolved", "closed"].includes(status)) await incrementFixedOnce(connection, id);
         await connection.query("INSERT INTO admin_report_actions (report_id, admin_user_id, action_type, reason) VALUES (?, ?, ?, ?)", [id, userId(req), status === "forwarded" ? "approve" : status, reason || null]);
         if (report.user_id) {
             const title = status === "rejected" ? "Update on your report" : status === "forwarded" ? "Your report was approved" : "Your report status changed";
