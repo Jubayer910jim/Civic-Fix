@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const nodemailer = require("nodemailer");
 const { OAuth2Client } = require("google-auth-library");
 const db = require("../config/db");
+const mobileSessions = require("../config/mobile-sessions");
 
 const router = express.Router();
 
@@ -144,6 +145,7 @@ router.post("/register", async (req, res) => {
 
     try {
         const { fullName, email, phone, password, method } = req.body;
+        const isMobileClient = req.get("x-civic-client") === "android";
 
         if (method !== "email" && method !== "phone") {
             return res.status(400).json({ success: false, message: "Choose email or phone registration." });
@@ -187,7 +189,13 @@ router.post("/register", async (req, res) => {
             await new Promise((resolve, reject) => req.session.regenerate(error => error ? reject(error) : resolve()));
             req.session.user = { user_id: userId, full_name: fullName.trim(), email: null, phone: normalizedPhone, role: "citizen" };
             await new Promise((resolve, reject) => req.session.save(error => error ? reject(error) : resolve()));
-            return res.status(201).json({ success: true, message: "Phone account created successfully.", redirect: "/citizen.html" });
+            const mobileToken = isMobileClient ? mobileSessions.createAppSession(req.session.user) : undefined;
+            return res.status(201).json({
+                success: true,
+                message: "Phone account created successfully.",
+                redirect: "/citizen.html",
+                ...(mobileToken ? { mobileToken } : {})
+            });
         }
 
         if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return res.status(400).json({ success: false, message: "Please enter a valid email address." });
@@ -254,11 +262,15 @@ router.post("/register", async (req, res) => {
         }
 
         await savePendingSession(req, createdUserId, normalizedEmail);
+        const registrationToken = isMobileClient
+            ? mobileSessions.createRegistrationChallenge({ userId: createdUserId, email: normalizedEmail, method: "email" })
+            : undefined;
 
         return res.status(201).json({
             success: true,
             message: "Verification code sent to your email.",
-            destination: normalizedEmail
+            destination: normalizedEmail,
+            ...(registrationToken ? { registrationToken } : {})
         });
 
     } catch (error) {
@@ -292,6 +304,7 @@ router.get("/google/config", (req, res) => {
 
 router.post("/google", async (req, res) => {
     const { credential } = req.body || {};
+    const isMobileClient = req.get("x-civic-client") === "android";
     const clientId = process.env.GOOGLE_CLIENT_ID;
 
     if (!clientId) {
@@ -382,11 +395,13 @@ router.post("/google", async (req, res) => {
                 req.session.save(error => error ? reject(error) : resolve());
             });
 
+            const mobileToken = isMobileClient ? mobileSessions.createAppSession(user) : undefined;
             return res.json({
                 success: true,
                 message: "Google sign-in successful.",
                 user: { user_id: user.user_id, full_name: user.full_name, email: user.email, role: user.role },
-                redirect: "/citizen.html"
+                redirect: "/citizen.html",
+                ...(mobileToken ? { mobileToken } : {})
             });
         }
         if (user.account_status !== "pending") {
@@ -406,11 +421,15 @@ router.post("/google", async (req, res) => {
         );
         if (recentOTPs.length > 0) {
             await savePendingGoogleSession(req, user.user_id, user.email);
+            const registrationToken = isMobileClient
+                ? mobileSessions.createRegistrationChallenge({ userId: user.user_id, email: user.email, method: "email", googleRegistration: true })
+                : undefined;
             return res.json({
                 success: true,
                 otpRequired: true,
                 destination: user.email,
-                message: "A Google registration code was just sent. Check your email or use Resend OTP."
+                message: "A Google registration code was just sent. Check your email or use Resend OTP.",
+                ...(registrationToken ? { registrationToken } : {})
             });
         }
 
@@ -440,12 +459,16 @@ router.post("/google", async (req, res) => {
         }
 
         await savePendingGoogleSession(req, user.user_id, user.email);
+        const registrationToken = isMobileClient
+            ? mobileSessions.createRegistrationChallenge({ userId: user.user_id, email: user.email, method: "email", googleRegistration: true })
+            : undefined;
 
         return res.json({
             success: true,
             otpRequired: true,
             destination: user.email,
-            message: "A Google registration verification code was sent to your email."
+            message: "A Google registration verification code was sent to your email.",
+            ...(registrationToken ? { registrationToken } : {})
         });
     } catch (error) {
         console.error("Google sign-in error:", {
@@ -474,7 +497,10 @@ router.post("/verify-otp", async (req, res) => {
 
     try {
         const { otp, method } = req.body;
-        const pending = req.session.pendingRegistration;
+        const mobileChallenge = mobileSessions.resolveRegistrationChallenge(mobileSessions.getRegistrationToken(req));
+        const pending = mobileChallenge
+            ? mobileChallenge.registration
+            : req.session.pendingRegistration;
 
         if (method !== "email") {
             return res.status(400).json({
@@ -625,6 +651,9 @@ router.post("/verify-otp", async (req, res) => {
             });
         });
 
+        const mobileToken = mobileChallenge ? mobileSessions.createAppSession(user) : undefined;
+        if (mobileChallenge) mobileSessions.completeRegistrationChallenge(mobileChallenge.key);
+
         return res.json({
             success: true,
             message: pending.googleRegistration
@@ -632,7 +661,8 @@ router.post("/verify-otp", async (req, res) => {
                 : pending.googleLogin
                 ? "Your sign-in code is verified."
                 : "Your email has been verified. Your account is now active.",
-            redirect: "citizen.html"
+            redirect: "citizen.html",
+            ...(mobileToken ? { mobileToken } : {})
         });
 
     } catch (error) {
@@ -659,7 +689,10 @@ router.post("/resend-otp", async (req, res) => {
     let connection;
 
     try {
-        const pending = req.session.pendingRegistration;
+        const mobileChallenge = mobileSessions.resolveRegistrationChallenge(mobileSessions.getRegistrationToken(req));
+        const pending = mobileChallenge
+            ? mobileChallenge.registration
+            : req.session.pendingRegistration;
 
         if (!pending || pending.method !== "email") {
             return res.status(400).json({

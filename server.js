@@ -24,6 +24,7 @@ require("dotenv").config();
 const db = require("./config/db");
 const MySQLSessionStore = require("./config/sessionStore");
 const { configured: cloudImageStorageConfigured, uploadLocalImage, destroyImage, publicIdFromUrl } = require("./config/cloudinary");
+const mobileSessions = require("./config/mobile-sessions");
 
 
 
@@ -285,6 +286,19 @@ const upload =
 // ==========================================
 
 
+// Resolve a browser session or a native app bearer token.
+function getAuthenticatedUser(req) {
+    if (req.get("x-civic-client") === "android") {
+        const mobileUser = mobileSessions.resolveAppSession(mobileSessions.getBearerToken(req));
+        if (mobileUser) req.mobileUser = mobileUser;
+        return mobileUser;
+    }
+    if (req.session && req.session.user) return req.session.user;
+    const mobileUser = mobileSessions.resolveAppSession(mobileSessions.getBearerToken(req));
+    if (mobileUser) req.mobileUser = mobileUser;
+    return mobileUser;
+}
+
 // Check if user is logged in
 
 function requireLogin(
@@ -293,9 +307,7 @@ function requireLogin(
     next
 ) {
 
-    if (
-        !req.session.user
-    ) {
+    if (!getAuthenticatedUser(req)) {
 
         return res
             .status(401)
@@ -329,9 +341,8 @@ function requireRole(
         next
     ) {
 
-        if (
-            !req.session.user
-        ) {
+        const user = getAuthenticatedUser(req);
+        if (!user) {
 
             return res
                 .status(401)
@@ -349,7 +360,7 @@ function requireRole(
 
         if (
             !allowedRoles.includes(
-                req.session.user.role
+                user.role
             )
         ) {
 
@@ -382,8 +393,43 @@ function getLoggedInUserId(
     req
 ) {
 
-    return req.session.user.user_id;
+    return getAuthenticatedUser(req).user_id;
 
+}
+
+async function notifyCitizenOfReportActivity({ userId, reportId, eventType, title, body }) {
+    try {
+        await db.execute(
+            `INSERT INTO citizen_notifications (user_id, report_id, event_type, title, body)
+             VALUES (?, ?, ?, ?, ?)`,
+            [userId, reportId || null, eventType, title, body]
+        );
+
+        const [tokens] = await db.execute(
+            "SELECT expo_push_token FROM citizen_push_tokens WHERE user_id = ?",
+            [userId]
+        );
+        if (!tokens.length) return;
+
+        const messages = tokens.map(({ expo_push_token }) => ({
+            to: expo_push_token,
+            title,
+            body,
+            sound: "default",
+            priority: "high",
+            channelId: "report-activity",
+            data: { reportId, eventType }
+        }));
+        const response = await fetch("https://exp.host/--/api/v2/push/send", {
+            method: "POST",
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
+            body: JSON.stringify(messages)
+        });
+        if (!response.ok) throw new Error(`Expo push returned HTTP ${response.status}`);
+    } catch (error) {
+        // Notification storage and push delivery must not roll back report actions.
+        console.error("Citizen activity notification error:", error.message);
+    }
 }
 
 
@@ -950,6 +996,9 @@ app.post(
 
                     }
 
+                    const mobileToken = req.get("x-civic-client") === "android" && user.role === "citizen"
+                        ? mobileSessions.createAppSession(req.session.user)
+                        : undefined;
 
                     res.json({
 
@@ -973,7 +1022,8 @@ app.post(
                                 user.role,
                             institution_name: institutionAccount ? institutionAccount.institution_name : null
 
-                        }
+                        },
+                        ...(mobileToken ? { mobileToken } : {})
 
                     });
 
@@ -1028,7 +1078,7 @@ app.get(
             success: true,
 
             user:
-                req.session.user
+                getAuthenticatedUser(req)
 
         });
 
@@ -1049,6 +1099,15 @@ app.post(
         req,
         res
     ) => {
+
+        const mobileToken = mobileSessions.getBearerToken(req);
+        if (mobileToken) mobileSessions.revokeAppSession(mobileToken);
+        if (req.get("x-civic-client") === "android") {
+            return res.json({ success: true, message: "Logged out successfully." });
+        }
+        if (!req.session || !req.session.user) {
+            return res.json({ success: true, message: "Logged out successfully." });
+        }
 
         req.session.destroy(
             function (
@@ -1079,9 +1138,7 @@ app.post(
                 }
 
 
-                res.clearCookie(
-                    "connect.sid"
-                );
+                res.clearCookie("civicfix.sid");
 
 
                 res.json({
@@ -1561,6 +1618,10 @@ app.patch("/api/institution/reports/:reportId/status", requireRole("institution"
     try {
         const account = await getInstitutionAccount(getLoggedInUserId(req));
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
+        const [existing] = await db.query(
+            "SELECT user_id, status FROM reports WHERE report_id = ? AND assigned_institution_id = ? LIMIT 1",
+            [reportId, account.institution_id]
+        );
         const [result] = await db.query(
             `UPDATE reports SET status = ?, updated_at = CURRENT_TIMESTAMP
              WHERE report_id = ? AND assigned_institution_id = ?
@@ -1568,10 +1629,87 @@ app.patch("/api/institution/reports/:reportId/status", requireRole("institution"
             [status, reportId, account.institution_id]
         );
         if (!result.affectedRows) return res.status(404).json({ success: false, message: "Assigned report not found or it is closed." });
+        if (existing.length && existing[0].status !== status) {
+            void notifyCitizenOfReportActivity({
+                userId: existing[0].user_id,
+                reportId,
+                eventType: "report_status",
+                title: "Your report was updated",
+                body: `CF-${reportId} is now ${status.replaceAll("_", " ")}.`
+            });
+        }
         return res.json({ success: true, message: "Report status updated." });
     } catch (error) {
         console.error("Institution status update error:", error.message);
         return res.status(500).json({ success: false, message: "Unable to update this report." });
+    }
+});
+
+app.post("/api/citizen/push-token", requireRole("citizen"), async (req, res) => {
+    const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+    const platform = ["android", "ios"].includes(req.body?.platform) ? req.body.platform : "unknown";
+    if (!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]+\]$/.test(token)) {
+        return res.status(400).json({ success: false, message: "A valid Expo push token is required." });
+    }
+    try {
+        await db.execute(
+            `INSERT INTO citizen_push_tokens (user_id, expo_push_token, platform)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), platform = VALUES(platform), updated_at = CURRENT_TIMESTAMP`,
+            [getLoggedInUserId(req), token, platform]
+        );
+        return res.json({ success: true });
+    } catch (error) {
+        console.error("Citizen push-token registration error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to enable notifications. Apply the notification migration." });
+    }
+});
+
+app.delete("/api/citizen/push-token", requireRole("citizen"), async (req, res) => {
+    const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+    try {
+        if (token) await db.execute("DELETE FROM citizen_push_tokens WHERE user_id = ? AND expo_push_token = ?", [getLoggedInUserId(req), token]);
+        return res.json({ success: true });
+    } catch (error) {
+        console.error("Citizen push-token removal error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to update notification settings." });
+    }
+});
+
+app.get("/api/citizen/notifications", requireRole("citizen"), async (req, res) => {
+    try {
+        const [notifications] = await db.execute(
+            `SELECT notification_id, report_id, event_type, title, body, is_read, created_at
+             FROM citizen_notifications WHERE user_id = ?
+             ORDER BY created_at DESC, notification_id DESC LIMIT 100`,
+            [getLoggedInUserId(req)]
+        );
+        return res.json({ success: true, unreadCount: notifications.filter(item => !item.is_read).length, notifications });
+    } catch (error) {
+        console.error("Citizen notifications error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load notifications. Apply the notification migration." });
+    }
+});
+
+app.patch("/api/citizen/notifications/read-all", requireRole("citizen"), async (req, res) => {
+    try {
+        await db.execute("UPDATE citizen_notifications SET is_read = 1 WHERE user_id = ?", [getLoggedInUserId(req)]);
+        return res.json({ success: true });
+    } catch (error) {
+        console.error("Citizen notification read-all error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to update notifications." });
+    }
+});
+
+app.patch("/api/citizen/notifications/:notificationId/read", requireRole("citizen"), async (req, res) => {
+    const notificationId = Number(req.params.notificationId);
+    if (!Number.isSafeInteger(notificationId) || notificationId < 1) return res.status(400).json({ success: false, message: "Invalid notification." });
+    try {
+        await db.execute("UPDATE citizen_notifications SET is_read = 1 WHERE notification_id = ? AND user_id = ?", [notificationId, getLoggedInUserId(req)]);
+        return res.json({ success: true });
+    } catch (error) {
+        console.error("Citizen notification read error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to update notification." });
     }
 });
 
@@ -1838,9 +1976,10 @@ app.put(
                 ]
             );
 
-            req.session.user.full_name = fullName;
-            req.session.user.email = rawEmail || null;
-            req.session.user.phone = phone;
+            const authenticatedUser = getAuthenticatedUser(req);
+            authenticatedUser.full_name = fullName;
+            authenticatedUser.email = rawEmail || null;
+            authenticatedUser.phone = phone;
 
             const oldImage = current.profile_image;
             if (newImagePath && oldImage) {
@@ -2068,6 +2207,14 @@ app.post(
                 );
             }
             await connection.commit();
+
+            void notifyCitizenOfReportActivity({
+                userId: citizenId,
+                reportId,
+                eventType: "report_submitted",
+                title: "Report received",
+                body: `Your report CF-${reportId} was submitted successfully.`
+            });
 
             const images = uploadedFiles.map((file, index) => ({
                 image_path: storedUploads[index].imagePath,
@@ -2592,7 +2739,7 @@ app.get(
             return res.status(400).json({ success: false, message: "Invalid report ID." });
         }
         try {
-            const [reports] = await db.query("SELECT report_id FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
+            const [reports] = await db.query("SELECT report_id, user_id FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
             if (!reports.length) return res.status(404).json({ success: false, message: "Report not found." });
             const [comments] = await db.query(`
                 SELECT c.comment_id, c.comment_text, c.created_at, u.full_name AS author
@@ -2622,18 +2769,27 @@ app.post(
             return res.status(400).json({ success: false, message: "Write a comment of up to 1000 characters." });
         }
         try {
-            const [reports] = await db.query("SELECT report_id FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
+            const [reports] = await db.query("SELECT report_id, user_id FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
             if (!reports.length) return res.status(404).json({ success: false, message: "Report not found." });
             const [result] = await db.query(
                 "INSERT INTO report_comments (report_id, user_id, comment_text) VALUES (?, ?, ?)",
                 [reportId, getLoggedInUserId(req), comment]
             );
+            if (reports[0].user_id !== getLoggedInUserId(req)) {
+                void notifyCitizenOfReportActivity({
+                    userId: reports[0].user_id,
+                    reportId,
+                    eventType: "report_comment",
+                    title: "New comment on your report",
+                    body: `Someone commented on CF-${reportId}.`
+                });
+            }
             return res.status(201).json({
                 success: true,
                 comment: {
                     comment_id: result.insertId,
                     comment_text: comment,
-                    author: req.session.user.full_name || "Citizen",
+                    author: getAuthenticatedUser(req).full_name || "Citizen",
                     created_at: new Date().toISOString()
                 }
             });

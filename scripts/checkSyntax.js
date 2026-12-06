@@ -6,6 +6,7 @@ const path = require("node:path");
 const files = [
     "server.js",
     "config/db.js",
+    "config/mobile-sessions.js",
     "routes/auth.js",
     "public/js/admin.js",
     "public/js/authority.js",
