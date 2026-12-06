@@ -16,8 +16,10 @@ const translations = {
 };
 
 function t(key) { return translations[currentLanguage][key] || translations.en[key] || key; }
-Object.assign(translations.en, { notifications:"Notifications", notificationDescription:"Updates from administrators appear here.", markRead:"Mark read", noNotifications:"You're all caught up." });
-Object.assign(translations.bn, { notifications:"নোটিফিকেশন", notificationDescription:"প্রশাসকের পাঠানো আপডেট এখানে দেখা যাবে।", markRead:"পড়া হয়েছে", noNotifications:"নতুন কোনো আপডেট নেই।" });
+Object.assign(translations.en, { notifications:"Notifications", notificationDescription:"Updates from administrators and institutions appear here.", markRead:"Mark read", noNotifications:"You're all caught up." });
+Object.assign(translations.bn, { notifications:"নোটিফিকেশন", notificationDescription:"প্রশাসক ও প্রতিষ্ঠানের পাঠানো আপডেট এখানে দেখা যাবে।", markRead:"পড়া হয়েছে", noNotifications:"নতুন কোনো আপডেট নেই।" });
+Object.assign(translations.en, { announcements:"Announcements", announcementDescription:"Send updates to citizens, admins and institutions.", announcementTitle:"Title", announcementTitlePlaceholder:"Short announcement title", announcementMessage:"Message", announcementMessagePlaceholder:"Write an update or announcement…", announcementAudience:"Send to", citizens:"Citizens", admins:"Admins", institutions:"Institutions", publishAnnouncement:"Publish announcement", sentAnnouncements:"Sent announcements", noSentAnnouncements:"You have not published any announcements yet.", announcementPublished:"Announcement sent to the selected groups.", announcementError:"Choose at least one audience and enter a title and message." });
+Object.assign(translations.bn, { announcements:"ঘোষণা", announcementDescription:"নাগরিক, প্রশাসক ও প্রতিষ্ঠানকে আপডেট পাঠান।", announcementTitle:"শিরোনাম", announcementTitlePlaceholder:"ঘোষণার সংক্ষিপ্ত শিরোনাম", announcementMessage:"বার্তা", announcementMessagePlaceholder:"আপডেট বা ঘোষণা লিখুন…", announcementAudience:"পাঠানো হবে", citizens:"নাগরিক", admins:"প্রশাসক", institutions:"প্রতিষ্ঠান", publishAnnouncement:"ঘোষণা প্রকাশ করুন", sentAnnouncements:"প্রকাশিত ঘোষণা", noSentAnnouncements:"আপনি এখনো কোনো ঘোষণা প্রকাশ করেননি।", announcementPublished:"নির্বাচিত গ্রুপগুলোতে ঘোষণা পাঠানো হয়েছে।", announcementError:"অন্তত একটি প্রাপক নির্বাচন করে শিরোনাম ও বার্তা লিখুন।" });
 function escapeHTML(value) { return String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[char])); }
 function setTheme(theme) {
     currentTheme = theme === "dark" ? "dark" : "light";
@@ -91,7 +93,7 @@ function renderDashboard() {
     renderCases(); renderRepeats(); renderFeedback();
 }
 function showAuthorityPage(page) {
-    const pageId = ({ dashboard:"dashboardPage", caseDelays:"caseDelaysPage", feedback:"feedbackPage", notifications:"notificationsPage" })[page] || "dashboardPage";
+    const pageId = ({ dashboard:"dashboardPage", caseDelays:"caseDelaysPage", feedback:"feedbackPage", notifications:"notificationsPage", announcements:"announcementsPage" })[page] || "dashboardPage";
     document.querySelectorAll(".authority-page").forEach(section => { section.hidden = section.id !== pageId; });
     document.querySelectorAll(".authority-nav [data-page]").forEach(link => {
         const active = link.dataset.page === page;
@@ -102,6 +104,20 @@ function showAuthorityPage(page) {
     $("authoritySidebar").classList.remove("open");
     $("menuButton").setAttribute("aria-expanded", "false");
     if (page === "notifications") loadAuthorityNotifications();
+    if (page === "announcements") loadAuthoritySentAnnouncements();
+}
+async function loadAuthoritySentAnnouncements() {
+    const target = $("authoritySentAnnouncements");
+    if (!target) return;
+    target.innerHTML = `<div class="table-state">${escapeHTML(t("loadingData"))}</div>`;
+    try {
+        const data = await apiRequest("/api/authority/announcements");
+        const labels = { citizen:"citizens", admin:"admins", institution:"institutions" };
+        target.innerHTML = (data.announcements || []).map(item => {
+            const audienceNames = String(item.audiences || "").split(",").filter(Boolean).map(value => t(labels[value] || value)).join(", ");
+            return `<article class="authority-sent-announcement"><div><strong>${escapeHTML(item.title)}</strong><p>${escapeHTML(item.message)}</p><small>${escapeHTML(audienceNames)}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB"))}</time></div></article>`;
+        }).join("") || `<div class="table-state">${escapeHTML(t("noSentAnnouncements"))}</div>`;
+    } catch (error) { target.innerHTML = `<div class="table-state">${escapeHTML(error.message || t("loadError"))}</div>`; }
 }
 async function loadAuthorityNotifications() {
     const list = $("authorityNotificationList");
@@ -131,6 +147,24 @@ function showToast(message) { const toast = $("toast"); toast.textContent = mess
 
 $("refreshButton").addEventListener("click", loadDashboard);
 $("refreshNotifications").addEventListener("click", loadAuthorityNotifications);
+$("refreshAuthorityAnnouncements").addEventListener("click", loadAuthoritySentAnnouncements);
+$("authorityAnnouncementForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const audiences = [...form.querySelectorAll('input[name="audiences"]:checked')].map(input => input.value);
+    const title = form.elements.namedItem("title").value.trim();
+    const message = form.elements.namedItem("message").value.trim();
+    if (!audiences.length || !title || !message) { showToast(t("announcementError")); return; }
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+        await apiRequest("/api/authority/announcements", { method:"POST", body:JSON.stringify({ title, message, audiences }) });
+        form.reset();
+        showToast(t("announcementPublished"));
+        await loadAuthoritySentAnnouncements();
+    } catch (error) { showToast(error.message || t("loadError")); }
+    finally { submit.disabled = false; }
+});
 $("authorityNotificationList").addEventListener("click", async event => {
     const button = event.target.closest("[data-read-announcement]"); if (!button) return;
     button.disabled = true;
@@ -138,6 +172,23 @@ $("authorityNotificationList").addEventListener("click", async event => {
     catch (error) { showToast(error.message || t("loadError")); button.disabled = false; }
 });
 $("caseFilter").addEventListener("change", renderCases);
+document.querySelectorAll("[data-metric-target]").forEach(card => card.addEventListener("click", () => {
+    const page = card.dataset.metricTarget;
+    showAuthorityPage(page);
+    if (card.dataset.caseFilter) {
+        $("caseFilter").value = card.dataset.caseFilter;
+        renderCases();
+    }
+    if (card.dataset.highlight) {
+        const target = document.querySelector(`.${CSS.escape(card.dataset.highlight)}`);
+        if (target) {
+            target.classList.remove("metric-target-highlight");
+            void target.offsetWidth;
+            target.classList.add("metric-target-highlight");
+            window.setTimeout(() => target.classList.remove("metric-target-highlight"), 1800);
+        }
+    }
+}));
 $("themeToggle").addEventListener("click", () => setTheme(currentTheme === "dark" ? "light" : "dark"));
 $("languageToggle").addEventListener("click", () => { currentLanguage = currentLanguage === "en" ? "bn" : "en"; localStorage.setItem("civicFixLanguage", currentLanguage); applyLanguage(); });
 $("menuButton").addEventListener("click", () => { const open = $("authoritySidebar").classList.toggle("open"); $("menuButton").setAttribute("aria-expanded", String(open)); });

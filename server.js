@@ -1565,6 +1565,53 @@ app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) =
     }
 });
 
+app.get("/api/authority/announcements", requireRole("authority"), async (req, res) => {
+    try {
+        const [announcements] = await db.query(
+            `SELECT MIN(announcement_id) AS announcement_id, title, message,
+                    GROUP_CONCAT(DISTINCT audience ORDER BY audience SEPARATOR ',') AS audiences,
+                    created_at
+             FROM admin_announcements
+             WHERE created_by_user_id = ? AND audience IN ('citizen', 'admin', 'institution')
+             GROUP BY title, message, created_at
+             ORDER BY created_at DESC LIMIT 50`,
+            [getLoggedInUserId(req)]
+        );
+        return res.json({ success: true, announcements });
+    } catch (error) {
+        console.error("Authority announcements load error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load your announcements." });
+    }
+});
+
+app.post("/api/authority/announcements", requireRole("authority"), async (req, res) => {
+    const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+    const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
+    const allowedAudiences = new Set(["citizen", "admin", "institution"]);
+    const audiences = Array.isArray(req.body?.audiences) ? [...new Set(req.body.audiences.map(value => String(value).toLowerCase()))] : [];
+    if (!title || title.length > 200 || !message || message.length > 3000 || !audiences.length || audiences.some(audience => !allowedAudiences.has(audience))) {
+        return res.status(400).json({ success: false, message: "Enter a title, message and at least one valid audience." });
+    }
+    let connection;
+    try {
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        for (const audience of audiences) {
+            await connection.query(
+                `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+                 VALUES (?, ?, ?, NULL, NULL, ?)`,
+                [title, message, audience, getLoggedInUserId(req)]
+            );
+        }
+        await connection.commit();
+        return res.status(201).json({ success: true, message: "Announcement published.", audiences });
+    } catch (error) {
+        await connection?.rollback().catch(() => {});
+        console.error("Authority announcement publish error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to publish the announcement." });
+    } finally { connection?.release(); }
+});
+
 async function getInstitutionAccount(userId) {
     const [rows] = await db.query(
         `SELECT i.institution_id, i.institution_name, u.user_id, u.full_name, u.email
