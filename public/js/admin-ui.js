@@ -58,6 +58,8 @@
         "Select an institution to automatically set the report to Forwarded. Verify the AI suggestion first.": "প্রতিষ্ঠান নির্বাচন করলে প্রতিবেদনটি স্বয়ংক্রিয়ভাবে পাঠানো হবে। আগে এআই-এর পরামর্শ যাচাই করুন।",
         "Reject Report": "প্রতিবেদন বাতিল করুন", "Save status": "অবস্থা সংরক্ষণ করুন", "Save status": "অবস্থা সংরক্ষণ করুন",
         "View Details": "বিস্তারিত দেখুন", View: "দেখুন", "Available for report assignment": "প্রতিবেদন বরাদ্দের জন্য উপলভ্য",
+        "Log out": "লগ আউট", "Forwarded reports": "পাঠানো প্রতিবেদন", "Completed reports": "সম্পন্ন প্রতিবেদন",
+        "No reports in this list.": "এই তালিকায় কোনো প্রতিবেদন নেই।", "Untitled report": "শিরোনামহীন প্রতিবেদন",
         "No institutions have been added to the database yet.": "ডেটাবেসে এখনও কোনো প্রতিষ্ঠান যোগ করা হয়নি।",
         "Unable to load institutions.": "প্রতিষ্ঠানের তালিকা লোড করা যায়নি।", "Activity history unavailable": "কার্যকলাপের ইতিহাস পাওয়া যাচ্ছে না",
         "Apply the admin database migration.": "অ্যাডমিন ডেটাবেস মাইগ্রেশন প্রয়োগ করুন।", "Unknown Citizen": "অজানা নাগরিক",

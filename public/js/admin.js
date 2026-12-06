@@ -388,7 +388,12 @@ async function loadInstitutions() {
             item.innerHTML = `<div class="institution-icon">${logoUrl ? `<img src="${logoUrl}" alt="${escapeHTML(institution.institution_name)} logo" loading="lazy" referrerpolicy="no-referrer">` : `<span aria-hidden="true">${fallbackIcons[index % fallbackIcons.length]}</span>`}</div><div class="institution-item-copy"><strong>${escapeHTML(institution.institution_name)}</strong><small>Available for report assignment</small></div>`;
             const metrics = document.createElement("div");
             metrics.className = "institution-report-counts";
-            metrics.innerHTML = `<span><b>${Number(institution.reports_forwarded || 0).toLocaleString()}</b> Reports forwarded</span><span><b>${Number(institution.reports_completed || 0).toLocaleString()}</b> Completed</span>`;
+            const reportListMarkup = reports => reports.length
+                ? `<ul>${reports.slice(0, 30).map(report => `<li><strong>${escapeHTML(report.tracking_code)}</strong><span>${escapeHTML(report.title || "Untitled report")}</span><small>${escapeHTML(formatStatus(report.status))}${report.priority ? ` · ${escapeHTML(formatPriority(report.priority))}` : ""}</small></li>`).join("")}</ul>`
+                : `<p>No reports in this list.</p>`;
+            const forwardedReports = Array.isArray(institution.forwarded_reports) ? institution.forwarded_reports : [];
+            const completedReports = Array.isArray(institution.completed_reports) ? institution.completed_reports : [];
+            metrics.innerHTML = `<span><b>${Number(institution.reports_forwarded || 0).toLocaleString()}</b> Reports forwarded</span><details><summary>Forwarded reports (${Number(institution.reports_forwarded || 0).toLocaleString()})</summary>${reportListMarkup(forwardedReports)}</details><span><b>${Number(institution.reports_completed || 0).toLocaleString()}</b> Completed</span><details><summary>Completed reports (${Number(institution.reports_completed || 0).toLocaleString()})</summary>${reportListMarkup(completedReports)}</details>`;
             item.querySelector(".institution-item-copy").appendChild(metrics);
             const logo = item.querySelector(".institution-icon img");
             logo?.addEventListener("error", () => { item.querySelector(".institution-icon").innerHTML = `<span aria-hidden="true">${fallbackIcons[index % fallbackIcons.length]}</span>`; }, { once: true });
@@ -1403,6 +1408,24 @@ document.getElementById("refreshAdmin").addEventListener("click", async event =>
     showToast(results.every(Boolean) ? "Dashboard data refreshed." : "Some dashboard data could not be refreshed.", results.every(Boolean) ? "success" : "error");
 });
 
+document.getElementById("adminLogout").addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+        const response = await fetch("/api/auth/logout", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
+            body: "{}"
+        });
+        if (!response.ok && response.status !== 401) throw new Error("Unable to log out. Please try again.");
+        window.location.replace("/login.html?role=admin");
+    } catch (error) {
+        showToast(error instanceof Error ? error.message : "Unable to log out. Please try again.", "error");
+        button.disabled = false;
+    }
+});
+
 document.addEventListener("keydown", event => {
     if (event.key === "Escape" && reportModal.classList.contains("show")) closeReportModal();
 });
@@ -1742,7 +1765,6 @@ async function initializeDashboard() {
     const adminName = data.user.full_name || "Administrator";
     adminCurrentUserId = Number(data.user.user_id);
     document.querySelector(".admin-profile strong").textContent = adminName;
-    document.querySelector(".top-avatar").textContent = adminName.slice(0, 1).toUpperCase();
     const welcome = document.querySelector(".welcome-area h1");
     if (welcome) welcome.textContent = `Welcome back, ${adminName}`;
 

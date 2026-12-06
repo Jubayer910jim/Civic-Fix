@@ -149,13 +149,33 @@ router.get("/institutions", async (_req, res) => {
              LEFT JOIN institution_user_accounts ua ON ua.institution_id = i.institution_id
              LEFT JOIN users u ON u.user_id = ua.user_id
              LEFT JOIN (
-                 SELECT a.institution_id, COUNT(*) AS reports_forwarded,
+                 SELECT a.institution_id,
+                        SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved', 'closed', 'rejected') THEN 1 ELSE 0 END) AS reports_forwarded,
                         SUM(CASE WHEN LOWER(r.status) IN ('resolved', 'closed') THEN 1 ELSE 0 END) AS reports_completed
                  FROM admin_report_assignments a JOIN reports r ON r.report_id = a.report_id
                  GROUP BY a.institution_id
              ) report_counts ON report_counts.institution_id = i.institution_id
              ORDER BY i.institution_name`
         );
+        const [assignedReports] = await db.query(
+            `SELECT a.institution_id, r.report_id, CONCAT('CF-', r.report_id) AS tracking_code,
+                    r.title, r.status, a.priority, r.created_at
+             FROM admin_report_assignments a
+             JOIN reports r ON r.report_id = a.report_id
+             ORDER BY a.institution_id, r.created_at DESC, r.report_id DESC`
+        );
+        const institutionById = new Map(institutions.map(institution => {
+            institution.forwarded_reports = [];
+            institution.completed_reports = [];
+            return [Number(institution.institution_id), institution];
+        }));
+        for (const report of assignedReports) {
+            const institution = institutionById.get(Number(report.institution_id));
+            if (!institution) continue;
+            const status = String(report.status || "").toLowerCase();
+            if (["resolved", "closed"].includes(status)) institution.completed_reports.push(report);
+            else if (status !== "rejected") institution.forwarded_reports.push(report);
+        }
         res.json({ success: true, institutions });
     } catch (error) {
         console.error("Admin institutions error:", error.message);
