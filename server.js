@@ -55,6 +55,34 @@ let lastGeocodeRequestAt = 0;
 // 3. MIDDLEWARE
 // ==========================================
 
+app.use((req, res, next) => {
+    res.setHeader("Content-Security-Policy", [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "frame-ancestors 'self'",
+        "form-action 'self' https:",
+        "script-src 'self' 'unsafe-inline' https:",
+        "style-src 'self' 'unsafe-inline' https:",
+        "img-src 'self' data: blob: https:",
+        "font-src 'self' data: https:",
+        "connect-src 'self' https: wss:",
+        "frame-src https:",
+        "upgrade-insecure-requests"
+    ].join("; "));
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+    res.setHeader("Permissions-Policy", "geolocation=(self), camera=(), microphone=()");
+
+    if (req.secure && process.env.NODE_ENV === "production") {
+        res.setHeader("Strict-Transport-Security", "max-age=31536000");
+    }
+
+    next();
+});
+
 app.use(express.json());
 
 app.use(

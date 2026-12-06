@@ -16,7 +16,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
         href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap"
-        rel="stylesheet">
+        rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap"></noscript>
 
     <style>
         /* Additional styles for the new homepage sections */
@@ -588,9 +590,9 @@
                                 <small data-en="COMMUNITY IMPROVEMENT" data-bn="কমিউনিটির উন্নয়ন">
                                     COMMUNITY IMPROVEMENT
                                 </small>
-                                <h3 data-en="Report. Track. Resolve." data-bn="রিপোর্ট করুন। অনুসরণ করুন। সমাধান করুন।">
+                                <h2 data-en="Report. Track. Resolve." data-bn="রিপোর্ট করুন। অনুসরণ করুন। সমাধান করুন।">
                                     Report. Track. Resolve.
-                                </h3>
+                                </h2>
                             </div>
                             <div class="panel-symbol">CF</div>
                         </div>
@@ -746,9 +748,12 @@
                 </div>
 
                 <div class="how-visual reveal">
-                    <img src="images/how-to-use.png"
-                        alt="Three steps of Civic Fix: reporting a road problem, tracking a complaint and getting the problem repaired"
-                        loading="lazy" onerror="this.style.display='none';">
+                    <picture>
+                        <source srcset="images/how-to-use-optimized.jpg" type="image/jpeg">
+                        <img src="images/how-to-use.png" width="1200" height="675"
+                            alt="Three steps of Civic Fix: reporting a road problem, tracking a complaint and getting the problem repaired"
+                            loading="lazy" decoding="async" onerror="this.style.display='none';">
+                    </picture>
                 </div>
 
                 <div class="how-caption">
@@ -850,7 +855,8 @@
 
                         <div class="explore-visual">
                             <img src="https://static.regit.cars/review-images/1771238046_xHrj?t=1771238047"
-                                alt="Workers repairing a damaged road with potholes" loading="lazy">
+                                width="740" height="493" alt="Workers repairing a damaged road with potholes"
+                                loading="lazy" decoding="async">
                         </div>
 
                         <div class="explore-content">
@@ -905,7 +911,8 @@
 
                         <div class="explore-visual orange">
                             <img src="https://media.1777.ru/images/images_processing/226/2260981738624770.jpeg"
-                                alt="Overflowing garbage bins on a city street" loading="lazy">
+                                width="740" height="415" alt="Overflowing garbage bins on a city street"
+                                loading="lazy" decoding="async">
                         </div>
 
                         <div class="explore-content">
@@ -961,7 +968,8 @@
 
                         <div class="explore-visual purple">
                             <img src="https://newsdig.ismcdn.jp/mwimgs/5/7/1360mw/img_5763851f55cdd485be29509a15a074851615714.jpg"
-                                alt="A damaged streetlight lying beside a road" loading="lazy">
+                                width="740" height="415" alt="A damaged streetlight lying beside a road"
+                                loading="lazy" decoding="async">
                         </div>
 
                         <div class="explore-content">
@@ -1533,7 +1541,7 @@
 
 
             <div class="footer-column">
-                <h4 data-en="Contact" data-bn="যোগাযোগ">Contact</h4>
+                <h2 data-en="Contact" data-bn="যোগাযোগ">Contact</h2>
                 <a href="mailto:civicfix@gmail.com">civicfix@gmail.com</a>
                 <a href="#contact" data-en="Contact Us" data-bn="যোগাযোগ করুন">Contact Us</a>
             </div>
