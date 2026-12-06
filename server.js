@@ -2776,7 +2776,7 @@ app.get(
             const fallbackUrl = process.env.GEOCODER_FALLBACK_URL || "https://photon.komoot.io/api/";
             const providers = [...new Set([primaryUrl, fallbackUrl])];
             let place = null;
-            let lastProviderError = null;
+            const providerErrors = [];
 
             for (let providerIndex = 0; providerIndex < providers.length; providerIndex += 1) {
                 const waitMs = Math.max(0, 1100 - (Date.now() - lastGeocodeRequestAt));
@@ -2802,7 +2802,7 @@ app.get(
                         signal: AbortSignal.timeout(10000)
                     });
                     if (!response.ok) {
-                        lastProviderError = `HTTP ${response.status}`;
+                        providerErrors.push({ host: geocoderUrl.host, error: `HTTP ${response.status}` });
                         continue;
                     }
 
@@ -2837,14 +2837,17 @@ app.get(
 
                     // A valid empty result from the primary provider may still be
                     // found by the fallback's different OSM index.
-                    lastProviderError = "No matching result";
+                    providerErrors.push({ host: geocoderUrl.host, error: "No matching result" });
                 } catch (error) {
-                    lastProviderError = error.message;
+                    providerErrors.push({
+                        host: (() => { try { return new URL(providers[providerIndex]).host; } catch { return "unknown provider"; } })(),
+                        error: error.cause?.code || error.cause?.message || error.message
+                    });
                 }
             }
 
-            if (!place && lastProviderError) {
-                console.error("Citizen map geocoder providers failed:", lastProviderError);
+            if (!place && providerErrors.length) {
+                console.error("Citizen map geocoder providers failed:", providerErrors);
             }
 
             if (geocodeResultCache.size >= 1000) {

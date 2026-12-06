@@ -1002,9 +1002,41 @@ async function searchNewsfeedMap(event) {
             if (elapsed < 1100) await new Promise(resolve => window.setTimeout(resolve, 1100 - elapsed));
             lastNewsfeedGeocodeAt = Date.now();
             const params = new URLSearchParams({ q: query });
-            const data = await apiRequest(`${API_URL}/geocode?${params.toString()}`);
+            try {
+                const data = await apiRequest(`${API_URL}/geocode?${params.toString()}`);
+                place = data.place;
+            } catch (serverError) {
+                // If Render cannot reach its geocoder providers, try Photon from
+                // the user's browser so place search still works.
+                const photonUrl = new URL("https://photon.komoot.io/api/");
+                photonUrl.searchParams.set("q", query);
+                photonUrl.searchParams.set("limit", "1");
+                let response;
+                try {
+                    response = await fetch(photonUrl, {
+                        headers: { Accept: "application/json" },
+                        signal: AbortSignal.timeout(9000)
+                    });
+                } catch {
+                    throw new Error(getCurrentText("Location search is temporarily unavailable. Please try again.", "অবস্থান অনুসন্ধান সাময়িকভাবে বন্ধ আছে। আবার চেষ্টা করুন।"));
+                }
+                if (!response.ok) throw serverError;
+                const result = (await response.json()).features?.[0];
+                const [lon, lat] = result?.geometry?.coordinates || [];
+                const properties = result?.properties || {};
+                if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
+                    place = {
+                        lat: Number(lat),
+                        lon: Number(lon),
+                        name: properties.name || properties.city || properties.street || "",
+                        display_name: properties.label || [
+                            properties.name, properties.street, properties.city,
+                            properties.state, properties.country
+                        ].filter(Boolean).join(", ")
+                    };
+                }
+            }
             if (intentId !== newsfeedLocationIntentId) return;
-            place = data.place;
             if (!place || !Number.isFinite(Number(place.lat)) || !Number.isFinite(Number(place.lon))) {
                 throw new Error(getCurrentText("No matching place was found. Try a nearby street or landmark.", "মিল পাওয়া যায়নি। কাছের রাস্তা বা স্থাপনার নাম দিয়ে চেষ্টা করুন।"));
             }
