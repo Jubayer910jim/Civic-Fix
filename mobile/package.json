@@ -1,0 +1,17 @@
+{
+  "name": "civic-fix-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Android app shell for the Civic Fix citizen portal",
+  "scripts": {
+    "sync": "cap sync android",
+    "open:android": "cap open android",
+    "run:android": "cap run android",
+    "build:android": "cap sync android && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.0",
+    "@capacitor/cli": "^8.6.0",
+    "@capacitor/core": "^8.6.0"
+  }
+}
