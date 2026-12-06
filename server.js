@@ -1175,143 +1175,41 @@ app.get(
     ) => {
 
         try {
-
-            const sql = `
-
-                SELECT
-
-                    r.report_id,
-
-                    r.tracking_code,
-
-                    r.title,
-
-                    r.description,
-
-                    r.location_address,
-
-                    r.latitude,
-
-                    r.longitude,
-
-                    r.priority,
-
-                    r.status,
-
-                    r.created_at,
-
-                    u.full_name
-                        AS citizen_name,
-
-                    c.category_name,
-
-                    i.institution_name,
-
-                    ai.suggested_priority,
-
-                    ai.confidence_score,
-
-                    ai.is_suspicious,
-
-                    ai.is_possible_duplicate,
-
-                    ai.explanation
-                        AS ai_explanation,
-
-                    ai.review_status
-                        AS ai_review_status,
-
-                    ai.image_analysis_summary,
-
-                    ai.image_overall_relevance,
-
-                    ai.image_confidence_score,
-
-                    ai.image_analysis_status,
-
-                    ai_category.category_name
-                        AS ai_suggested_category
-
+            const [reports] = await db.query(`
+                SELECT r.report_id,
+                       CONCAT('CF-', r.report_id) AS tracking_code,
+                       r.title, r.description, r.location AS location_address, r.image_path,
+                       r.latitude, r.longitude, r.status, r.created_at, r.updated_at,
+                       r.user_id, r.category AS category_name, r.assigned_institution_id,
+                       u.full_name AS citizen_name,
+                       i.institution_name,
+                       a.suggested_priority, a.confidence_score,
+                       CASE WHEN a.confidence_score IS NOT NULL AND
+                           (CASE WHEN a.confidence_score BETWEEN 0 AND 1 THEN a.confidence_score * 100 ELSE a.confidence_score END) < 50
+                           THEN 1 ELSE COALESCE(a.is_suspicious, 0) END AS is_suspicious,
+                       a.is_possible_duplicate, a.explanation AS ai_explanation,
+                       a.analysis_status AS ai_review_status,
+                       a.image_analysis_summary, a.image_overall_relevance,
+                       a.image_confidence_score, a.image_analysis_status,
+                       a.suggested_category AS ai_suggested_category,
+                       (SELECT COUNT(*) FROM report_comments c WHERE c.report_id = r.report_id) AS comment_count
                 FROM reports r
+                LEFT JOIN users u ON u.user_id = r.user_id
+                LEFT JOIN institutions i ON i.institution_id = r.assigned_institution_id
+                LEFT JOIN report_ai_analyses a ON a.report_id = r.report_id
+                ORDER BY r.created_at DESC, r.report_id DESC
+            `);
 
-                LEFT JOIN users u
-                    ON r.citizen_id =
-                    u.user_id
+            await addImagesToReports(reports);
+            for (const report of reports) {
+                report.tracking_code = report.tracking_code || `CF-${report.report_id}`;
+                report.images = report.images || [];
+                if (!report.images.length && report.image_path) {
+                    report.images = [{ image_path: report.image_path, image_url: report.image_path }];
+                }
+            }
 
-                LEFT JOIN issue_categories c
-                    ON r.category_id =
-                    c.category_id
-
-                LEFT JOIN institutions i
-                    ON r.assigned_institution_id =
-                    i.institution_id
-
-                LEFT JOIN (
-
-                    SELECT
-                        a1.*
-
-                    FROM ai_analyses a1
-
-                    INNER JOIN (
-
-                        SELECT
-
-                            report_id,
-
-                            MAX(analysis_id)
-                                AS latest_analysis_id
-
-                        FROM ai_analyses
-
-                        GROUP BY report_id
-
-                    ) a2
-
-                        ON a1.analysis_id =
-                        a2.latest_analysis_id
-
-                ) ai
-
-                    ON r.report_id =
-                    ai.report_id
-
-                LEFT JOIN issue_categories
-                    ai_category
-
-                    ON ai.suggested_category_id =
-                    ai_category.category_id
-
-                ORDER BY
-                    created_at DESC
-
-            `;
-
-
-            const [reports] =
-                await db.query(
-                    sql
-                );
-
-
-            // Add images
-
-            await addImagesToReports(
-                reports
-            );
-
-
-            res.json({
-
-                success: true,
-
-                count:
-                    reports.length,
-
-                reports:
-                    reports
-
-            });
+            return res.json({ success: true, count: reports.length, reports });
 
         }
 
@@ -1341,6 +1239,160 @@ app.get(
     }
 );
 
+app.get("/api/admin/duplicate-candidates", requireRole("admin"), async (req, res) => {
+    try {
+        const [reports] = await db.query(`
+            SELECT r.report_id, CONCAT('CF-', r.report_id) AS tracking_code,
+                   r.title, r.description, r.location AS location_address,
+                   r.latitude, r.longitude, r.category AS category_name,
+                   r.status, r.created_at, a.is_possible_duplicate
+            FROM reports r
+            LEFT JOIN report_ai_analyses a ON a.report_id = r.report_id
+            LEFT JOIN report_duplicate_group_members existing_group ON existing_group.report_id = r.report_id
+            WHERE existing_group.report_id IS NULL
+              AND LOWER(r.status) NOT IN ('resolved', 'closed', 'rejected')
+              AND (a.is_possible_duplicate = 1 OR r.created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 90 DAY))
+            ORDER BY r.created_at DESC, r.report_id DESC LIMIT 500
+        `);
+        const normalize = value => String(value || "").toLowerCase().normalize("NFKD")
+            .replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}\s]/gu, " ")
+            .replace(/\b(the|a|an|near|beside|in|at|on|road|street)\b/g, " ").replace(/\s+/g, " ").trim();
+        const tokenScore = (left, right) => {
+            const a = new Set(normalize(left).split(" ").filter(token => token.length > 1));
+            const b = new Set(normalize(right).split(" ").filter(token => token.length > 1));
+            if (!a.size || !b.size) return 0;
+            const intersection = [...a].filter(token => b.has(token)).length;
+            return intersection / (a.size + b.size - intersection);
+        };
+        const near = (a, b) => {
+            if (a.latitude == null || a.longitude == null || b.latitude == null || b.longitude == null) return false;
+            const radians = value => Number(value) * Math.PI / 180;
+            const dLat = radians(b.latitude - a.latitude);
+            const dLon = radians(b.longitude - a.longitude);
+            const h = Math.sin(dLat / 2) ** 2 + Math.cos(radians(a.latitude)) * Math.cos(radians(b.latitude)) * Math.sin(dLon / 2) ** 2;
+            return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)) <= 250;
+        };
+        const parent = reports.map((_, index) => index);
+        const find = index => parent[index] === index ? index : (parent[index] = find(parent[index]));
+        const union = (a, b) => { const left = find(a); const right = find(b); if (left !== right) parent[right] = left; };
+        const links = [];
+        for (let left = 0; left < reports.length; left += 1) {
+            for (let right = left + 1; right < reports.length; right += 1) {
+                const a = reports[left];
+                const b = reports[right];
+                const sameCategory = normalize(a.category_name) && normalize(a.category_name) === normalize(b.category_name);
+                const samePlace = (normalize(a.location_address) && normalize(a.location_address) === normalize(b.location_address)) || near(a, b);
+                const similarity = Math.max(tokenScore(a.title, b.title), tokenScore(a.description, b.description));
+                const aiSuggested = Number(a.is_possible_duplicate) === 1 || Number(b.is_possible_duplicate) === 1;
+                if ((sameCategory && samePlace && similarity >= 0.35) || (aiSuggested && similarity >= 0.5 && (samePlace || !a.location_address || !b.location_address))) {
+                    union(left, right);
+                    links.push({ left, right, aiSuggested });
+                }
+            }
+        }
+        const components = new Map();
+        reports.forEach((report, index) => {
+            const root = find(index);
+            if (!components.has(root)) components.set(root, []);
+            components.get(root).push(report);
+        });
+        const groups = [...components.values()].filter(items => items.length > 1).map(items => ({
+            candidate_group_id: `candidate-${Math.min(...items.map(item => Number(item.report_id)))}`,
+            reason: links.some(link => link.aiSuggested && items.includes(reports[link.left]) && items.includes(reports[link.right]))
+                ? "AI duplicate flag and report similarity" : "Similar issue at the same location",
+            reports: items
+        }));
+        return res.json({ success: true, groups });
+    } catch (error) {
+        console.error("Admin duplicate candidates error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load duplicate candidates." });
+    }
+});
+
+app.post("/api/admin/duplicate-groups", requireRole("admin"), async (req, res) => {
+    const reportIds = [...new Set((Array.isArray(req.body?.reportIds) ? req.body.reportIds : [])
+        .map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
+    const institutionId = Number(req.body?.institutionId);
+    if (reportIds.length < 2) return res.status(400).json({ success: false, message: "Select at least two reports to group." });
+    if (!Number.isSafeInteger(institutionId) || institutionId < 1) return res.status(400).json({ success: false, message: "Select an institution before forwarding the group." });
+
+    const connection = await db.getConnection();
+    const notifications = [];
+    try {
+        await connection.beginTransaction();
+        const placeholders = reportIds.map(() => "?").join(",");
+        const [reports] = await connection.query(
+            `SELECT r.report_id, r.user_id, r.status, a.suggested_priority
+             FROM reports r LEFT JOIN report_ai_analyses a ON a.report_id = r.report_id
+             WHERE r.report_id IN (${placeholders}) ORDER BY r.report_id FOR UPDATE`, reportIds
+        );
+        if (reports.length !== reportIds.length || reports.some(report => ["resolved", "closed", "rejected"].includes(String(report.status).toLowerCase()))) {
+            await connection.rollback();
+            return res.status(409).json({ success: false, message: "Every selected report must exist and remain open." });
+        }
+        const [existingGroups] = await connection.query(
+            `SELECT report_id FROM report_duplicate_group_members WHERE report_id IN (${placeholders})`, reportIds
+        );
+        if (existingGroups.length) {
+            await connection.rollback();
+            return res.status(409).json({ success: false, message: "One or more reports already belong to a duplicate group." });
+        }
+        const [[institution]] = await connection.query(
+            "SELECT institution_name FROM institutions WHERE institution_id = ? LIMIT 1", [institutionId]
+        );
+        if (!institution) {
+            await connection.rollback();
+            return res.status(400).json({ success: false, message: "The selected institution was not found." });
+        }
+        const priorities = reports.map(report => String(report.suggested_priority || "medium").toLowerCase());
+        const assignedPriority = priorities.some(priority => ["critical", "urgent", "high"].includes(priority))
+            ? "high" : priorities.every(priority => priority === "low") ? "low" : "medium";
+        const deadlineDays = assignedPriority === "high" ? 1 : assignedPriority === "low" ? 7 : 3;
+        const groupCode = `DUP-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+        const [groupResult] = await connection.query(
+            "INSERT INTO report_duplicate_groups (group_code, institution_id, created_by) VALUES (?, ?, ?)",
+            [groupCode, institutionId, getLoggedInUserId(req)]
+        );
+        for (const report of reports) {
+            await connection.query(
+                "INSERT INTO report_duplicate_group_members (duplicate_group_id, report_id) VALUES (?, ?)",
+                [groupResult.insertId, report.report_id]
+            );
+            await connection.query(
+                "UPDATE reports SET assigned_institution_id = ?, status = 'in_progress', updated_at = CURRENT_TIMESTAMP WHERE report_id = ?",
+                [institutionId, report.report_id]
+            );
+            await connection.query(`
+                INSERT INTO institution_report_workflow (report_id, assigned_at, due_at, priority)
+                VALUES (?, CURRENT_TIMESTAMP, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? DAY), ?)
+                ON DUPLICATE KEY UPDATE assigned_at = VALUES(assigned_at), due_at = VALUES(due_at), priority = VALUES(priority),
+                    resolution_note = NULL, resolution_submitted_at = NULL, citizen_decision = NULL, citizen_decided_at = NULL
+            `, [report.report_id, deadlineDays, assignedPriority]);
+            await connection.query(
+                "INSERT INTO report_updates (report_id, updated_by, old_status, new_status, remarks) VALUES (?, ?, ?, 'in_progress', ?)",
+                [report.report_id, getLoggedInUserId(req), report.status, `Grouped as ${groupCode} and forwarded to ${institution.institution_name}.`]
+            );
+            await connection.query(
+                "INSERT INTO admin_activity_logs (admin_user_id, action, report_id, description) VALUES (?, 'duplicate_group_forwarded', ?, ?)",
+                [getLoggedInUserId(req), report.report_id, `${groupCode} grouped and forwarded to ${institution.institution_name}.`]
+            );
+            notifications.push({ userId: report.user_id, reportId: report.report_id });
+        }
+        await connection.commit();
+    } catch (error) {
+        await connection.rollback().catch(() => {});
+        console.error("Admin duplicate group forward error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to group and forward these reports." });
+    } finally {
+        connection.release();
+    }
+
+    notifications.forEach(({ userId, reportId }) => {
+        void notifyCitizenOfReportActivity({ userId, reportId, eventType: "report_status", title: "Your report was grouped for action", body: `${groupCode} groups this report with related reports and was forwarded to ${institution.institution_name}.` });
+    });
+    return res.json({ success: true, groupCode, reportCount: notifications.length, message: `${groupCode} grouped and forwarded.` });
+});
+
 
 // ==========================================
 // 17. GET ADMIN DASHBOARD STATISTICS
@@ -1359,117 +1411,20 @@ app.get(
     ) => {
 
         try {
+            const [result] = await db.query(`
+                SELECT COUNT(*) AS total_reports,
+                       COALESCE(SUM(r.status = 'pending'), 0) AS pending_reports,
+                       COALESCE(SUM(r.status = 'in_progress'), 0) AS forwarded_reports,
+                       COALESCE(SUM(r.status NOT IN ('rejected', 'resolved') AND
+                           EXISTS (SELECT 1 FROM report_ai_analyses a
+                                   WHERE a.report_id = r.report_id
+                                     AND (a.is_suspicious = 1 OR a.is_possible_duplicate = 1 OR
+                                         (a.confidence_score IS NOT NULL AND
+                                          (CASE WHEN a.confidence_score BETWEEN 0 AND 1 THEN a.confidence_score * 100 ELSE a.confidence_score END) < 50)))), 0) AS flagged_reports
+                FROM reports r
+            `);
 
-            const sql = `
-
-                SELECT
-
-                    COUNT(*)
-                        AS total_reports,
-
-                    SUM(
-
-                        CASE
-
-                            WHEN status IN (
-
-                                'submitted',
-
-                                'under_review'
-
-                            )
-
-                            THEN 1
-
-                            ELSE 0
-
-                        END
-
-                    )
-                        AS pending_reports,
-
-                    SUM(
-
-                        CASE
-
-                            WHEN status IN (
-
-                                'forwarded',
-
-                                'in_progress'
-
-                            )
-
-                            THEN 1
-
-                            ELSE 0
-
-                        END
-
-                    )
-                        AS forwarded_reports,
-
-                    SUM(
-
-                        CASE
-
-                            WHEN status NOT IN (
-
-                                'rejected',
-
-                                'closed'
-
-                            )
-
-                            AND EXISTS (
-
-                                SELECT 1
-
-                                FROM ai_analyses a
-
-                                WHERE a.report_id =
-                                    reports.report_id
-
-                                AND (
-
-                                    a.is_suspicious = 1
-
-                                    OR
-
-                                    a.is_possible_duplicate = 1
-
-                                )
-
-                            )
-
-                            THEN 1
-
-                            ELSE 0
-
-                        END
-
-                    )
-                        AS flagged_reports
-
-                FROM reports
-
-            `;
-
-
-            const [result] =
-                await db.query(
-                    sql
-                );
-
-
-            res.json({
-
-                success: true,
-
-                stats:
-                    result[0]
-
-            });
+            return res.json({ success: true, stats: result[0] });
 
         }
 
@@ -1499,6 +1454,182 @@ app.get(
     }
 );
 
+app.get("/api/admin/institutions", requireRole("admin"), async (req, res) => {
+    try {
+        const [institutions] = await db.query(`
+            SELECT i.institution_id, i.institution_name,
+                   COUNT(DISTINCT m.user_id) AS account_count
+            FROM institutions i
+            LEFT JOIN institution_user_accounts m ON m.institution_id = i.institution_id
+            GROUP BY i.institution_id, i.institution_name
+            ORDER BY i.institution_name
+        `);
+        return res.json({ success: true, institutions });
+    } catch (error) {
+        console.error("Admin institution list error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load institutions." });
+    }
+});
+
+app.get("/api/admin/activity", requireRole("admin"), async (req, res) => {
+    try {
+        const [activities] = await db.query(`
+            SELECT a.activity_id, a.action, a.description, a.created_at,
+                   u.full_name AS admin_name
+            FROM admin_activity_logs a
+            LEFT JOIN users u ON u.user_id = a.admin_user_id
+            ORDER BY a.created_at DESC, a.activity_id DESC
+            LIMIT 100
+        `);
+        return res.json({ success: true, activities });
+    } catch (error) {
+        console.error("Admin activity list error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load admin activity." });
+    }
+});
+
+app.get("/api/admin/reports/:reportId/details", requireRole("admin"), async (req, res) => {
+    const reportId = Number(req.params.reportId);
+    if (!Number.isSafeInteger(reportId) || reportId < 1) {
+        return res.status(400).json({ success: false, message: "Invalid report ID." });
+    }
+    try {
+        const [[report]] = await db.query(
+            "SELECT report_id FROM reports WHERE report_id = ? LIMIT 1", [reportId]
+        );
+        if (!report) return res.status(404).json({ success: false, message: "Report not found." });
+        const [comments] = await db.query(`
+            SELECT c.comment_id, c.comment_text, c.created_at, u.full_name AS author
+            FROM report_comments c
+            LEFT JOIN users u ON u.user_id = c.user_id
+            WHERE c.report_id = ?
+            ORDER BY c.created_at ASC, c.comment_id ASC
+        `, [reportId]);
+        const [updates] = await db.query(`
+            SELECT h.update_id, h.old_status, h.new_status, h.remarks, h.created_at,
+                   u.full_name AS updated_by_name
+            FROM report_updates h
+            LEFT JOIN users u ON u.user_id = h.updated_by
+            WHERE h.report_id = ?
+            ORDER BY h.created_at DESC, h.update_id DESC
+        `, [reportId]);
+        return res.json({ success: true, comments, updates });
+    } catch (error) {
+        console.error("Admin report detail error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load report details." });
+    }
+});
+
+app.patch("/api/admin/reports/:reportId", requireRole("admin"), async (req, res) => {
+    const reportId = Number(req.params.reportId);
+    const action = typeof req.body?.action === "string" ? req.body.action : "";
+    const institutionId = Number(req.body?.institutionId);
+    if (!Number.isSafeInteger(reportId) || reportId < 1) {
+        return res.status(400).json({ success: false, message: "Invalid report ID." });
+    }
+    if (!["forward", "reject"].includes(action)) {
+        return res.status(400).json({ success: false, message: "Choose a valid report action." });
+    }
+
+    const connection = await db.getConnection();
+    let notification;
+    try {
+        await connection.beginTransaction();
+        const [rows] = await connection.query(
+            `SELECT r.report_id, r.user_id, r.status, a.suggested_priority
+             FROM reports r LEFT JOIN report_ai_analyses a ON a.report_id = r.report_id
+             WHERE r.report_id = ? LIMIT 1 FOR UPDATE`, [reportId]
+        );
+        if (!rows.length) {
+            await connection.rollback();
+            return res.status(404).json({ success: false, message: "Report not found." });
+        }
+        const current = rows[0];
+        if (["rejected", "resolved"].includes(String(current.status).toLowerCase())) {
+            await connection.rollback();
+            return res.status(409).json({ success: false, message: "This report is already closed." });
+        }
+
+        let institutionName = "";
+        let assignedPriority = "medium";
+        let newStatus = "rejected";
+        let description;
+        let remarks;
+        if (action === "forward") {
+            if (!Number.isSafeInteger(institutionId) || institutionId < 1) {
+                await connection.rollback();
+                return res.status(400).json({ success: false, message: "Select an institution before forwarding." });
+            }
+            const [institutions] = await connection.query(
+                "SELECT institution_name FROM institutions WHERE institution_id = ? LIMIT 1", [institutionId]
+            );
+            if (!institutions.length) {
+                await connection.rollback();
+                return res.status(400).json({ success: false, message: "The selected institution was not found." });
+            }
+            institutionName = institutions[0].institution_name;
+            const suggestedPriority = String(current.suggested_priority || "medium").toLowerCase();
+            assignedPriority = ["critical", "urgent", "high"].includes(suggestedPriority)
+                ? "high"
+                : suggestedPriority === "low" ? "low" : "medium";
+            const deadlineDays = assignedPriority === "high" ? 1 : assignedPriority === "low" ? 7 : 3;
+            newStatus = "in_progress";
+            remarks = `Forwarded to ${institutionName} with ${assignedPriority} priority; resolution due within ${deadlineDays} day${deadlineDays === 1 ? "" : "s"}.`;
+            description = `CF-${reportId} was forwarded to ${institutionName}.`;
+            await connection.query(
+                "UPDATE reports SET assigned_institution_id = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE report_id = ?",
+                [institutionId, newStatus, reportId]
+            );
+            await connection.query(`
+                INSERT INTO institution_report_workflow (report_id, assigned_at, due_at, priority)
+                VALUES (?, CURRENT_TIMESTAMP, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? DAY), ?)
+                ON DUPLICATE KEY UPDATE assigned_at = VALUES(assigned_at),
+                    due_at = VALUES(due_at), priority = VALUES(priority),
+                    resolution_note = NULL, resolution_submitted_at = NULL,
+                    citizen_decision = NULL, citizen_decided_at = NULL
+            `, [reportId, deadlineDays, assignedPriority]);
+        } else {
+            remarks = "Rejected by an administrator.";
+            description = `CF-${reportId} was rejected by an administrator.`;
+            await connection.query(
+                "UPDATE reports SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE report_id = ?",
+                [newStatus, reportId]
+            );
+        }
+
+        await connection.query(
+            "INSERT INTO report_updates (report_id, updated_by, old_status, new_status, remarks) VALUES (?, ?, ?, ?, ?)",
+            [reportId, getLoggedInUserId(req), current.status, newStatus, remarks]
+        );
+        await connection.query(
+            "INSERT INTO admin_activity_logs (admin_user_id, action, report_id, description) VALUES (?, ?, ?, ?)",
+            [getLoggedInUserId(req), action === "forward" ? "report_forwarded" : "report_rejected", reportId, description]
+        );
+        await connection.commit();
+        notification = { userId: current.user_id, reportId, newStatus, institutionName };
+    } catch (error) {
+        await connection.rollback().catch(() => {});
+        console.error("Admin report action error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to update this report." });
+    } finally {
+        connection.release();
+    }
+
+    if (notification) {
+        const body = notification.newStatus === "rejected"
+            ? `CF-${reportId} was reviewed and rejected.`
+            : `CF-${reportId} was forwarded to ${notification.institutionName}.`;
+        void notifyCitizenOfReportActivity({
+            userId: notification.userId,
+            reportId,
+            eventType: "report_status",
+            title: "Your report was updated",
+            body
+        });
+    }
+    return res.json({ success: true, message: action === "forward" ? "Report forwarded." : "Report rejected." });
+});
+
 
 // ==========================================
 // INSTITUTION PORTAL
@@ -1507,11 +1638,22 @@ app.get(
 app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) => {
     try {
         const [rows] = await db.query(
-            `SELECT r.report_id, r.tracking_code, r.title, r.status, r.priority,
-                    r.created_at, r.updated_at, COALESCE(i.institution_name, 'Unassigned') AS institution_name
+            `SELECT r.report_id, r.tracking_code, r.title, r.status,
+                    COALESCE(w.priority, a.suggested_priority, 'medium') AS priority,
+                    r.created_at, r.updated_at, w.due_at,
+                    COALESCE(i.institution_name, 'Unassigned') AS institution_name,
+                    (SELECT officer.full_name
+                     FROM institution_user_accounts account
+                     JOIN users officer ON officer.user_id = account.user_id
+                     WHERE account.institution_id = r.assigned_institution_id
+                       AND officer.role = 'institution' AND officer.account_status = 'active'
+                     ORDER BY officer.user_id ASC LIMIT 1) AS responsible_officer
              FROM reports r
              LEFT JOIN institutions i ON i.institution_id = r.assigned_institution_id
-             WHERE LOWER(r.status) IN ('submitted', 'under_review', 'forwarded', 'pending', 'in_progress')
+             LEFT JOIN institution_report_workflow w ON w.report_id = r.report_id
+             LEFT JOIN report_ai_analyses a ON a.report_id = r.report_id
+             WHERE r.assigned_institution_id IS NOT NULL
+               AND LOWER(r.status) IN ('submitted', 'under_review', 'forwarded', 'pending', 'in_progress')
              ORDER BY r.created_at ASC LIMIT 1000`
         );
         const [feedback] = await db.query(
@@ -1528,12 +1670,15 @@ app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) =
         const today = Date.now();
         const dayCount = value => Math.max(0, Math.floor((today - new Date(value || today).getTime()) / 86400000));
         const cases = rows.map(report => {
-            const status = String(report.status || "").toLowerCase();
-            const targetDays = status === "in_progress" ? 14 : 7;
+            const priority = String(report.priority || "medium").toLowerCase();
+            const targetDays = priority === "high" ? 1 : priority === "low" ? 7 : 3;
             const ageDays = dayCount(report.created_at);
             const daysSinceUpdate = dayCount(report.updated_at || report.created_at);
-            return { ...report, target_days: targetDays, age_days: ageDays, days_since_update: daysSinceUpdate,
-                is_overdue: ageDays > targetDays, is_sla_breached: daysSinceUpdate > targetDays };
+            const deadlineTime = report.due_at ? new Date(report.due_at).getTime() : NaN;
+            const isOverdue = Number.isFinite(deadlineTime) && deadlineTime < today;
+            const daysPastDue = isOverdue ? Math.max(1, Math.ceil((today - deadlineTime) / 86400000)) : 0;
+            return { ...report, priority, target_days: targetDays, age_days: ageDays, days_since_update: daysSinceUpdate,
+                days_past_due: daysPastDue, is_overdue: isOverdue, is_sla_breached: isOverdue };
         });
         const institutionMap = new Map();
         cases.filter(report => report.is_overdue).forEach(report => {
@@ -1585,13 +1730,26 @@ app.get("/api/institution/reports", requireRole("institution"), async (req, res)
         const account = await getInstitutionAccount(getLoggedInUserId(req));
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
         const [reports] = await db.query(
-            `SELECT r.report_id, r.tracking_code, r.title, r.description,
-                    r.location_address, r.latitude, r.longitude, r.priority,
+            `SELECT r.report_id, CONCAT('CF-', r.report_id) AS tracking_code,
+                    r.title, r.description, r.location AS location_address,
+                    r.latitude, r.longitude, COALESCE(w.priority, a.suggested_priority, 'medium') AS priority,
+                    w.due_at, (w.due_at < CURRENT_TIMESTAMP) AS is_overdue,
+                    duplicate_group.group_code AS duplicate_group_code,
+                    (SELECT COUNT(*) FROM report_duplicate_group_members members
+                     WHERE members.duplicate_group_id = duplicate_group.duplicate_group_id) AS duplicate_group_size,
+                    (SELECT GROUP_CONCAT(CONCAT('CF-', related.report_id, ': ', related.title) ORDER BY related.report_id SEPARATOR ' · ')
+                     FROM report_duplicate_group_members members
+                     JOIN reports related ON related.report_id = members.report_id
+                     WHERE members.duplicate_group_id = duplicate_group.duplicate_group_id
+                       AND related.report_id <> r.report_id) AS related_reports,
                     r.status, r.created_at, u.full_name AS citizen_name,
-                    c.category_name, i.institution_name
+                    r.category AS category_name, i.institution_name
              FROM reports r
-             LEFT JOIN users u ON u.user_id = r.citizen_id
-             LEFT JOIN issue_categories c ON c.category_id = r.category_id
+             LEFT JOIN users u ON u.user_id = r.user_id
+             LEFT JOIN report_ai_analyses a ON a.report_id = r.report_id
+             LEFT JOIN institution_report_workflow w ON w.report_id = r.report_id
+             LEFT JOIN report_duplicate_group_members duplicate_member ON duplicate_member.report_id = r.report_id
+             LEFT JOIN report_duplicate_groups duplicate_group ON duplicate_group.duplicate_group_id = duplicate_member.duplicate_group_id
              JOIN institutions i ON i.institution_id = r.assigned_institution_id
              WHERE r.assigned_institution_id = ?
              ORDER BY r.created_at DESC, r.report_id DESC`, [account.institution_id]
