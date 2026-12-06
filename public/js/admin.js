@@ -12,15 +12,7 @@
 
 let reports = [];
 
-let activities = [
-
-    {
-        title: "Admin dashboard initialized",
-        description: "The admin workspace was opened.",
-        time: "Just now"
-    }
-
-];
+let activities = [];
 
 let selectedReportId = null;
 
@@ -46,6 +38,7 @@ const reportModal = document.getElementById("reportModal");
 const closeModal = document.getElementById("closeModal");
 
 const institutionSelect = document.getElementById("institutionSelect");
+const duplicateInstitutionSelect = document.getElementById("duplicateInstitutionSelect");
 
 
 /* ==========================================
@@ -58,12 +51,10 @@ function formatStatus(status) {
 
     const statusMap = {
 
+        pending: "Pending Review",
         submitted: "Pending Review",
-
         under_review: "Pending Review",
-
-        forwarded: "Forwarded",
-
+        forwarded: "In Progress",
         in_progress: "In Progress",
 
         resolved: "Resolved",
@@ -178,9 +169,11 @@ function escapeHTML(value) {
 function convertDatabaseReport(databaseReport) {
 
     let flag = "None";
+    const confidence = formatConfidence(databaseReport.confidence_score);
 
 
-    if (Number(databaseReport.is_suspicious) === 1) {
+    if (Number(databaseReport.is_suspicious) === 1 ||
+        (databaseReport.confidence_score !== null && databaseReport.confidence_score !== undefined && confidence < 50)) {
 
         flag = "Suspicious";
 
@@ -227,9 +220,7 @@ function convertDatabaseReport(databaseReport) {
         flag: flag,
 
 
-        confidence: formatConfidence(
-            databaseReport.confidence_score
-        ),
+        confidence,
 
 
         status: formatStatus(databaseReport.status),
@@ -251,6 +242,12 @@ function convertDatabaseReport(databaseReport) {
 
 
         institution: databaseReport.institution_name || "",
+
+        institutionId: databaseReport.assigned_institution_id || "",
+
+        images: databaseReport.images || [],
+
+        commentCount: Number(databaseReport.comment_count || 0),
 
 
         latitude: databaseReport.latitude,
@@ -329,6 +326,105 @@ async function loadReports() {
     }
 
 }
+
+
+async function loadInstitutions() {
+    try {
+        const response = await fetch("/api/admin/institutions");
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load institutions.");
+
+        institutionSelect.innerHTML = '<option value="">Choose an institution</option>';
+        duplicateInstitutionSelect.innerHTML = '<option value="">Choose an institution</option>';
+        const directory = document.getElementById("institutionDirectory");
+        directory.innerHTML = "";
+        data.institutions.forEach(institution => {
+            const option = document.createElement("option");
+            option.value = String(institution.institution_id);
+            option.textContent = institution.institution_name;
+            institutionSelect.appendChild(option);
+            duplicateInstitutionSelect.appendChild(option.cloneNode(true));
+
+            const item = document.createElement("div");
+            item.className = "institution-item";
+            item.innerHTML = `<div class="institution-icon">▣</div><div><strong>${escapeHTML(institution.institution_name)}</strong><small>${Number(institution.account_count || 0)} linked account(s)</small></div>`;
+            directory.appendChild(item);
+        });
+        if (!data.institutions.length) directory.textContent = "No institutions are configured yet.";
+    } catch (error) {
+        console.error("Institution loading error:", error);
+        document.getElementById("institutionDirectory").textContent = "Unable to load institutions.";
+    }
+}
+
+
+async function loadActivities() {
+    try {
+        const response = await fetch("/api/admin/activity");
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load activity.");
+        activities = data.activities.map(activity => ({
+            title: String(activity.action || "Admin activity").replaceAll("_", " "),
+            description: activity.description,
+            time: activity.created_at ? new Date(activity.created_at).toLocaleString("en-BD") : ""
+        }));
+        renderActivities();
+    } catch (error) {
+        console.error("Activity loading error:", error);
+        activities = [];
+        renderActivities();
+    }
+}
+
+async function loadDuplicateCandidates() {
+    const list = document.getElementById("duplicateGroupsList");
+    try {
+        const response = await fetch("/api/admin/duplicate-candidates");
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load duplicate candidates.");
+        const groups = Array.isArray(data.groups) ? data.groups : [];
+        document.getElementById("duplicateCount").textContent = groups.length.toLocaleString("en-BD");
+        if (!groups.length) {
+            list.innerHTML = "<p>No likely duplicate groups need review.</p>";
+            return;
+        }
+        list.innerHTML = groups.map(group => `
+            <article class="duplicate-candidate-card">
+                <div class="duplicate-candidate-heading"><div><h3>Possible shared problem · ${group.reports.length} reports</h3><p>${escapeHTML(group.reason)}</p></div></div>
+                <div class="duplicate-candidate-reports">${group.reports.map(report => `
+                    <div class="duplicate-candidate-report"><strong>${escapeHTML(report.tracking_code)}</strong> · ${escapeHTML(report.title || "Untitled report")}
+                        <small>${escapeHTML(report.category_name || "Uncategorized")} · ${escapeHTML(report.location_address || "Location unavailable")}</small>
+                        <p>${escapeHTML(report.description || "No description provided.")}</p>
+                    </div>`).join("")}</div>
+                <button type="button" class="action-btn forward-btn" data-duplicate-report-ids="${group.reports.map(report => Number(report.report_id)).join(",")}">Confirm group and forward →</button>
+            </article>`).join("");
+    } catch (error) {
+        list.innerHTML = `<p class="error-state">${escapeHTML(error.message || "Unable to load duplicate candidates.")}</p>`;
+    }
+}
+
+document.getElementById("duplicateGroupsList").addEventListener("click", async event => {
+    const button = event.target.closest("[data-duplicate-report-ids]");
+    if (!button) return;
+    const reportIds = button.dataset.duplicateReportIds.split(",").map(Number).filter(Number.isSafeInteger);
+    const institutionId = Number(duplicateInstitutionSelect.value);
+    if (!institutionId) return alert("Choose the institution before forwarding this group.");
+    if (!window.confirm(`Confirm that these ${reportIds.length} reports refer to the same problem and forward them together?`)) return;
+    button.disabled = true;
+    try {
+        const response = await fetch("/api/admin/duplicate-groups", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reportIds, institutionId })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to forward this duplicate group.");
+        alert(data.message);
+        await Promise.all([loadReports(), loadActivities(), loadDuplicateCandidates()]);
+    } catch (error) {
+        alert(error.message || "Unable to forward this duplicate group.");
+        button.disabled = false;
+    }
+});
 
 
 /* ==========================================
@@ -633,7 +729,7 @@ function openReport(reportId) {
     }
 
 
-    selectedReportId = reportId;
+    selectedReportId = report.databaseId;
 
 
     document.getElementById("modalTitle").textContent =
@@ -680,27 +776,43 @@ function openReport(reportId) {
         report.aiExplanation;
 
 
-    institutionSelect.value = report.institution || "";
+    institutionSelect.value = report.institutionId ? String(report.institutionId) : "";
+    document.getElementById("forwardBtn").disabled = ["Resolved", "Rejected"].includes(report.status);
+    document.getElementById("rejectBtn").disabled = ["Resolved", "Rejected"].includes(report.status);
+    document.getElementById("modalImages").innerHTML = report.images.length
+        ? report.images.map(image => `<a href="${escapeHTML(image.image_url || image.image_path)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHTML(image.image_url || image.image_path)}" alt="Report attachment"></a>`).join("")
+        : "<p>No images attached.</p>";
+    document.getElementById("modalComments").innerHTML = `<p>${report.commentCount} citizen comment(s). Loading details…</p>`;
+    document.getElementById("modalUpdates").innerHTML = "<p>Loading report history…</p>";
 
-
-    // Forward and Reject are not connected to MySQL yet.
 
     const forwardButton = document.getElementById("forwardBtn");
 
     const rejectButton = document.getElementById("rejectBtn");
 
 
-    forwardButton.disabled = true;
-
-    rejectButton.disabled = true;
-
-
-    forwardButton.textContent = "Forwarding not connected yet";
-
-    rejectButton.textContent = "Rejection not connected yet";
+    forwardButton.disabled = ["Resolved", "Rejected"].includes(report.status);
+    rejectButton.disabled = ["Resolved", "Rejected"].includes(report.status);
 
 
     reportModal.classList.add("show");
+
+    fetch(`/api/admin/reports/${report.databaseId}/details`)
+        .then(response => response.json().then(data => ({ response, data })))
+        .then(({ response, data }) => {
+            if (!response.ok || !data.success) throw new Error(data.message || "Unable to load report details.");
+            if (selectedReportId !== report.databaseId) return;
+            document.getElementById("modalComments").innerHTML = data.comments.length
+                ? data.comments.map(comment => `<article><strong>${escapeHTML(comment.author || "Citizen")}</strong><p>${escapeHTML(comment.comment_text)}</p><small>${escapeHTML(formatDate(comment.created_at))}</small></article>`).join("")
+                : "<p>No comments yet.</p>";
+            document.getElementById("modalUpdates").innerHTML = data.updates.length
+                ? data.updates.map(update => `<article><strong>${escapeHTML(formatStatus(update.new_status))}</strong><p>${escapeHTML(update.remarks || "Status updated")}</p><small>${escapeHTML(update.updated_by_name || "System")} · ${escapeHTML(formatDate(update.created_at))}</small></article>`).join("")
+                : "<p>No status history yet.</p>";
+        })
+        .catch(error => {
+            document.getElementById("modalComments").textContent = error.message;
+            document.getElementById("modalUpdates").textContent = error.message;
+        });
 
 }
 
@@ -736,30 +848,41 @@ reportModal.addEventListener("click", function (event) {
    13. FORWARD BUTTON
 ========================================== */
 
-// Database forwarding will be implemented
-// after the report-loading stage is tested.
-
-
-document.getElementById("forwardBtn").addEventListener("click", function () {
-
-    alert("Forwarding will be connected to the database in the next stage.");
-
-});
+document.getElementById("forwardBtn").addEventListener("click", () => submitReportDecision("forward"));
 
 
 /* ==========================================
    14. REJECT BUTTON
 ========================================== */
 
-// Database rejection will be implemented
-// after the report-loading stage is tested.
+document.getElementById("rejectBtn").addEventListener("click", () => submitReportDecision("reject"));
 
 
-document.getElementById("rejectBtn").addEventListener("click", function () {
+async function submitReportDecision(action) {
+    if (!selectedReportId) return;
+    if (action === "forward" && !institutionSelect.value) {
+        alert("Select the responsible institution before forwarding.");
+        return;
+    }
 
-    alert("Report rejection will be connected to the database in the next stage.");
-
-});
+    const buttons = [document.getElementById("forwardBtn"), document.getElementById("rejectBtn")];
+    buttons.forEach(button => { button.disabled = true; });
+    try {
+        const response = await fetch(`/api/admin/reports/${selectedReportId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action, institutionId: Number(institutionSelect.value) || null })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to update report.");
+        closeReportModal();
+        await Promise.all([loadReports(), loadActivities()]);
+        alert(data.message);
+    } catch (error) {
+        alert(error.message);
+        buttons.forEach(button => { button.disabled = false; });
+    }
+}
 
 
 /* ==========================================
@@ -868,6 +991,8 @@ function renderActivities() {
         activityList.appendChild(item);
 
     });
+
+    if (!activities.length) activityList.innerHTML = "<p>No administrator actions have been recorded yet.</p>";
 
 }
 
@@ -986,7 +1111,7 @@ function refreshDashboard() {
 
 async function initializeDashboard() {
 
-    await loadReports();
+    await Promise.all([loadReports(), loadInstitutions(), loadActivities(), loadDuplicateCandidates()]);
 
     console.log("Civic Fix Admin Dashboard connected.");
 

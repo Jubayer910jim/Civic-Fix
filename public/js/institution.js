@@ -18,14 +18,14 @@ const translations = {
         institutionAccount: "Institution account", reportManagement: "CIVIC FIX · REPORT MANAGEMENT", welcomeTitle: "Make progress visible.",
         welcomeDescription: "Review issues assigned to your institution and update citizens as your team works on them.",
         reportSummary: "Report summary", totalAssigned: "Total assigned", awaitingAction: "Awaiting action", inProgress: "In progress", resolved: "Resolved",
-        yourQueue: "YOUR QUEUE", queueDescription: "Open a report to review details and update its progress.", refresh: "Refresh",
+        yourQueue: "YOUR QUEUE", queueDescription: "Deadlines from assignment: High 1 day · Medium 3 days · Low 7 days. Resolve each report by its displayed due time.", refresh: "Refresh",
         searchPlaceholder: "Search reports, categories or locations", filterStatus: "Filter by status", allStatuses: "All statuses",
         loadingReports: "Loading assigned reports…", footerMessage: "Working together for better communities", loadingAccount: "Loading account…",
         switchToBangla: "Switch to Bangla", switchToEnglish: "Switch to English", switchToDark: "Switch to dark mode", switchToLight: "Switch to light mode",
         selectInstitution: "Select an institution", communityProgress: "Community progress", pleaseSignIn: "Please sign in to your institution account.",
         requestFailed: "The request could not be completed.", noFilteredReports: "No reports match these filters.", noAssignedReports: "No reports have been assigned to your institution yet.",
         reportEvidence: "Report evidence", untitled: "Untitled report", generalIssue: "General issue", locationMissing: "Location not given",
-        noDescription: "No description provided.", reportedBy: "Reported by", citizen: "Citizen", priority: "Priority", submitted: "Submitted",
+        noDescription: "No description provided.", reportedBy: "Reported by", citizen: "Citizen", priority: "Priority", submitted: "Submitted", dueBy: "Due by", overdue: "OVERDUE",
         markInProgress: "Mark in progress", markResolved: "Mark resolved", tryAgain: "Try again", reportUpdated: "Report progress updated.",
         askAdministrator: "Ask an administrator to link this account to an institution.",
         pending: "Awaiting action", closed: "Closed", rejected: "Rejected", priorityColon: "Priority:",
@@ -44,14 +44,14 @@ const translations = {
         institutionAccount: "প্রতিষ্ঠান অ্যাকাউন্ট", reportManagement: "CIVIC FIX · প্রতিবেদন পরিচালনা", welcomeTitle: "অগ্রগতি সবার সামনে আনুন।",
         welcomeDescription: "আপনার প্রতিষ্ঠানে বরাদ্দ করা সমস্যা পর্যালোচনা করুন এবং কাজ চলার সময় নাগরিকদের অগ্রগতি জানান।",
         reportSummary: "প্রতিবেদনের সারাংশ", totalAssigned: "মোট বরাদ্দ", awaitingAction: "কাজ শুরু হয়নি", inProgress: "কাজ চলছে", resolved: "সমাধান হয়েছে",
-        yourQueue: "আপনার তালিকা", queueDescription: "বিস্তারিত দেখতে ও অগ্রগতি জানাতে একটি প্রতিবেদন খুলুন।", refresh: "রিফ্রেশ",
+        yourQueue: "আপনার তালিকা", queueDescription: "বরাদ্দের পর সময়সীমা: উচ্চ ১ দিন · মাঝারি ৩ দিন · নিম্ন ৭ দিন। প্রতিবেদনে দেখানো সময়ের মধ্যে সমাধান করুন।", refresh: "রিফ্রেশ",
         searchPlaceholder: "প্রতিবেদন, বিভাগ বা অবস্থান খুঁজুন", filterStatus: "অবস্থা অনুযায়ী দেখুন", allStatuses: "সব অবস্থা",
         loadingReports: "বরাদ্দকৃত প্রতিবেদন লোড হচ্ছে…", footerMessage: "উন্নত কমিউনিটির জন্য একসাথে কাজ করি", loadingAccount: "অ্যাকাউন্ট লোড হচ্ছে…",
         switchToBangla: "বাংলায় পরিবর্তন করুন", switchToEnglish: "ইংরেজিতে পরিবর্তন করুন", switchToDark: "ডার্ক মোড চালু করুন", switchToLight: "লাইট মোড চালু করুন",
         selectInstitution: "প্রতিষ্ঠান নির্বাচন করুন", communityProgress: "কমিউনিটির অগ্রগতি", pleaseSignIn: "আপনার প্রতিষ্ঠান অ্যাকাউন্টে লগইন করুন।",
         requestFailed: "অনুরোধটি সম্পন্ন করা যায়নি।", noFilteredReports: "এই ফিল্টারে কোনো প্রতিবেদন মেলেনি।", noAssignedReports: "আপনার প্রতিষ্ঠানে এখনো কোনো প্রতিবেদন বরাদ্দ হয়নি।",
         reportEvidence: "প্রতিবেদনের ছবি", untitled: "শিরোনামহীন প্রতিবেদন", generalIssue: "সাধারণ সমস্যা", locationMissing: "অবস্থান দেওয়া হয়নি",
-        noDescription: "কোনো বিবরণ দেওয়া হয়নি।", reportedBy: "প্রতিবেদনকারী", citizen: "নাগরিক", priority: "অগ্রাধিকার", submitted: "জমা হয়েছে",
+        noDescription: "কোনো বিবরণ দেওয়া হয়নি।", reportedBy: "প্রতিবেদনকারী", citizen: "নাগরিক", priority: "অগ্রাধিকার", submitted: "জমা হয়েছে", dueBy: "সময়সীমা", overdue: "সময় পেরিয়েছে",
         markInProgress: "কাজ শুরু করুন", markResolved: "সমাধান চিহ্নিত করুন", tryAgain: "আবার চেষ্টা করুন", reportUpdated: "প্রতিবেদনের অগ্রগতি আপডেট হয়েছে।",
         askAdministrator: "এই অ্যাকাউন্টটি কোনো প্রতিষ্ঠানের সঙ্গে যুক্ত করতে প্রশাসকের সঙ্গে যোগাযোগ করুন।",
         pending: "কাজ শুরু হয়নি", closed: "বন্ধ", rejected: "বাতিল", priorityColon: "অগ্রাধিকার:",
@@ -328,7 +328,8 @@ function renderReports() {
             </summary>
             <div class="report-detail">
                 <p class="report-description">${escapeHTML(report.description || t("noDescription"))}</p>
-                <div class="report-meta"><span>${escapeHTML(t("reportedBy"))} <strong>${escapeHTML(report.citizen_name || t("citizen"))}</strong></span>${report.priority ? `<span>${escapeHTML(t("priorityColon"))} <strong>${escapeHTML(report.priority)}</strong></span>` : ""}<span>${escapeHTML(t("submitted"))} ${escapeHTML(formatDateTime(report.created_at))}</span></div>
+                <div class="report-meta"><span>${escapeHTML(t("reportedBy"))} <strong>${escapeHTML(report.citizen_name || t("citizen"))}</strong></span>${report.priority ? `<span>${escapeHTML(t("priorityColon"))} <strong>${escapeHTML(report.priority)}</strong></span>` : ""}<span>${escapeHTML(t("submitted"))} ${escapeHTML(formatDateTime(report.created_at))}</span>${report.due_at ? `<span class="report-deadline${report.is_overdue ? " overdue" : ""}">${report.is_overdue ? `<strong>${escapeHTML(t("overdue"))}</strong> · ` : ""}${escapeHTML(t("dueBy"))} <strong>${escapeHTML(formatDateTime(report.due_at))}</strong></span>` : ""}</div>
+                ${report.duplicate_group_code ? `<div class="duplicate-group-note"><strong>Grouped issue ${escapeHTML(report.duplicate_group_code)} · ${Number(report.duplicate_group_size || 0)} related reports</strong><small>${escapeHTML(report.related_reports || "Related report details are unavailable.")}</small></div>` : ""}
                 ${images ? `<div class="report-images">${images}</div>` : ""}
                 ${canUpdate ? `<div class="report-actions"><button type="button" data-report-status="in_progress" data-report-id="${id}"${key === "in_progress" ? " disabled" : ""}>${escapeHTML(t("markInProgress"))}</button><button type="button" class="resolve" data-report-status="resolved" data-report-id="${id}">${escapeHTML(t("markResolved"))}</button></div>` : ""}
             </div>
@@ -363,6 +364,9 @@ async function initialize() {
         setInstitutionAvatar(name);
         await loadReports();
         await loadInstitutionConversations();
+        setInterval(() => {
+            if (!document.hidden) void loadReports();
+        }, 30000);
         setInterval(loadInstitutionConversations, 30000);
     } catch (error) {
         if (!/sign in/i.test(error.message)) {

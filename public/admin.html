@@ -59,6 +59,11 @@
                     <span class="nav-count" id="suspiciousCount">2</span>
                 </a>
 
+                <a href="#duplicates" class="nav-link">
+                    <span>⧉</span> Duplicate Dashboard
+                    <span class="nav-count" id="duplicateCount">0</span>
+                </a>
+
                 <a href="#activity" class="nav-link">
                     <span>◷</span> Activity History
                 </a>
@@ -308,7 +313,7 @@
 
                     </div>
 
-                    <div class="institution-grid">
+                    <div class="institution-grid" id="institutionDirectory">
 
                         <div class="institution-item">
                             <div class="institution-icon">🏙️</div>
@@ -372,7 +377,8 @@
                         <select id="statusFilter">
                             <option value="all">All Statuses</option>
                             <option value="Pending Review">Pending Review</option>
-                            <option value="Forwarded">Forwarded</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Resolved">Resolved</option>
                             <option value="Rejected">Rejected</option>
                         </select>
 
@@ -425,7 +431,7 @@
                 <div class="section-title">
                     <div>
                         <h1>Suspicious Reports</h1>
-                        <p>Reports that AI has flagged for additional human review.</p>
+                        <p>Reports with AI confidence below 50% or another AI flag need additional human review.</p>
                     </div>
                 </div>
 
@@ -444,6 +450,25 @@
 
                 </div>
 
+            </section>
+
+
+            <section class="page-section" id="duplicates">
+                <div class="section-title">
+                    <div>
+                        <h1>Duplicate Dashboard</h1>
+                        <p>Review reports that may describe the same issue. Confirm a group and forward it together.</p>
+                    </div>
+                </div>
+                <div class="panel">
+                    <div class="filter-area">
+                        <label for="duplicateInstitutionSelect">Forward confirmed groups to</label>
+                        <select id="duplicateInstitutionSelect"><option value="">Choose an institution</option></select>
+                    </div>
+                    <div id="duplicateGroupsList" class="duplicate-groups-list" aria-live="polite">
+                        <p>Loading possible duplicate reports…</p>
+                    </div>
+                </div>
             </section>
 
 
@@ -470,7 +495,7 @@
             <!-- FOOTER -->
 
             <footer class="admin-footer">
-                Civic Fix Admin Workspace · Frontend Demonstration
+                Civic Fix Admin Workspace · Reports and actions are saved to the database
             </footer>
 
         </main>
@@ -567,6 +592,15 @@
 
                 </div>
 
+
+                <div class="report-detail-extra">
+                    <h3>Report images</h3>
+                    <div id="modalImages" class="modal-extra-list image-list"></div>
+                    <h3>Citizen comments</h3>
+                    <div id="modalComments" class="modal-extra-list"></div>
+                    <h3>Report history</h3>
+                    <div id="modalUpdates" class="modal-extra-list"></div>
+                </div>
 
                 <div class="routing-area">
 
