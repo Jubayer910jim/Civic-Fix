@@ -35,7 +35,7 @@ const translations = {
         resolutionNote: "Resolution note", resolutionNoteHelp: "Explain the work completed and how the case was resolved. This note is visible to the citizen and administrators.", saveResolutionNote: "Save resolution note", resolutionNoteSaved: "Resolution note saved and shared with the citizen and admins.",
         askAdministrator: "Ask an administrator to link this account to an institution.",
         pending: "Awaiting action", closed: "Closed", rejected: "Rejected", priorityColon: "Priority:",
-        inbox: "Inbox", notifications: "Notifications", directMessages: "DIRECT MESSAGES", inboxDescription: "Message registered citizens, administrators and other institution users.",
+        inbox: "Inbox", notifications: "Notifications", announcements: "Announcements", announcementDescription: "Share service updates with citizens, admins and authorities.", announcementTitle: "Title", announcementTitlePlaceholder: "Short announcement title", announcementMessage: "Message", announcementMessagePlaceholder: "Write the update or announcement…", announcementAudience: "Send to", citizens: "Citizens", admins: "Admins", authorities: "Authorities", publishAnnouncement: "Publish announcement", sentAnnouncements: "Sent announcements", loadingAnnouncements: "Loading announcements…", noSentAnnouncements: "You have not published any announcements yet.", announcementPublished: "Announcement sent to the selected groups.", announcementError: "Unable to publish the announcement.", directMessages: "DIRECT MESSAGES", inboxDescription: "Message registered citizens, administrators and other institution users.",
         findPeople: "Find people", peopleSearchPlaceholder: "Search name or username…", conversations: "Conversations", loadingConversations: "Loading conversations…",
         chooseConversation: "Choose someone to start a conversation.", writeMessage: "Write a message…", send: "Send", updates: "UPDATES",
         notificationDescription: "Official notifications from administrators and authorities appear here.", loadingNotifications: "Loading notifications…", noConversations: "No conversations yet.",
@@ -66,7 +66,7 @@ const translations = {
         resolutionNote: "সমাধান নোট", resolutionNoteHelp: "সম্পন্ন কাজ এবং কীভাবে সমস্যাটির সমাধান হয়েছে তা লিখুন। নাগরিক ও প্রশাসকেরা এই নোট দেখতে পাবেন।", saveResolutionNote: "সমাধান নোট সংরক্ষণ করুন", resolutionNoteSaved: "সমাধান নোট সংরক্ষণ করে নাগরিক ও প্রশাসকদের জানানো হয়েছে।",
         askAdministrator: "এই অ্যাকাউন্টটি কোনো প্রতিষ্ঠানের সঙ্গে যুক্ত করতে প্রশাসকের সঙ্গে যোগাযোগ করুন।",
         pending: "কাজ শুরু হয়নি", closed: "বন্ধ", rejected: "বাতিল", priorityColon: "অগ্রাধিকার:",
-        inbox: "ইনবক্স", notifications: "নোটিফিকেশন", directMessages: "সরাসরি বার্তা", inboxDescription: "নিবন্ধিত নাগরিক, প্রশাসক ও অন্য প্রতিষ্ঠানের ব্যবহারকারীদের বার্তা পাঠান।",
+        inbox: "ইনবক্স", notifications: "নোটিফিকেশন", announcements: "ঘোষণা", announcementDescription: "নাগরিক, প্রশাসক ও কর্তৃপক্ষকে সেবার আপডেট জানান।", announcementTitle: "শিরোনাম", announcementTitlePlaceholder: "ঘোষণার সংক্ষিপ্ত শিরোনাম", announcementMessage: "বার্তা", announcementMessagePlaceholder: "আপডেট বা ঘোষণা লিখুন…", announcementAudience: "পাঠানো হবে", citizens: "নাগরিক", admins: "প্রশাসক", authorities: "কর্তৃপক্ষ", publishAnnouncement: "ঘোষণা প্রকাশ করুন", sentAnnouncements: "প্রকাশিত ঘোষণা", loadingAnnouncements: "ঘোষণা লোড হচ্ছে…", noSentAnnouncements: "আপনি এখনো কোনো ঘোষণা প্রকাশ করেননি।", announcementPublished: "নির্বাচিত গ্রুপগুলোতে ঘোষণা পাঠানো হয়েছে।", announcementError: "ঘোষণাটি প্রকাশ করা যায়নি।", directMessages: "সরাসরি বার্তা", inboxDescription: "নিবন্ধিত নাগরিক, প্রশাসক ও অন্য প্রতিষ্ঠানের ব্যবহারকারীদের বার্তা পাঠান।",
         findPeople: "ব্যবহারকারী খুঁজুন", peopleSearchPlaceholder: "নাম বা ইউজারনেম লিখুন…", conversations: "কথোপকথন", loadingConversations: "কথোপকথন লোড হচ্ছে…",
         chooseConversation: "কথোপকথন শুরু করতে কাউকে বেছে নিন।", writeMessage: "বার্তা লিখুন…", send: "পাঠান", updates: "আপডেট",
         notificationDescription: "প্রশাসক ও কর্তৃপক্ষের আনুষ্ঠানিক নোটিফিকেশন এখানে দেখা যাবে।", loadingNotifications: "নোটিফিকেশন লোড হচ্ছে…", noConversations: "এখনো কোনো কথোপকথন নেই।",
@@ -287,7 +287,7 @@ async function refreshInstitutionMessages() {
 }
 
 function showInstitutionPage(page, updateHash = true) {
-    const pageId = ({ overview: "overviewPage", inbox: "inboxPage", notifications: "notificationsPage" })[page] || "overviewPage";
+    const pageId = ({ overview: "overviewPage", inbox: "inboxPage", notifications: "notificationsPage", announcements: "announcementsPage" })[page] || "overviewPage";
     document.querySelectorAll(".institution-page").forEach(section => { section.hidden = section.id !== pageId; });
     document.querySelectorAll("[data-page]").forEach(link => link.classList.toggle("active", link.dataset.page === page));
     if (updateHash) history.replaceState(null, "", `#${page}`);
@@ -296,6 +296,20 @@ function showInstitutionPage(page, updateHash = true) {
     $("menuButton").setAttribute("aria-expanded", "false");
     if (page === "inbox" || page === "notifications") loadInstitutionConversations();
     if (page === "notifications") loadInstitutionAnnouncements();
+    if (page === "announcements") loadSentInstitutionAnnouncements();
+}
+
+async function loadSentInstitutionAnnouncements() {
+    const target = $("institutionSentAnnouncements");
+    if (!target) return;
+    target.innerHTML = `<div class="empty-state">${escapeHTML(t("loadingAnnouncements"))}</div>`;
+    try {
+        const data = await apiRequest("/api/institution/announcements");
+        target.innerHTML = (data.announcements || []).map(item => {
+            const audiences = String(item.audiences || "").split(",").filter(Boolean).map(audience => t(({ citizen: "citizens", admin: "admins", authority: "authorities" })[audience] || audience)).join(", ");
+            return `<article class="institution-notification official-announcement"><span class="institution-person-avatar" aria-hidden="true">▤</span><div><strong>${escapeHTML(item.title)}</strong><p>${escapeHTML(item.message)}</p><small>${escapeHTML(audiences)}</small><time>${escapeHTML(formatDateTime(item.created_at))}</time></div></article>`;
+        }).join("") || `<div class="empty-state">${escapeHTML(t("noSentAnnouncements"))}</div>`;
+    } catch (error) { target.innerHTML = `<div class="empty-state">${escapeHTML(error.message || t("requestFailed"))}</div>`; }
 }
 
 function statusKey(value) {
@@ -528,6 +542,22 @@ $("institutionCompose").addEventListener("submit", async event => {
 });
 $("refreshInboxButton").addEventListener("click", loadInstitutionConversations);
 $("refreshNotificationsButton").addEventListener("click", loadInstitutionConversations);
+$("refreshInstitutionAnnouncements").addEventListener("click", loadSentInstitutionAnnouncements);
+$("institutionAnnouncementForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const audiences = [...form.querySelectorAll('input[name="audiences"]:checked')].map(input => input.value);
+    const button = form.querySelector('button[type="submit"]');
+    if (!audiences.length) { showToast(t("announcementError")); return; }
+    button.disabled = true;
+    try {
+        await apiRequest("/api/institution/announcements", { method: "POST", body: JSON.stringify({ title: form.elements.title.value, message: form.elements.message.value, audiences }) });
+        form.reset();
+        showToast(t("announcementPublished"));
+        await loadSentInstitutionAnnouncements();
+    } catch (error) { showToast(error.message || t("announcementError")); }
+    finally { button.disabled = false; }
+});
 
 $("languageToggle").addEventListener("click", () => {
     currentLanguage = currentLanguage === "en" ? "bn" : "en";

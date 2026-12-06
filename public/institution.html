@@ -22,6 +22,7 @@
                 <a href="#overview" class="active" data-page="overview"><span aria-hidden="true">⌂</span><span data-i18n="overview">Overview</span><b id="navReportCount">0</b></a>
                 <a href="#inbox" data-page="inbox"><span aria-hidden="true">✉</span><span data-i18n="inbox">Inbox</span><b id="navInboxCount" hidden>0</b></a>
                 <a href="#notifications" data-page="notifications"><span aria-hidden="true">♧</span><span data-i18n="notifications">Notifications</span><b id="navNotificationCount" hidden>0</b></a>
+                <a href="#announcements" data-page="announcements"><span aria-hidden="true">▤</span><span data-i18n="announcements">Announcements</span></a>
             </nav>
             <div class="sidebar-bottom">
                 <div class="sidebar-note"><span aria-hidden="true">✓</span><div><strong data-i18n="communityService">Community service</strong><small data-i18n="progressTip">Clear updates help citizens follow progress.</small></div></div>
@@ -91,6 +92,20 @@
                 <section class="institution-page institution-notifications-section" id="notificationsPage" hidden>
                     <div class="section-heading"><div><span class="eyebrow" data-i18n="updates">UPDATES</span><h2 data-i18n="notifications">Notifications</h2><p data-i18n="notificationDescription">Recent messages from registered users appear here.</p></div><button type="button" id="refreshNotificationsButton" class="refresh-button"><span aria-hidden="true">↻</span><span data-i18n="refresh">Refresh</span></button></div>
                     <div id="institutionNotificationList" class="institution-notification-list" aria-live="polite"><div class="empty-state" data-i18n="loadingNotifications">Loading notifications…</div></div>
+                </section>
+                <section class="institution-page institution-announcements-section" id="announcementsPage" hidden>
+                    <div class="section-heading"><div><span class="eyebrow" data-i18n="updates">UPDATES</span><h2 data-i18n="announcements">Announcements</h2><p data-i18n="announcementDescription">Share service updates with citizens, admins and authorities.</p></div><button type="button" id="refreshInstitutionAnnouncements" class="refresh-button"><span aria-hidden="true">↻</span><span data-i18n="refresh">Refresh</span></button></div>
+                    <form id="institutionAnnouncementForm" class="institution-announcement-form">
+                        <label><span data-i18n="announcementTitle">Title</span><input name="title" type="text" maxlength="200" required data-i18n-placeholder="announcementTitlePlaceholder" placeholder="Short announcement title"></label>
+                        <label><span data-i18n="announcementMessage">Message</span><textarea name="message" maxlength="3000" required data-i18n-placeholder="announcementMessagePlaceholder" placeholder="Write the update or announcement…"></textarea></label>
+                        <fieldset><legend data-i18n="announcementAudience">Send to</legend>
+                            <label><input type="checkbox" name="audiences" value="citizen"><span data-i18n="citizens">Citizens</span></label>
+                            <label><input type="checkbox" name="audiences" value="admin"><span data-i18n="admins">Admins</span></label>
+                            <label><input type="checkbox" name="audiences" value="authority"><span data-i18n="authorities">Authorities</span></label>
+                        </fieldset>
+                        <button type="submit" class="refresh-button institution-announcement-submit" data-i18n="publishAnnouncement">Publish announcement</button>
+                    </form>
+                    <div class="institution-announcement-history"><h3 data-i18n="sentAnnouncements">Sent announcements</h3><div id="institutionSentAnnouncements" class="institution-notification-list" aria-live="polite"><div class="empty-state" data-i18n="loadingAnnouncements">Loading announcements…</div></div></div>
                 </section>
                 <footer class="institution-footer"><span>© 2026 Civic Fix</span><span data-i18n="footerMessage">Working together for better communities</span></footer>
             </div>
