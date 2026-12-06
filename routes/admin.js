@@ -6,6 +6,57 @@ const db = require("../config/db");
 const router = express.Router();
 const priorities = ["low", "medium", "high"];
 const userId = req => Number(req.session.user.user_id);
+const duplicateStopWords = new Set(["the", "and", "for", "with", "from", "near", "this", "that", "there", "here", "issue", "problem", "report", "road", "area", "nearby", "এবং", "এই", "সেই", "সমস্যা", "এলাকা"]);
+
+function reportTokens(value) {
+    return new Set(String(value || "").toLowerCase().normalize("NFKC")
+        .split(/[^\p{L}\p{N}]+/u).filter(token => token.length > 1 && !duplicateStopWords.has(token)));
+}
+
+function tokenSimilarity(left, right) {
+    const a = reportTokens(left), b = reportTokens(right);
+    if (!a.size || !b.size) return 0;
+    let common = 0;
+    for (const token of a) if (b.has(token)) common++;
+    return (0.65 * common / (a.size + b.size - common)) + (0.35 * common / Math.min(a.size, b.size));
+}
+
+function normalizedLocation(value) {
+    return String(value || "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function distanceKm(a, b) {
+    const values = [a.latitude, a.longitude, b.latitude, b.longitude].map(Number);
+    if (values.some(value => !Number.isFinite(value)) || [a.latitude, a.longitude, b.latitude, b.longitude].some(value => value === null || value === undefined || value === "")) return null;
+    const [lat1, lon1, lat2, lon2] = values.map(value => value * Math.PI / 180);
+    const dLat = lat2 - lat1, dLon = lon2 - lon1;
+    const haversine = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}
+
+function rankDuplicateCandidates(report, candidates) {
+    return candidates.map(candidate => {
+        const titleSimilarity = tokenSimilarity(report.title, candidate.title);
+        const descriptionSimilarity = tokenSimilarity(report.description, candidate.description);
+        const categoryMatch = normalizedLocation(report.category) && normalizedLocation(report.category) === normalizedLocation(candidate.category);
+        const distance = distanceKm(report, candidate);
+        const sameLocation = normalizedLocation(report.location) && normalizedLocation(report.location) === normalizedLocation(candidate.location);
+        const sameArea = Boolean(sameLocation || (distance !== null && distance <= 0.5));
+        const currentTime = new Date(report.created_at).getTime();
+        const candidateTime = new Date(candidate.created_at).getTime();
+        const daysApart = Number.isFinite(currentTime) && Number.isFinite(candidateTime)
+            ? Math.round(Math.abs(currentTime - candidateTime) / 86400000) : null;
+        const recentSameArea = sameArea && daysApart !== null && daysApart <= 60;
+        const score = (titleSimilarity * 0.34) + (descriptionSimilarity * 0.46) + (categoryMatch ? 0.08 : 0) + (sameArea ? 0.08 : 0) + (recentSameArea ? 0.08 : 0);
+        return {
+            reportId: Number(candidate.report_id), title: String(candidate.title || "").slice(0, 240),
+            category: String(candidate.category || "").slice(0, 100), description: String(candidate.description || "").slice(0, 1600),
+            sameArea, daysApart, retrievalSimilarity: Math.round(Math.min(1, score) * 100)
+        };
+    }).filter(candidate => candidate.retrievalSimilarity >= 12)
+        .sort((a, b) => b.retrievalSimilarity - a.retrievalSimilarity)
+        .slice(0, 20);
+}
 
 async function getReport(id) {
         const [rows] = await db.query(
@@ -16,6 +67,7 @@ async function getReport(id) {
                 r.category AS category_name, r.location AS location_address,
                 ai.suggested_priority, ai.confidence_score,
                 ai.is_suspicious, ai.is_possible_duplicate, ai.possible_duplicate_report_id,
+                ai.explanation AS ai_explanation,
                 ai_institution.institution_name AS ai_suggested_institution_name,
                 IF(ai.suggestion_id IS NULL, 'not_analyzed', 'complete') AS ai_analysis_status
          FROM reports r
@@ -41,6 +93,7 @@ router.get("/reports", async (req, res) => {
                     r.category AS category_name, r.location AS location_address,
                     ai.suggested_priority, ai.confidence_score,
                     ai.is_suspicious, ai.is_possible_duplicate, ai.possible_duplicate_report_id,
+                    ai.explanation AS ai_explanation,
                     ai_institution.institution_name AS ai_suggested_institution_name,
                     IF(ai.suggestion_id IS NULL, 'not_analyzed', 'complete') AS ai_analysis_status
              FROM reports r LEFT JOIN users u ON u.user_id = r.user_id
@@ -89,10 +142,18 @@ router.get("/institutions", async (_req, res) => {
     try {
         const [institutions] = await db.query(
             `SELECT i.institution_id, i.institution_name, ua.user_id AS account_user_id,
-                    u.full_name AS account_name, u.username AS account_username
+                    u.full_name AS account_name, u.username AS account_username,
+                    COALESCE(report_counts.reports_forwarded, 0) AS reports_forwarded,
+                    COALESCE(report_counts.reports_completed, 0) AS reports_completed
              FROM institutions i
              LEFT JOIN institution_user_accounts ua ON ua.institution_id = i.institution_id
              LEFT JOIN users u ON u.user_id = ua.user_id
+             LEFT JOIN (
+                 SELECT a.institution_id, COUNT(*) AS reports_forwarded,
+                        SUM(CASE WHEN LOWER(r.status) IN ('resolved', 'closed') THEN 1 ELSE 0 END) AS reports_completed
+                 FROM admin_report_assignments a JOIN reports r ON r.report_id = a.report_id
+                 GROUP BY a.institution_id
+             ) report_counts ON report_counts.institution_id = i.institution_id
              ORDER BY i.institution_name`
         );
         res.json({ success: true, institutions });
@@ -208,11 +269,18 @@ router.post("/reports/:reportId/ai-suggestions", async (req, res) => {
     try {
         const report = await getReport(id);
         if (!report) return res.status(404).json({ success: false, message: "Report not found." });
-        const [institutions] = await db.query("SELECT institution_id, institution_name FROM institutions ORDER BY institution_name");
-        const [comparisonReports] = await db.query(
-            `SELECT report_id, title, category, description FROM reports
-             WHERE report_id <> ? ORDER BY created_at DESC LIMIT 40`, [id]
+        const [institutions] = await db.query(
+            `SELECT i.institution_id, i.institution_name FROM institutions i
+             WHERE EXISTS (
+                 SELECT 1 FROM institution_user_accounts ua JOIN users u ON u.user_id = ua.user_id
+                 WHERE ua.institution_id = i.institution_id AND u.role = 'institution' AND u.account_status = 'active'
+             ) ORDER BY i.institution_name`
         );
+        const [candidateRows] = await db.query(
+            `SELECT report_id, title, category, description, location, latitude, longitude, created_at
+             FROM reports WHERE report_id <> ? ORDER BY created_at DESC, report_id DESC LIMIT 1000`, [id]
+        );
+        const comparisonReports = rankDuplicateCandidates(report, candidateRows);
         // Share only report text and category for recommendations; omit citizen identity and exact location.
         const promptData = {
             report: { title: report.title, description: report.description, citizenCategory: report.category },
@@ -229,9 +297,10 @@ router.post("/reports/:reportId/ai-suggestions", async (req, res) => {
                     institutionId: { anyOf: [{ type: "integer" }, { type: "null" }] },
                     confidence: { type: "number" },
                     flag: { type: "string", enum: ["none", "suspicious", "possible_duplicate", "suspicious_and_possible_duplicate"] },
-                    possibleDuplicateReportId: { anyOf: [{ type: "integer" }, { type: "null" }] }
+                    possibleDuplicateReportId: { anyOf: [{ type: "integer" }, { type: "null" }] },
+                    flagReason: { type: "string" }
                 },
-                required: ["priority", "institutionId", "confidence", "flag", "possibleDuplicateReportId"],
+                required: ["priority", "institutionId", "confidence", "flag", "possibleDuplicateReportId", "flagReason"],
                 additionalProperties: false
             }
         };
@@ -250,15 +319,15 @@ Priority rubric:
 Do not raise priority just because wording is emotional or urgent; require evidence in the report.
 
 Flag rubric:
-- suspicious only when there is concrete evidence of spam, malicious intent, fabrication, or an irrelevant submission. Do not flag a report merely for being short, having spelling errors, or lacking detail; use none when evidence is insufficient.
-- possible_duplicate only when the supplied existing report appears to describe the same specific incident, not merely the same kind of issue. Compare the title, category, and description. If no existing report is a strong match, use none and set possibleDuplicateReportId to null.
-- use suspicious_and_possible_duplicate only when both criteria are independently met. A duplicate flag must reference the exact report_id from existingReports.
+- suspicious only with concrete evidence visible in the submission: unrelated advertising, repeated nonsensical/copied spam, an internally contradictory account, or a clear attempt to manipulate the report system. A claim that cannot be verified from supplied data is not proof of fabrication. Never flag solely because a report is short, emotional, misspelled, written in Bangla, or similar to another resident's report. When evidence is weak, use none.
+- possible_duplicate only when a comparison appears to be the same specific unresolved incident. Require substantial overlap in the actual problem details and consider sameArea and daysApart as supporting evidence. The retrievalSimilarity field only ranks candidates; it is not proof. Same category or a generic phrase alone is never enough. A duplicate must reference the exact reportId from existingReports. If none is a strong match, use none and null.
+- use suspicious_and_possible_duplicate only when both standards are independently met. In flagReason, give one concise, factual sentence naming the actual evidence or explaining that there is not enough evidence. Do not make claims about motives or facts absent from the report.
 
 Institution: choose the best matching institutionId from this list: ${JSON.stringify(institutions)}. Use null only when none is a reasonable match; never invent an ID.
 
 Confidence: provide an honest estimate from 0 to 100 for the overall assessment (priority, flag, and institution). Use 90-100 only when the report contains specific, consistent evidence and the routing is clear; 70-89 when evidence is fairly clear with a small ambiguity; 40-69 when important details are missing or more than one interpretation is plausible; 0-39 when the report is too vague or conflicting to assess reliably. Do not inflate confidence to make the result look decisive. This is an estimate, not a statistically calibrated probability.
 
-The user message includes the report and up to 40 recent comparison reports. Do not infer duplicate location or timing because those are not provided. The recommendation is for an admin to review, not an automatic decision.` },
+The user message includes the report and up to 20 candidates selected from the latest 1000 reports using text overlap, location proximity/address match, and date proximity. Candidate locations are represented only as sameArea booleans; exact addresses and citizen identities are withheld. Do not treat retrievalSimilarity as a verdict. If a candidate has no location/time support, require stronger textual evidence for a duplicate and lower confidence. The recommendation is for an admin to review, not an automatic decision.` },
                     { role: "user", content: JSON.stringify(promptData) }
                 ],
                 response_format: { type: "json_schema", json_schema: strictJsonSchema },
@@ -286,12 +355,12 @@ The user message includes the report and up to 40 recent comparison reports. Do 
         let flag = ["none", "suspicious", "possible_duplicate", "suspicious_and_possible_duplicate"].includes(suggestion.flag)
             ? suggestion.flag : "none";
         let possibleDuplicateId = Number(suggestion.possibleDuplicateReportId) || null;
-        if (!comparisonReports.some(item => Number(item.report_id) === possibleDuplicateId)) possibleDuplicateId = null;
+        if (!comparisonReports.some(item => Number(item.reportId) === possibleDuplicateId) || !flag.includes("possible_duplicate")) possibleDuplicateId = null;
         if (flag.includes("possible_duplicate") && !possibleDuplicateId) flag = flag === "suspicious_and_possible_duplicate" ? "suspicious" : "none";
-        if (possibleDuplicateId && !flag.includes("possible_duplicate")) flag = flag === "suspicious" ? "suspicious_and_possible_duplicate" : "possible_duplicate";
         const isSuspicious = flag.includes("suspicious");
         const isPossibleDuplicate = flag.includes("possible_duplicate");
         const confidence = Math.min(100, Math.max(0, Number(suggestion.confidence) || 0));
+        const flagReason = String(suggestion.flagReason || "Insufficient evidence to explain the flag.").trim().slice(0, 1000);
         const [result] = await db.query(
             `INSERT INTO admin_ai_suggestions
              (report_id, model_name, suggested_category, suggested_priority, suggested_institution_id,
@@ -299,9 +368,9 @@ The user message includes the report and up to 40 recent comparison reports. Do 
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [id, model, null, priority, suggestedInstitutionId, confidence,
                 isSuspicious ? 1 : 0, isPossibleDuplicate ? 1 : 0,
-                possibleDuplicateId, null, userId(req)]
+                possibleDuplicateId, flagReason, userId(req)]
         );
-        res.json({ success: true, suggestion: { suggestion_id: result.insertId, model_name: model, priority, confidence, flag, institutionId: suggestedInstitutionId, suggested_institution_id: suggestedInstitutionId, possibleDuplicateReportId: possibleDuplicateId } });
+        res.json({ success: true, suggestion: { suggestion_id: result.insertId, model_name: model, priority, confidence, flag, flagReason, institutionId: suggestedInstitutionId, suggested_institution_id: suggestedInstitutionId, possibleDuplicateReportId: possibleDuplicateId } });
     } catch (error) {
         console.error("Admin AI review error:", error.message);
         res.status(502).json({ success: false, message: "Unable to create an AI suggestion for this report." });

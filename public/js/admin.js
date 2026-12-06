@@ -239,6 +239,7 @@ function convertDatabaseReport(databaseReport) {
 
 
         flag: flag,
+        aiExplanation: databaseReport.ai_explanation || "",
 
         aiInstitution: hasAIAnalysis ? databaseReport.ai_suggested_institution_name || "No recommendation" : "Not analyzed",
 
@@ -385,6 +386,10 @@ async function loadInstitutions() {
             item.dataset.institutionId = String(institution.institution_id);
             const logoUrl = institutionLogo(institution.institution_name);
             item.innerHTML = `<div class="institution-icon">${logoUrl ? `<img src="${logoUrl}" alt="${escapeHTML(institution.institution_name)} logo" loading="lazy" referrerpolicy="no-referrer">` : `<span aria-hidden="true">${fallbackIcons[index % fallbackIcons.length]}</span>`}</div><div class="institution-item-copy"><strong>${escapeHTML(institution.institution_name)}</strong><small>Available for report assignment</small></div>`;
+            const metrics = document.createElement("div");
+            metrics.className = "institution-report-counts";
+            metrics.innerHTML = `<span><b>${Number(institution.reports_forwarded || 0).toLocaleString()}</b> Reports forwarded</span><span><b>${Number(institution.reports_completed || 0).toLocaleString()}</b> Completed</span>`;
+            item.querySelector(".institution-item-copy").appendChild(metrics);
             const logo = item.querySelector(".institution-icon img");
             logo?.addEventListener("error", () => { item.querySelector(".institution-icon").innerHTML = `<span aria-hidden="true">${fallbackIcons[index % fallbackIcons.length]}</span>`; }, { once: true });
             grid.appendChild(item);
@@ -807,6 +812,10 @@ function openReport(reportId) {
 
     document.getElementById("modalFlag").textContent =
         report.flag;
+
+    const aiExplanation = document.getElementById("modalAIExplanation");
+    aiExplanation.textContent = report.aiExplanation ? `AI flag reasoning: ${report.aiExplanation}` : "";
+    aiExplanation.hidden = !report.aiExplanation;
 
     document.getElementById("modalSuggestedInstitution").textContent =
         report.suggestedInstitution || "No suggestion";

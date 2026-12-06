@@ -49,6 +49,7 @@
         "REPORT DETAILS": "প্রতিবেদনের বিবরণ", "Report Details": "প্রতিবেদনের বিবরণ", Submitted: "জমা হয়েছে",
         "Citizen Description": "নাগরিকের বিবরণ", "Report photos": "প্রতিবেদনের ছবি", "AI Analysis": "এআই বিশ্লেষণ",
         "AI Suggestion": "এআই পরামর্শ", "AI Priority": "এআই গুরুত্ব", "AI Institution": "এআই-প্রস্তাবিত প্রতিষ্ঠান",
+        "Reports forwarded": "পাঠানো প্রতিবেদন", Completed: "সম্পন্ন",
         "Confidence describes how certain the AI is about its suggestion; it does not confirm whether the report is valid.": "নির্ভরযোগ্যতার মাত্রা এআই-এর পরামর্শের নিশ্চয়তা বোঝায়; প্রতিবেদনটি সঠিক কি না তা নিশ্চিত করে না।",
         "Analysis has not run yet.": "এখনও বিশ্লেষণ চালানো হয়নি।", "Analyze report with AI": "এআই দিয়ে প্রতিবেদন বিশ্লেষণ করুন", "AI review running…": "এআই পর্যালোচনা চলছে…", "Re-run AI review": "আবার এআই পর্যালোচনা করুন", "Retry AI review": "এআই পর্যালোচনা আবার চালান", "AI review complete. Check the priority, confidence, flag, and institution.": "এআই পর্যালোচনা সম্পন্ন। গুরুত্ব, নির্ভরযোগ্যতা, সতর্কতা ও প্রতিষ্ঠান যাচাই করুন।", "No recommendation": "কোনো সুপারিশ নেই।",
         "Review and update": "পর্যালোচনা ও হালনাগাদ", "Report status": "প্রতিবেদনের অবস্থা", "Pending review": "পর্যালোচনার অপেক্ষায়",
