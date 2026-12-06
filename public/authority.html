@@ -70,7 +70,8 @@
                             <fieldset><legend data-i18n="announcementAudience">Send to</legend>
                                 <label><input type="checkbox" name="audiences" value="citizen"><span data-i18n="citizens">Citizens</span></label>
                                 <label><input type="checkbox" name="audiences" value="admin"><span data-i18n="admins">Admins</span></label>
-                                <label><input type="checkbox" name="audiences" value="institution"><span data-i18n="institutions">Institutions</span></label>
+                                <label><input type="checkbox" name="audiences" value="institution" id="authorityInstitutionAudience"><span data-i18n="institutions">Institutions</span></label>
+                                <div id="authorityInstitutionPickerWrap" class="authority-institution-picker-wrap" hidden><label for="authorityInstitutionPicker" data-i18n="chooseInstitution">Choose institution</label><select id="authorityInstitutionPicker" name="institution_key" disabled><option value="" data-i18n="selectInstitutionPlaceholder">Select an institution</option><option value="wasa">WASA</option><option value="city-corporation">City Corporation</option><option value="pollibiddut">Pollibiddut</option></select></div>
                             </fieldset>
                             <button type="submit" class="refresh-button authority-announcement-submit" data-i18n="publishAnnouncement">Publish announcement</button>
                         </form>

@@ -3,6 +3,7 @@
 const $ = id => document.getElementById(id);
 let dashboardData = { cases: [], feedback: [], repeated_delays: [], stats: {} };
 let authorityAnnouncements = [];
+let dashboardRefreshInProgress = false;
 let currentLanguage = localStorage.getItem("civicFixLanguage") === "bn" ? "bn" : "en";
 let currentTheme = localStorage.getItem("civicFixTheme") === "dark" ? "dark" : "light";
 
@@ -18,8 +19,8 @@ const translations = {
 function t(key) { return translations[currentLanguage][key] || translations.en[key] || key; }
 Object.assign(translations.en, { notifications:"Notifications", notificationDescription:"Updates from administrators and institutions appear here.", markRead:"Mark read", noNotifications:"You're all caught up." });
 Object.assign(translations.bn, { notifications:"নোটিফিকেশন", notificationDescription:"প্রশাসক ও প্রতিষ্ঠানের পাঠানো আপডেট এখানে দেখা যাবে।", markRead:"পড়া হয়েছে", noNotifications:"নতুন কোনো আপডেট নেই।" });
-Object.assign(translations.en, { announcements:"Announcements", announcementDescription:"Send updates to citizens, admins and institutions.", announcementTitle:"Title", announcementTitlePlaceholder:"Short announcement title", announcementMessage:"Message", announcementMessagePlaceholder:"Write an update or announcement…", announcementAudience:"Send to", citizens:"Citizens", admins:"Admins", institutions:"Institutions", publishAnnouncement:"Publish announcement", sentAnnouncements:"Sent announcements", noSentAnnouncements:"You have not published any announcements yet.", announcementPublished:"Announcement sent to the selected groups.", announcementError:"Choose at least one audience and enter a title and message." });
-Object.assign(translations.bn, { announcements:"ঘোষণা", announcementDescription:"নাগরিক, প্রশাসক ও প্রতিষ্ঠানকে আপডেট পাঠান।", announcementTitle:"শিরোনাম", announcementTitlePlaceholder:"ঘোষণার সংক্ষিপ্ত শিরোনাম", announcementMessage:"বার্তা", announcementMessagePlaceholder:"আপডেট বা ঘোষণা লিখুন…", announcementAudience:"পাঠানো হবে", citizens:"নাগরিক", admins:"প্রশাসক", institutions:"প্রতিষ্ঠান", publishAnnouncement:"ঘোষণা প্রকাশ করুন", sentAnnouncements:"প্রকাশিত ঘোষণা", noSentAnnouncements:"আপনি এখনো কোনো ঘোষণা প্রকাশ করেননি।", announcementPublished:"নির্বাচিত গ্রুপগুলোতে ঘোষণা পাঠানো হয়েছে।", announcementError:"অন্তত একটি প্রাপক নির্বাচন করে শিরোনাম ও বার্তা লিখুন।" });
+Object.assign(translations.en, { announcements:"Announcements", announcementDescription:"Send updates to citizens, admins and institutions.", announcementTitle:"Title", announcementTitlePlaceholder:"Short announcement title", announcementMessage:"Message", announcementMessagePlaceholder:"Write an update or announcement…", announcementAudience:"Send to", citizens:"Citizens", admins:"Admins", institutions:"Institutions", chooseInstitution:"Choose institution", selectInstitutionPlaceholder:"Select an institution", institutionRecipientsRequired:"Choose WASA, City Corporation or Pollibiddut to send to an institution.", publishAnnouncement:"Publish announcement", sentAnnouncements:"Sent announcements", noSentAnnouncements:"You have not published any announcements yet.", announcementPublished:"Announcement sent to the selected groups.", announcementError:"Choose at least one audience and enter a title and message.", refreshComplete:"Authority dashboard refreshed.", refreshing:"Refreshing…" });
+Object.assign(translations.bn, { announcements:"ঘোষণা", announcementDescription:"নাগরিক, প্রশাসক ও প্রতিষ্ঠানকে আপডেট পাঠান।", announcementTitle:"শিরোনাম", announcementTitlePlaceholder:"ঘোষণার সংক্ষিপ্ত শিরোনাম", announcementMessage:"বার্তা", announcementMessagePlaceholder:"আপডেট বা ঘোষণা লিখুন…", announcementAudience:"পাঠানো হবে", citizens:"নাগরিক", admins:"প্রশাসক", institutions:"প্রতিষ্ঠান", chooseInstitution:"প্রতিষ্ঠান নির্বাচন করুন", selectInstitutionPlaceholder:"একটি প্রতিষ্ঠান নির্বাচন করুন", institutionRecipientsRequired:"প্রতিষ্ঠানে পাঠাতে WASA, City Corporation অথবা Pollibiddut নির্বাচন করুন।", publishAnnouncement:"ঘোষণা প্রকাশ করুন", sentAnnouncements:"প্রকাশিত ঘোষণা", noSentAnnouncements:"আপনি এখনো কোনো ঘোষণা প্রকাশ করেননি।", announcementPublished:"নির্বাচিত গ্রুপগুলোতে ঘোষণা পাঠানো হয়েছে।", announcementError:"অন্তত একটি প্রাপক নির্বাচন করে শিরোনাম ও বার্তা লিখুন।", refreshComplete:"কর্তৃপক্ষের ড্যাশবোর্ড রিফ্রেশ হয়েছে।", refreshing:"রিফ্রেশ হচ্ছে…" });
 function escapeHTML(value) { return String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[char])); }
 function setTheme(theme) {
     currentTheme = theme === "dark" ? "dark" : "light";
@@ -114,8 +115,9 @@ async function loadAuthoritySentAnnouncements() {
         const data = await apiRequest("/api/authority/announcements");
         const labels = { citizen:"citizens", admin:"admins", institution:"institutions" };
         target.innerHTML = (data.announcements || []).map(item => {
-            const audienceNames = String(item.audiences || "").split(",").filter(Boolean).map(value => t(labels[value] || value)).join(", ");
-            return `<article class="authority-sent-announcement"><div><strong>${escapeHTML(item.title)}</strong><p>${escapeHTML(item.message)}</p><small>${escapeHTML(audienceNames)}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB"))}</time></div></article>`;
+            const audienceNames = String(item.audiences || "").split(",").filter(Boolean).map(value => t(labels[value] || value));
+            if (item.institution_names) audienceNames.push(`${t("institutions")}: ${item.institution_names}`);
+            return `<article class="authority-sent-announcement"><div><strong>${escapeHTML(item.title)}</strong><p>${escapeHTML(item.message)}</p><small>${escapeHTML(audienceNames.join(", "))}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB"))}</time></div></article>`;
         }).join("") || `<div class="table-state">${escapeHTML(t("noSentAnnouncements"))}</div>`;
     } catch (error) { target.innerHTML = `<div class="table-state">${escapeHTML(error.message || t("loadError"))}</div>`; }
 }
@@ -130,8 +132,14 @@ async function loadAuthorityNotifications() {
         list.innerHTML = authorityAnnouncements.map(item => `<article class="authority-notification ${item.is_read ? "read" : "unread"}"><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB"))}</time></div>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`).join("");
     } catch (error) { list.innerHTML = `<div class="table-state">${escapeHTML(error.message || t("loadError"))}</div>`; }
 }
-async function loadDashboard() {
-    $("refreshButton").disabled = true;
+async function loadDashboard(showSuccess = false) {
+    if (dashboardRefreshInProgress) return;
+    dashboardRefreshInProgress = true;
+    const refreshButton = $("refreshButton");
+    const refreshLabel = refreshButton.querySelector('[data-i18n="refresh"]');
+    refreshButton.disabled = true;
+    refreshButton.setAttribute("aria-busy", "true");
+    if (refreshLabel) refreshLabel.textContent = t("refreshing");
     try {
         const dashboard = await apiRequest("/api/authority/dashboard");
         dashboardData = dashboard;
@@ -139,13 +147,19 @@ async function loadDashboard() {
         renderDashboard();
         await loadAuthorityNotifications();
         $("lastRefreshed").textContent = `${t("updated")}: ${new Date().toLocaleTimeString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {hour:"2-digit",minute:"2-digit"})}`;
+        if (showSuccess) showToast(t("refreshComplete"));
     } catch (error) {
         if (error.message !== t("signIn")) showToast(error.message || t("loadError"));
-    } finally { $("refreshButton").disabled = false; }
+    } finally {
+        refreshButton.disabled = false;
+        refreshButton.removeAttribute("aria-busy");
+        if (refreshLabel) refreshLabel.textContent = t("refresh");
+        dashboardRefreshInProgress = false;
+    }
 }
 function showToast(message) { const toast = $("toast"); toast.textContent = message; toast.hidden = false; clearTimeout(showToast.timer); showToast.timer = setTimeout(() => { toast.hidden = true; }, 3500); }
 
-$("refreshButton").addEventListener("click", loadDashboard);
+$("refreshButton").addEventListener("click", () => loadDashboard(true));
 $("refreshNotifications").addEventListener("click", loadAuthorityNotifications);
 $("refreshAuthorityAnnouncements").addEventListener("click", loadAuthoritySentAnnouncements);
 $("authorityAnnouncementForm").addEventListener("submit", async event => {
@@ -154,17 +168,27 @@ $("authorityAnnouncementForm").addEventListener("submit", async event => {
     const audiences = [...form.querySelectorAll('input[name="audiences"]:checked')].map(input => input.value);
     const title = form.elements.namedItem("title").value.trim();
     const message = form.elements.namedItem("message").value.trim();
+    const institutionKey = form.elements.namedItem("institution_key").value;
     if (!audiences.length || !title || !message) { showToast(t("announcementError")); return; }
+    if (audiences.includes("institution") && !institutionKey) { showToast(t("institutionRecipientsRequired")); return; }
     const submit = form.querySelector('button[type="submit"]');
     submit.disabled = true;
     try {
-        await apiRequest("/api/authority/announcements", { method:"POST", body:JSON.stringify({ title, message, audiences }) });
+        await apiRequest("/api/authority/announcements", { method:"POST", body:JSON.stringify({ title, message, audiences, institution_key:institutionKey }) });
         form.reset();
+        syncAuthorityInstitutionPicker();
         showToast(t("announcementPublished"));
         await loadAuthoritySentAnnouncements();
     } catch (error) { showToast(error.message || t("loadError")); }
     finally { submit.disabled = false; }
 });
+function syncAuthorityInstitutionPicker() {
+    const checked = $("authorityInstitutionAudience").checked;
+    $("authorityInstitutionPickerWrap").hidden = !checked;
+    $("authorityInstitutionPicker").disabled = !checked;
+    if (!checked) $("authorityInstitutionPicker").value = "";
+}
+$("authorityInstitutionAudience").addEventListener("change", syncAuthorityInstitutionPicker);
 $("authorityNotificationList").addEventListener("click", async event => {
     const button = event.target.closest("[data-read-announcement]"); if (!button) return;
     button.disabled = true;

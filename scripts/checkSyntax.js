@@ -14,7 +14,10 @@ const files = [
     "public/js/login.js",
     "public/js/main.js",
     "scripts/seedAuthorityAccount.js",
-    "scripts/seedInstitutionAccounts.js"
+    "scripts/seedInstitutionAccounts.js",
+    "scripts/institutionAnnouncementRouting.js",
+    "scripts/institutionAnnouncementRouting.test.js",
+    "scripts/server.integration.test.js"
 ];
 
 let failed = false;

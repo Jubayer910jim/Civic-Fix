@@ -22,6 +22,7 @@ const multer = require("multer");
 require("dotenv").config();
 
 const db = require("./config/db");
+const { hasInstitutionKey, selectInstitutionRecipients } = require("./scripts/institutionAnnouncementRouting");
 const MySQLSessionStore = require("./config/sessionStore");
 const { configured: cloudImageStorageConfigured, uploadLocalImage, destroyImage, publicIdFromUrl } = require("./config/cloudinary");
 
@@ -36,11 +37,13 @@ const app = express();
 // Render terminates HTTPS before forwarding requests to the Node service.
 app.set("trust proxy", 1);
 
-const sessionStore = new MySQLSessionStore();
+const sessionStore = process.env.NODE_ENV === "test" ? new session.MemoryStore() : new MySQLSessionStore();
 
-sessionStore.onReady()
-    .then(() => console.log("MySQL session store is ready."))
-    .catch(error => console.error("MySQL session store initialization failed:", error.message));
+if (process.env.NODE_ENV !== "test") {
+    sessionStore.onReady()
+        .then(() => console.log("MySQL session store is ready."))
+        .catch(error => console.error("MySQL session store initialization failed:", error.message));
+}
 
 // Shared in-process cache and request pacing for the public geocoder.
 const geocodeResultCache = new Map();
@@ -1568,13 +1571,18 @@ app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) =
 app.get("/api/authority/announcements", requireRole("authority"), async (req, res) => {
     try {
         const [announcements] = await db.query(
-            `SELECT MIN(announcement_id) AS announcement_id, title, message,
-                    GROUP_CONCAT(DISTINCT audience ORDER BY audience SEPARATOR ',') AS audiences,
-                    created_at
-             FROM admin_announcements
-             WHERE created_by_user_id = ? AND audience IN ('citizen', 'admin', 'institution')
-             GROUP BY title, message, created_at
-             ORDER BY created_at DESC LIMIT 50`,
+            `SELECT MIN(a.announcement_id) AS announcement_id, a.title, a.message,
+                    GROUP_CONCAT(DISTINCT CASE WHEN a.audience IN ('citizen', 'admin', 'institution') THEN a.audience END ORDER BY a.audience SEPARATOR ',') AS audiences,
+                    GROUP_CONCAT(DISTINCT i.institution_name ORDER BY i.institution_name SEPARATOR ', ') AS institution_names,
+                    a.created_at
+             FROM admin_announcements a
+             LEFT JOIN users recipient ON a.audience = 'user' AND recipient.user_id = a.recipient_user_id AND recipient.role = 'institution'
+             LEFT JOIN institution_user_accounts mapping ON mapping.user_id = recipient.user_id
+             LEFT JOIN institutions i ON i.institution_id = mapping.institution_id
+             WHERE a.created_by_user_id = ?
+               AND (a.audience IN ('citizen', 'admin', 'institution') OR (a.audience = 'user' AND a.report_id IS NULL AND recipient.user_id IS NOT NULL))
+             GROUP BY a.title, a.message, a.created_at
+             ORDER BY a.created_at DESC LIMIT 50`,
             [getLoggedInUserId(req)]
         );
         return res.json({ success: true, announcements });
@@ -1589,22 +1597,51 @@ app.post("/api/authority/announcements", requireRole("authority"), async (req, r
     const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
     const allowedAudiences = new Set(["citizen", "admin", "institution"]);
     const audiences = Array.isArray(req.body?.audiences) ? [...new Set(req.body.audiences.map(value => String(value).toLowerCase()))] : [];
+    const institutionKey = String(req.body?.institution_key || "").toLowerCase();
+    const includesInstitution = audiences.includes("institution");
     if (!title || title.length > 200 || !message || message.length > 3000 || !audiences.length || audiences.some(audience => !allowedAudiences.has(audience))) {
         return res.status(400).json({ success: false, message: "Enter a title, message and at least one valid audience." });
+    }
+    if (includesInstitution && !hasInstitutionKey(institutionKey)) {
+        return res.status(400).json({ success: false, message: "Choose WASA, City Corporation, or Pollibiddut." });
     }
     let connection;
     try {
         connection = await db.getConnection();
+        let institutionRecipients = [];
+        if (includesInstitution) {
+            const [accounts] = await connection.query(
+                `SELECT u.user_id, i.institution_name
+                 FROM users u
+                 JOIN institution_user_accounts mapping ON mapping.user_id = u.user_id
+                 JOIN institutions i ON i.institution_id = mapping.institution_id
+                 WHERE u.role = 'institution' AND u.account_status = 'active'`
+            );
+            institutionRecipients = selectInstitutionRecipients(accounts, institutionKey);
+            if (!institutionRecipients.length) {
+                return res.status(409).json({ success: false, message: "No active user account is linked to the selected institution." });
+            }
+        }
         await connection.beginTransaction();
         for (const audience of audiences) {
-            await connection.query(
-                `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
-                 VALUES (?, ?, ?, NULL, NULL, ?)`,
-                [title, message, audience, getLoggedInUserId(req)]
-            );
+            if (audience === "institution") {
+                for (const recipient of institutionRecipients) {
+                    await connection.query(
+                        `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+                         VALUES (?, ?, 'user', ?, NULL, ?)`,
+                        [title, message, recipient.user_id, getLoggedInUserId(req)]
+                    );
+                }
+            } else {
+                await connection.query(
+                    `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+                     VALUES (?, ?, ?, NULL, NULL, ?)`,
+                    [title, message, audience, getLoggedInUserId(req)]
+                );
+            }
         }
         await connection.commit();
-        return res.status(201).json({ success: true, message: "Announcement published.", audiences });
+        return res.status(201).json({ success: true, message: "Announcement published.", audiences, institution_key: includesInstitution ? institutionKey : null });
     } catch (error) {
         await connection?.rollback().catch(() => {});
         console.error("Authority announcement publish error:", error.message);
@@ -3235,12 +3272,13 @@ const PORT =
     3000;
 
 
-app.listen(
-    PORT,
-    () => {
+if (require.main === module) {
+    app.listen(
+        PORT,
+        () => {
 
-        setTimeout(sendOverdueInstitutionScheduleAlerts, 15000);
-        setInterval(sendOverdueInstitutionScheduleAlerts, 5 * 60 * 1000);
+            setTimeout(sendOverdueInstitutionScheduleAlerts, 15000);
+            setInterval(sendOverdueInstitutionScheduleAlerts, 5 * 60 * 1000);
 
         console.log(
             `Civic Fix server running at http://localhost:${PORT}`
@@ -3251,5 +3289,8 @@ app.listen(
             `Image upload folder: ${reportsUploadDirectory}`
         );
 
-    }
-);
+        }
+    );
+}
+
+module.exports = app;

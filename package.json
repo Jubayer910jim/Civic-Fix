@@ -4,7 +4,18 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "node --test scripts/institutionAnnouncementRouting.test.js",
+    "test:integration": "node --test scripts/server.integration.test.js",
+    "test:coverage": "node --experimental-test-coverage --test --test-coverage-include=scripts/institutionAnnouncementRouting.js --test-coverage-lines=90 --test-coverage-functions=100 --test-coverage-branches=90 scripts/institutionAnnouncementRouting.test.js scripts/server.integration.test.js",
+    "test:e2e": "playwright test",
+    "test:ui": "playwright test scripts/authorityAnnouncements.playwright.spec.js",
+    "test:accessibility": "playwright test --grep @a11y",
+    "test:api": "node --test scripts/server.integration.test.js",
+    "test:security": "npm audit --audit-level=high && node --test scripts/server.integration.test.js",
+    "test:performance": "node --test --test-name-pattern=performance scripts/server.integration.test.js",
+    "lint": "eslint . --max-warnings=0",
+    "build": "npm run check && npm test",
     "check": "node scripts/checkSyntax.js",
     "start": "node server.js",
     "dev": "nodemon server.js",
@@ -32,6 +43,9 @@
     "nodemailer": "^10.4.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "nodemon": "^3.1.14"
   },
   "allowScripts": {

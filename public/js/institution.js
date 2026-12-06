@@ -10,6 +10,7 @@ let activeConversationUser = null;
 let inboxSearchTimer = null;
 let inboxConversations = [];
 let institutionAnnouncements = [];
+let inboxRefreshTimer = null;
 
 const translations = {
     en: {
