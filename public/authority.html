@@ -13,13 +13,13 @@
 <body>
     <div class="authority-shell">
         <aside class="authority-sidebar" id="authoritySidebar">
-            <a class="authority-brand" href="/"><span class="authority-brand-mark" aria-hidden="true">⌂</span><span>Civic <strong>Fix</strong><small data-i18n="authorityPortal">AUTHORITY PORTAL</small></span></a>
+            <div class="authority-brand"><span class="authority-brand-mark" aria-hidden="true">⌂</span><span>Civic <strong>Fix</strong><small data-i18n="authorityPortal">AUTHORITY PORTAL</small></span></div>
             <p class="sidebar-label" data-i18n="oversight">OVERSIGHT</p>
             <nav class="authority-nav" aria-label="Authority navigation">
-                <a class="active" href="#dashboard"><span>▦</span><span data-i18n="dashboard">Dashboard</span></a>
-                <a href="#delayReview"><span>◷</span><span data-i18n="caseDelays">Case delays</span><b id="navOverdueCount" hidden>0</b></a>
-                <a href="#feedback"><span>♡</span><span data-i18n="citizenFeedback">Citizen feedback</span></a>
-                <a href="#authorityNotifications"><span>♧</span><span data-i18n="notifications">Notifications</span><b id="navNotificationCount" hidden>0</b></a>
+                <a class="active" href="#" data-page="dashboard" aria-current="page"><span>▦</span><span data-i18n="dashboard">Dashboard</span></a>
+                <a href="#" data-page="caseDelays"><span>◷</span><span data-i18n="caseDelays">Case delays</span><b id="navOverdueCount" hidden>0</b></a>
+                <a href="#" data-page="feedback"><span>♡</span><span data-i18n="citizenFeedback">Citizen feedback</span></a>
+                <a href="#" data-page="notifications"><span>♧</span><span data-i18n="notifications">Notifications</span><b id="navNotificationCount" hidden>0</b></a>
             </nav>
             <div class="sidebar-bottom"><div class="sidebar-note"><span>!</span><div><strong data-i18n="oversightOnly">Oversight view</strong><small data-i18n="oversightHint">Review progress across assigned institutions.</small></div></div>
                 <button class="logout-button" type="button" id="logoutButton" data-i18n="logout">Log out</button>
@@ -32,10 +32,11 @@
                 <div class="topbar-heading"><span class="eyebrow" data-i18n="oversightWorkspace">CIVIC FIX · OVERSIGHT</span><h1 data-i18n="dashboardTitle">Authority Dashboard</h1></div>
                 <div class="topbar-tools"><button type="button" id="themeToggle" class="icon-button" aria-label="Switch to dark mode" title="Switch to dark mode">☾</button>
                     <button type="button" id="languageToggle" class="language-button" aria-label="Switch to Bangla">বাংলা</button>
-                    <span class="account-chip"><span class="account-avatar" id="accountAvatar">A</span><span><strong id="accountName" data-i18n="loadingAccount">Loading account…</strong><small data-i18n="authorityRole">Authority</small></span></span>
+                    <span class="account-chip"><span class="account-avatar" id="accountAvatar" role="img" aria-label="Civic Fix authority"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 4 6v5.6c0 5.1 3.3 8.4 8 10.2 4.7-1.8 8-5.1 8-10.2V6l-8-3.5Z"/><path d="m8.5 12 2.2 2.2 4.8-4.8"/></svg></span><span><strong id="accountName">CivicFix Authority</strong><small data-i18n="authorityRole">Authority</small></span></span>
                 </div>
             </header>
-            <div class="authority-content" id="dashboard">
+            <div class="authority-content">
+                <div class="authority-page" id="dashboardPage">
                 <section class="hero-panel"><div><span class="hero-kicker" data-i18n="heroKicker">PUBLIC SERVICE OVERSIGHT</span><h2 data-i18n="heroTitle">See where cases need attention.</h2><p data-i18n="heroDescription">Track overdue reports, service targets, recurring delays and what citizens are saying.</p></div><button type="button" id="refreshButton" class="refresh-button"><span>↻</span><span data-i18n="refresh">Refresh data</span></button></section>
                 <section class="metric-grid" aria-label="Authority summary">
                     <article class="metric-card metric-overdue"><span class="metric-symbol">◷</span><small data-i18n="overdueCases">Overdue cases</small><strong id="overdueCount">—</strong><span data-i18n="openCasesPastTarget">Open cases past target</span></article>
@@ -44,14 +45,21 @@
                     <article class="metric-card metric-repeat"><span class="metric-symbol">↻</span><small data-i18n="repeatedDelays">Repeated delays</small><strong id="repeatCount">—</strong><span data-i18n="institutionsWithRepeat">Institutions with multiple overdue cases</span></article>
                 </section>
                 <section class="policy-strip"><span class="policy-icon">i</span><p><strong data-i18n="slaPolicy">SLA monitoring policy</strong><span data-i18n="slaPolicyText">Awaiting action: 7 days · In progress: 14 days. A breach is flagged when a case has had no update within its target.</span></p></section>
+                </div>
+                <div class="authority-page" id="caseDelaysPage" hidden>
                 <section class="oversight-grid" id="delayReview">
                     <article class="content-card delay-card"><div class="section-heading"><div><span class="eyebrow" data-i18n="needsAttention">NEEDS ATTENTION</span><h2 data-i18n="delayReviewTitle">Overdue cases & SLA breaches</h2><p data-i18n="delayReviewDescription">Open cases grouped by the institution handling them.</p></div><select id="caseFilter" aria-label="Filter cases"><option value="all" data-i18n="allDelayed">All delayed</option><option value="overdue" data-i18n="overdueOnly">Overdue</option><option value="breach" data-i18n="breachesOnly">SLA breaches</option></select></div>
-                        <div class="table-wrap"><table><thead><tr><th data-i18n="report">Report</th><th data-i18n="institution">Institution</th><th data-i18n="status">Status</th><th data-i18n="caseAge">Age</th><th data-i18n="lastUpdate">Last update</th><th data-i18n="signal">Signal</th></tr></thead><tbody id="caseRows"><tr><td colspan="6" class="table-state" data-i18n="loadingData">Loading oversight data…</td></tr></tbody></table></div>
+                        <div class="table-wrap"><table><thead><tr><th data-i18n="report">Report</th><th data-i18n="institution">Institution</th><th data-i18n="status">Status</th><th data-i18n="caseAge">Age</th><th data-i18n="targetDate">Target end</th><th data-i18n="lastUpdate">Last update</th><th data-i18n="signal">Signal</th></tr></thead><tbody id="caseRows"><tr><td colspan="7" class="table-state" data-i18n="loadingData">Loading oversight data…</td></tr></tbody></table></div>
                     </article>
                     <article class="content-card repeat-card"><div class="section-heading"><div><span class="eyebrow" data-i18n="patterns">PATTERNS</span><h2 data-i18n="repeatTitle">Repeated delays by institution</h2><p data-i18n="repeatDescription">Institutions with more than one overdue open case.</p></div></div><div id="repeatList" class="repeat-list"><div class="table-state" data-i18n="loadingData">Loading oversight data…</div></div></article>
                 </section>
-                <section id="feedback" class="content-card feedback-card"><div class="section-heading"><div><span class="eyebrow" data-i18n="citizenVoice">CITIZEN VOICE</span><h2 data-i18n="feedbackTitle">Recent citizen feedback</h2><p data-i18n="feedbackDescription">Comments posted by citizens on their reports.</p></div><span class="feedback-count" id="feedbackSectionCount">0</span></div><div id="feedbackList" class="feedback-list"><div class="table-state" data-i18n="loadingData">Loading oversight data…</div></div></section>
-                <section id="authorityNotifications" class="content-card authority-notifications"><div class="section-heading"><div><span class="eyebrow" data-i18n="notifications">NOTIFICATIONS</span><h2 data-i18n="notifications">Notifications</h2><p data-i18n="notificationDescription">Updates from administrators appear here.</p></div><button type="button" class="refresh-button" id="refreshNotifications">↻ <span data-i18n="refresh">Refresh data</span></button></div><div id="authorityNotificationList" class="authority-notification-list"><div class="table-state" data-i18n="loadingData">Loading oversight data…</div></div></section>
+                </div>
+                <div class="authority-page" id="feedbackPage" hidden>
+                    <section id="feedback" class="content-card feedback-card"><div class="section-heading"><div><span class="eyebrow" data-i18n="citizenVoice">CITIZEN VOICE</span><h2 data-i18n="feedbackTitle">Recent citizen feedback</h2><p data-i18n="feedbackDescription">Comments posted by citizens on their reports.</p></div><span class="feedback-count" id="feedbackSectionCount">0</span></div><div id="feedbackList" class="feedback-list"><div class="table-state" data-i18n="loadingData">Loading oversight data…</div></div></section>
+                </div>
+                <div class="authority-page" id="notificationsPage" hidden>
+                    <section id="authorityNotifications" class="content-card authority-notifications"><div class="section-heading"><div><span class="eyebrow" data-i18n="notifications">NOTIFICATIONS</span><h2 data-i18n="notifications">Notifications</h2><p data-i18n="notificationDescription">Updates from administrators appear here.</p></div><button type="button" class="refresh-button" id="refreshNotifications">↻ <span data-i18n="refresh">Refresh data</span></button></div><div id="authorityNotificationList" class="authority-notification-list"><div class="table-state" data-i18n="loadingData">Loading oversight data…</div></div></section>
+                </div>
                 <footer class="authority-footer"><span>© 2026 Civic Fix</span><span data-i18n="footer">Better services through transparent follow-up.</span><span id="lastRefreshed"></span></footer>
             </div>
         </main>
