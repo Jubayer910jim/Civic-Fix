@@ -1373,8 +1373,7 @@ document.querySelectorAll(".clickable-stat").forEach(card => {
     const activate = () => {
         const filter = card.dataset.statusFilter;
         if (filter === "flagged") {
-            window.location.hash = "suspicious";
-            document.querySelector('.nav-link[href="#suspicious"]')?.click();
+            navigateToAdminSection("suspicious");
             return;
         }
         statusFilter.value = filter;
@@ -1383,8 +1382,7 @@ document.querySelectorAll(".clickable-stat").forEach(card => {
         confidenceFilter.value = "all";
         sortFilter.value = "newest";
         renderReports();
-        window.location.hash = "reports";
-        document.querySelector('.nav-link[href="#reports"]')?.classList.add("active");
+        navigateToAdminSection("reports");
     };
     card.addEventListener("click", activate);
     card.addEventListener("keydown", event => {
@@ -1424,25 +1422,56 @@ document.getElementById("menuToggle").addEventListener("click", function () {
 });
 
 
-document.querySelectorAll(".nav-link").forEach(function (link) {
+const adminNavigableIds = new Set([
+    "dashboard", "reports", "ai-review", "suspicious", "duplicates", "activity",
+    "institutions", "announcements", "admin-notifications", "user-management"
+]);
 
-    link.addEventListener("click", function () {
+function navigateToAdminSection(targetId) {
+    if (!adminNavigableIds.has(targetId)) return;
+    const target = document.getElementById(targetId);
+    const page = target?.matches(".page-section") ? target : target?.closest(".page-section");
+    if (!target || !page) return;
 
-        document.querySelectorAll(".nav-link").forEach(function (item) {
-
-            item.classList.remove("active");
-
-        });
-
-
-        link.classList.add("active");
-
-
-        sidebar.classList.remove("open");
-
+    document.querySelectorAll(".admin-nav-focus-hidden").forEach(element => element.classList.remove("admin-nav-focus-hidden"));
+    document.querySelectorAll(".page-section").forEach(section => {
+        section.hidden = section !== page;
     });
 
+    // AI Review and Institution Directory live inside the dashboard markup.
+    // Hide siblings along the path so each still behaves like its own page.
+    if (target !== page) {
+        let child = target;
+        while (child && child !== page) {
+            const parent = child.parentElement;
+            if (!parent) break;
+            for (const sibling of parent.children) {
+                if (sibling !== child) sibling.classList.add("admin-nav-focus-hidden");
+            }
+            child = parent;
+        }
+    }
+
+    document.querySelectorAll(".nav-link").forEach(link => {
+        const active = link.getAttribute("href") === `#${targetId}`;
+        link.classList.toggle("active", active);
+        if (active) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    });
+    sidebar.classList.remove("open");
+}
+
+document.addEventListener("click", event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const targetId = link.getAttribute("href").slice(1);
+    if (!adminNavigableIds.has(targetId)) return;
+    event.preventDefault();
+    navigateToAdminSection(targetId);
 });
+
+// Always start in the Home/Dashboard view without changing the current URL.
+navigateToAdminSection("dashboard");
 
 
 /* ==========================================
