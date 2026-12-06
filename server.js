@@ -2739,8 +2739,8 @@ app.get(
 // ==========================================
 // ==========================================
 // 21A. CITIZEN MAP ADDRESS SEARCH
-// Proxy and cache user-triggered Nominatim searches; keep requests paced per server.
-// GEOCODER_URL can point to another Nominatim-compatible provider.
+// Proxy/cache user-triggered map searches. Photon is a fallback for transient
+// failures from the primary Nominatim endpoint.
 // ==========================================
 
 app.get(
@@ -2772,37 +2772,80 @@ app.get(
                 return res.json({ success: true, place: queuedCache.place, cached: true });
             }
 
-            const waitMs = Math.max(0, 1100 - (Date.now() - lastGeocodeRequestAt));
-            if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
-            lastGeocodeRequestAt = Date.now();
+            const primaryUrl = process.env.GEOCODER_URL || "https://nominatim.openstreetmap.org/search";
+            const fallbackUrl = process.env.GEOCODER_FALLBACK_URL || "https://photon.komoot.io/api/";
+            const providers = [...new Set([primaryUrl, fallbackUrl])];
+            let place = null;
+            let lastProviderError = null;
 
-            const geocoderUrl = new URL(process.env.GEOCODER_URL || "https://nominatim.openstreetmap.org/search");
-            geocoderUrl.searchParams.set("format", "jsonv2");
-            geocoderUrl.searchParams.set("limit", "1");
-            geocoderUrl.searchParams.set("q", query);
-            const response = await fetch(geocoderUrl, {
-                headers: {
-                    Accept: "application/json",
-                    "User-Agent": "CivicFix/1.0 (citizen service request map)",
-                    ...(process.env.PUBLIC_BASE_URL ? { Referer: process.env.PUBLIC_BASE_URL } : {})
-                },
-                signal: AbortSignal.timeout(10000)
-            });
-            if (!response.ok) {
-                console.error("Citizen map geocoder response:", response.status);
-                return res.status(502).json({ success: false, message: "Location search is temporarily unavailable." });
+            for (let providerIndex = 0; providerIndex < providers.length; providerIndex += 1) {
+                const waitMs = Math.max(0, 1100 - (Date.now() - lastGeocodeRequestAt));
+                if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+                lastGeocodeRequestAt = Date.now();
+
+                try {
+                    const geocoderUrl = new URL(providers[providerIndex]);
+                    geocoderUrl.searchParams.set("limit", "1");
+                    geocoderUrl.searchParams.set("q", query);
+                    if (/photon\.komoot\.io$/i.test(geocoderUrl.hostname)) {
+                        geocoderUrl.searchParams.delete("format");
+                    } else {
+                        geocoderUrl.searchParams.set("format", "jsonv2");
+                    }
+
+                    const response = await fetch(geocoderUrl, {
+                        headers: {
+                            Accept: "application/json",
+                            "User-Agent": "CivicFix/1.0 (citizen service request map)",
+                            ...(process.env.PUBLIC_BASE_URL ? { Referer: process.env.PUBLIC_BASE_URL } : {})
+                        },
+                        signal: AbortSignal.timeout(10000)
+                    });
+                    if (!response.ok) {
+                        lastProviderError = `HTTP ${response.status}`;
+                        continue;
+                    }
+
+                    const results = await response.json();
+                    let result = Array.isArray(results) ? results[0] : null;
+                    let lat = result?.lat;
+                    let lon = result?.lon;
+                    let name = result?.name;
+                    let displayName = result?.display_name;
+
+                    // Photon returns GeoJSON with [longitude, latitude] coordinates.
+                    if (!result && Array.isArray(results?.features) && results.features.length) {
+                        result = results.features[0];
+                        [lon, lat] = result.geometry?.coordinates || [];
+                        const properties = result.properties || {};
+                        name = properties.name || properties.city || properties.street || "";
+                        displayName = properties.label || [
+                            properties.name, properties.street, properties.city,
+                            properties.state, properties.country
+                        ].filter(Boolean).join(", ");
+                    }
+
+                    if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
+                        place = {
+                            lat: Number(lat),
+                            lon: Number(lon),
+                            name: typeof name === "string" ? name.slice(0, 180) : "",
+                            display_name: typeof displayName === "string" ? displayName.slice(0, 300) : ""
+                        };
+                        break;
+                    }
+
+                    // A valid empty result from the primary provider may still be
+                    // found by the fallback's different OSM index.
+                    lastProviderError = "No matching result";
+                } catch (error) {
+                    lastProviderError = error.message;
+                }
             }
 
-            const results = await response.json();
-            const result = Array.isArray(results) ? results[0] : null;
-            const place = result && Number.isFinite(Number(result.lat)) && Number.isFinite(Number(result.lon))
-                ? {
-                    lat: Number(result.lat),
-                    lon: Number(result.lon),
-                    name: typeof result.name === "string" ? result.name.slice(0, 180) : "",
-                    display_name: typeof result.display_name === "string" ? result.display_name.slice(0, 300) : ""
-                }
-                : null;
+            if (!place && lastProviderError) {
+                console.error("Citizen map geocoder providers failed:", lastProviderError);
+            }
 
             if (geocodeResultCache.size >= 1000) {
                 geocodeResultCache.delete(geocodeResultCache.keys().next().value);
