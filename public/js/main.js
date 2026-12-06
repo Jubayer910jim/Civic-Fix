@@ -10,6 +10,36 @@
 
 const languageToggle = document.getElementById("languageToggle");
 
+const sanitizeTranslationMarkup = value => String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/&lt;(\/?)(span)&gt;/g, "<$1$2>");
+
+const translationHtmlPolicy = window.trustedTypes?.createPolicy("civicfix-translations", {
+    createHTML: sanitizeTranslationMarkup
+}) || null;
+
+let banglaFontLoading = false;
+
+function loadBanglaFont() {
+    if (banglaFontLoading || document.querySelector("[data-bangla-font]")) return;
+
+    banglaFontLoading = true;
+
+    const fontPreconnect = document.createElement("link");
+    fontPreconnect.rel = "preconnect";
+    fontPreconnect.href = "https://fonts.gstatic.com";
+    fontPreconnect.crossOrigin = "anonymous";
+    document.head.appendChild(fontPreconnect);
+
+    const fontStylesheet = document.createElement("link");
+    fontStylesheet.rel = "stylesheet";
+    fontStylesheet.href = "https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700;800&display=swap";
+    fontStylesheet.dataset.banglaFont = "true";
+    document.head.appendChild(fontStylesheet);
+}
+
 let currentLanguage =
     localStorage.getItem("civicFixLanguage") || "en";
 
@@ -18,6 +48,8 @@ function changeLanguage(language) {
     currentLanguage = language;
 
     document.documentElement.lang = language;
+
+    if (language === "bn") loadBanglaFont();
 
     // Translate normal text
     document.querySelectorAll("[data-en][data-bn]").forEach(element => {
@@ -32,10 +64,13 @@ function changeLanguage(language) {
     // Translate HTML content
     document.querySelectorAll("[data-en-html][data-bn-html]").forEach(element => {
 
-        element.innerHTML =
-            language === "bn"
-                ? element.dataset.bnHtml
-                : element.dataset.enHtml;
+        const translatedMarkup = language === "bn"
+            ? element.dataset.bnHtml
+            : element.dataset.enHtml;
+
+        element.innerHTML = translationHtmlPolicy
+            ? translationHtmlPolicy.createHTML(translatedMarkup)
+            : sanitizeTranslationMarkup(translatedMarkup);
 
     });
 

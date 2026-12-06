@@ -9,7 +9,7 @@
     --secondary: #b8ed76;
     --navy: #14243e;
     --text: #536176;
-    --muted: #8290a3;
+    --muted: #617287;
     --background: #ffffff;
     --light: #f5faf8;
     --card: #ffffff;
@@ -29,11 +29,10 @@ html {
 }
 
 body {
-    font-family: 'Inter', sans-serif;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
     background: var(--background);
     color: var(--navy);
     overflow-x: hidden;
-    transition: background .3s, color .3s;
 }
 
 a {
@@ -96,6 +95,10 @@ button {
 
 .logo-highlight {
     color: var(--primary);
+}
+
+.footer-logo .logo-highlight {
+    color: #8be2b9;
 }
 
 .nav-links {
@@ -306,7 +309,7 @@ button {
 .btn-primary {
     color: white;
     background: var(--primary);
-    box-shadow: 0 9px 22px rgba(7, 150, 107, .18);
+    box-shadow: 0 9px 22px rgba(6, 116, 81, .18);
 }
 
 .btn-primary:hover {
@@ -994,7 +997,7 @@ button {
 body.dark-mode {
     --navy: #edf5ff;
     --text: #b8c5d5;
-    --muted: #8d9bad;
+    --muted: #a6b3c2;
     --background: #101a29;
     --light: #172638;
     --card: #19283a;
@@ -1050,6 +1053,35 @@ body.dark-mode {
 .dark-mode .about-card,
 .dark-mode .faq-item {
     background: var(--card);
+}
+
+.dark-mode .logo-highlight,
+.dark-mode .panel-heading small,
+.dark-mode .floating-label span,
+.dark-mode .nav-links a:hover,
+.dark-mode .nav-links .mobile-nav-auth a,
+.dark-mode .icon-btn:hover,
+.dark-mode .leaderboard-title span,
+.dark-mode .leader-rank,
+.dark-mode .portal-link,
+.dark-mode .extra-heading h2 span,
+.dark-mode .extra-tag,
+.dark-mode .report-status {
+    color: #8be2b9;
+}
+
+.dark-mode .reaction-btn {
+    color: #8be2b9;
+    border-color: rgba(139, 226, 185, .6);
+}
+
+.dark-mode .reaction-btn:hover,
+.dark-mode .reaction-btn.reacted {
+    color: #ffffff;
+}
+
+html[lang="bn"] body {
+    font-family: "Hind Siliguri", "Nirmala UI", "Noto Sans Bengali", system-ui, sans-serif;
 }
 
 
@@ -1302,6 +1334,14 @@ body.dark-mode {
     .reveal {
         opacity: 1;
         transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    *,
+    *::before,
+    *::after {
+        transition-property: transform, opacity !important;
     }
 }
 

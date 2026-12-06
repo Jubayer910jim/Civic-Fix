@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.ico" sizes="any">
 
     <title>Civic Fix | Building Better Communities</title>
 
@@ -12,19 +13,11 @@
 
     <link rel="stylesheet" href="css/style.css">
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap"
-        rel="stylesheet" media="print" onload="this.media='all'">
-    <noscript><link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap"></noscript>
-
     <style>
         /* Additional styles for the new homepage sections */
 
         html[lang="bn"] body {
-            font-family: "Hind Siliguri", sans-serif;
+            font-family: "Hind Siliguri", "Nirmala UI", "Noto Sans Bengali", system-ui, sans-serif;
             letter-spacing: normal;
         }
 
@@ -53,7 +46,6 @@
 
         .extra-heading p {
             line-height: 1.8;
-            opacity: .8;
         }
 
         .extra-tag {
@@ -99,6 +91,12 @@
             background: #e8eeee;
         }
 
+        .explore-visual picture {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
         .explore-visual img {
             width: 100%;
             height: 100%;
@@ -142,7 +140,6 @@
 
         .explore-content p {
             line-height: 1.7;
-            opacity: .8;
             font-size: .92rem;
         }
 
@@ -175,7 +172,7 @@
         }
 
         .report-comments small {
-            opacity: .7;
+            color: var(--text);
         }
 
         .reaction-btn {
@@ -199,7 +196,6 @@
         .demo-notice {
             text-align: center;
             font-size: .85rem;
-            opacity: .7;
             margin-top: 28px;
         }
 
@@ -238,7 +234,6 @@
 
         .mayor-message p {
             line-height: 1.9;
-            opacity: .9;
         }
 
         .mayor-signature {
@@ -248,7 +243,7 @@
 
         .mayor-disclaimer {
             font-size: .78rem;
-            opacity: .65;
+            color: #e2eee8;
             margin-top: 15px;
         }
 
@@ -314,7 +309,6 @@
 
         .leader-detail {
             font-size: .78rem;
-            opacity: .7;
         }
 
         .leader-value {
@@ -349,7 +343,6 @@
         .reward-card p {
             font-size: .88rem;
             line-height: 1.7;
-            opacity: .75;
         }
 
         /* Contact */
@@ -749,10 +742,11 @@
 
                 <div class="how-visual reveal">
                     <picture>
+                        <source srcset="images/how-to-use-optimized.webp" type="image/webp">
                         <source srcset="images/how-to-use-optimized.jpg" type="image/jpeg">
-                        <img src="images/how-to-use.png" width="1200" height="675"
+                        <img src="images/how-to-use.png" width="1085" height="611"
                             alt="Three steps of Civic Fix: reporting a road problem, tracking a complaint and getting the problem repaired"
-                            loading="lazy" decoding="async" onerror="this.style.display='none';">
+                            loading="lazy" decoding="async">
                     </picture>
                 </div>
 
@@ -854,9 +848,11 @@
                     <article class="explore-card reveal">
 
                         <div class="explore-visual">
-                            <img src="https://static.regit.cars/review-images/1771238046_xHrj?t=1771238047"
-                                width="740" height="493" alt="Workers repairing a damaged road with potholes"
-                                loading="lazy" decoding="async">
+                            <picture>
+                                <source srcset="images/sample-road.webp" type="image/webp">
+                                <img src="images/sample-road.jpg" width="740" height="493"
+                                    alt="Workers repairing a damaged road with potholes" loading="lazy" decoding="async">
+                            </picture>
                         </div>
 
                         <div class="explore-content">
@@ -910,9 +906,11 @@
                     <article class="explore-card reveal">
 
                         <div class="explore-visual orange">
-                            <img src="https://media.1777.ru/images/images_processing/226/2260981738624770.jpeg"
-                                width="740" height="415" alt="Overflowing garbage bins on a city street"
-                                loading="lazy" decoding="async">
+                            <picture>
+                                <source srcset="images/sample-waste.webp" type="image/webp">
+                                <img src="images/sample-waste.jpg" width="740" height="493"
+                                    alt="Overflowing garbage bins on a city street" loading="lazy" decoding="async">
+                            </picture>
                         </div>
 
                         <div class="explore-content">
@@ -967,9 +965,11 @@
                     <article class="explore-card reveal">
 
                         <div class="explore-visual purple">
-                            <img src="https://newsdig.ismcdn.jp/mwimgs/5/7/1360mw/img_5763851f55cdd485be29509a15a074851615714.jpg"
-                                width="740" height="415" alt="A damaged streetlight lying beside a road"
-                                loading="lazy" decoding="async">
+                            <picture>
+                                <source srcset="images/sample-streetlight.webp" type="image/webp">
+                                <img src="images/sample-streetlight.jpg" width="740" height="416"
+                                    alt="A damaged streetlight lying beside a road" loading="lazy" decoding="async">
+                            </picture>
                         </div>
 
                         <div class="explore-content">
@@ -1566,39 +1566,8 @@
     </footer>
 
 
-    <script src="js/main.js"></script>
-
-    <script>
-        // Current year
-        const yearElement = document.getElementById("currentYear");
-
-        if (yearElement) {
-            yearElement.textContent = new Date().getFullYear();
-        }
-
-        // Explore reaction buttons
-        document.querySelectorAll(".reaction-btn").forEach(button => {
-
-            button.addEventListener("click", function () {
-
-                const countElement = this.querySelector(".reaction-count");
-                const currentCount = Number(countElement.textContent);
-                const alreadyReacted = this.classList.contains("reacted");
-
-                if (alreadyReacted) {
-                    countElement.textContent = Math.max(0, currentCount - 1);
-                    this.classList.remove("reacted");
-                    this.setAttribute("aria-pressed", "false");
-                } else {
-                    countElement.textContent = currentCount + 1;
-                    this.classList.add("reacted");
-                    this.setAttribute("aria-pressed", "true");
-                }
-
-            });
-
-        });
-    </script>
+    <script src="js/main.js" defer></script>
+    <script src="js/index-page.js" defer></script>
 
 </body>
 

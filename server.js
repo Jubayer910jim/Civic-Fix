@@ -56,20 +56,30 @@ let lastGeocodeRequestAt = 0;
 // ==========================================
 
 app.use((req, res, next) => {
-    res.setHeader("Content-Security-Policy", [
+    const isHomepage = req.path === "/" || req.path === "/index.html";
+    const contentSecurityPolicy = [
         "default-src 'self'",
         "base-uri 'self'",
         "object-src 'none'",
         "frame-ancestors 'self'",
         "form-action 'self' https:",
-        "script-src 'self' 'unsafe-inline' https:",
-        "style-src 'self' 'unsafe-inline' https:",
+        "script-src 'self' https://accounts.google.com https://cdn.jsdelivr.net",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
         "img-src 'self' data: blob: https:",
-        "font-src 'self' data: https:",
+        "font-src 'self' data: https://fonts.gstatic.com",
         "connect-src 'self' https: wss:",
-        "frame-src https:",
+        "frame-src https://accounts.google.com https://www.google.com",
         "upgrade-insecure-requests"
-    ].join("; "));
+    ];
+
+    if (isHomepage) {
+        contentSecurityPolicy.push(
+            "require-trusted-types-for 'script'",
+            "trusted-types civicfix-translations"
+        );
+    }
+
+    res.setHeader("Content-Security-Policy", contentSecurityPolicy.join("; "));
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "SAMEORIGIN");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -77,7 +87,7 @@ app.use((req, res, next) => {
     res.setHeader("Permissions-Policy", "geolocation=(self), camera=(), microphone=()");
 
     if (req.secure && process.env.NODE_ENV === "production") {
-        res.setHeader("Strict-Transport-Security", "max-age=31536000");
+        res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
     }
 
     next();
