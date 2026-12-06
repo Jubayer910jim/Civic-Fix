@@ -1594,12 +1594,14 @@ app.get("/api/institution/reports", requireRole("institution"), async (req, res)
                     DATE_FORMAT(s.start_date, '%Y-%m-%d') AS schedule_start_date,
                     DATE_FORMAT(s.end_date, '%Y-%m-%d') AS schedule_end_date,
                     s.overdue_notified_at,
-                    CASE WHEN s.end_date < CURRENT_DATE AND r.status NOT IN ('resolved', 'closed', 'rejected') THEN 1 ELSE 0 END AS work_overdue
+                    CASE WHEN s.end_date < CURRENT_DATE AND r.status NOT IN ('resolved', 'closed', 'rejected') THEN 1 ELSE 0 END AS work_overdue,
+                    rn.resolution_note, rn.updated_at AS resolution_note_updated_at
              FROM reports r
              LEFT JOIN users u ON u.user_id = r.user_id
              JOIN admin_report_assignments a ON a.report_id = r.report_id
              JOIN institutions i ON i.institution_id = a.institution_id
              LEFT JOIN institution_report_schedules s ON s.report_id = r.report_id AND s.institution_id = a.institution_id
+             LEFT JOIN institution_report_resolution_notes rn ON rn.report_id = r.report_id AND rn.institution_id = a.institution_id
              WHERE a.institution_id = ?
              ORDER BY r.created_at DESC, r.report_id DESC`, [account.institution_id]
         );
@@ -1725,6 +1727,66 @@ app.post("/api/institution/reports/:reportId/comments", requireRole("institution
         return res.status(500).json({ success: false, message: "Unable to post the report explanation." });
     } finally {
         connection.release();
+    }
+});
+
+app.put("/api/institution/reports/:reportId/resolution-note", requireRole("institution"), async (req, res) => {
+    const reportId = Number(req.params.reportId);
+    const resolutionNote = typeof req.body?.resolution_note === "string" ? req.body.resolution_note.trim() : "";
+    if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
+    if (!resolutionNote || resolutionNote.length > 3000) return res.status(400).json({ success: false, message: "Write a resolution note of up to 3000 characters." });
+
+    let connection;
+    try {
+        const account = await getInstitutionAccount(getLoggedInUserId(req));
+        if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        const [assigned] = await connection.query(
+            `SELECT r.report_id, r.user_id, r.title, r.status
+             FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id
+             WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE`,
+            [reportId, account.institution_id]
+        );
+        if (!assigned.length) {
+            await connection.rollback();
+            return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
+        }
+        if (!["resolved", "closed"].includes(String(assigned[0].status || "").toLowerCase())) {
+            await connection.rollback();
+            return res.status(409).json({ success: false, message: "Mark the case resolved before adding its resolution note." });
+        }
+        await connection.query(
+            `INSERT INTO institution_report_resolution_notes
+                (report_id, institution_id, resolution_note, created_by_user_id)
+             VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE institution_id = VALUES(institution_id),
+                resolution_note = VALUES(resolution_note), created_by_user_id = VALUES(created_by_user_id)`,
+            [reportId, account.institution_id, resolutionNote, getLoggedInUserId(req)]
+        );
+
+        const report = assigned[0];
+        const message = `${account.institution_name} resolved “${report.title || `Report CF-${reportId}`}”. Resolution: ${resolutionNote}`;
+        if (report.user_id) {
+            await connection.query(
+                `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+                 VALUES ('Report resolution note', ?, 'user', ?, ?, ?)`,
+                [message, report.user_id, reportId, getLoggedInUserId(req)]
+            );
+        }
+        await connection.query(
+            `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
+             VALUES ('Report resolution note', ?, 'admin', NULL, ?, ?)`,
+            [message, reportId, getLoggedInUserId(req)]
+        );
+        await connection.commit();
+        return res.json({ success: true, message: "Resolution note saved and shared with the citizen and admins." });
+    } catch (error) {
+        await connection?.rollback().catch(() => {});
+        console.error("Institution resolution note error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to save the resolution note." });
+    } finally {
+        connection?.release();
     }
 });
 
@@ -2091,24 +2153,28 @@ app.get(
             const sql = `
 
                 SELECT
-                    report_id,
-                    title,
-                    description,
-                    category AS category_name,
-                    location AS location_address,
-                    image_path,
-                    CASE status
+                    r.report_id,
+                    r.title,
+                    r.description,
+                    r.category AS category_name,
+                    r.location AS location_address,
+                    r.image_path,
+                    CASE r.status
                         WHEN 'pending' THEN 'submitted'
                         WHEN 'in_progress' THEN 'in_progress'
-                        ELSE status
+                        ELSE r.status
                     END AS status,
-                    created_at,
-                    updated_at
-                FROM reports
-                WHERE user_id = ?
+                    r.created_at,
+                    r.updated_at,
+                    rn.resolution_note,
+                    i.institution_name AS resolution_institution_name
+                FROM reports r
+                LEFT JOIN institution_report_resolution_notes rn ON rn.report_id = r.report_id
+                LEFT JOIN institutions i ON i.institution_id = rn.institution_id
+                WHERE r.user_id = ?
 
                 ORDER BY
-                    created_at DESC
+                    r.created_at DESC
 
             `;
 
@@ -2732,6 +2798,7 @@ app.get(
                     DATE_FORMAT(s.end_date, '%Y-%m-%d') AS schedule_end_date,
                     i.institution_name AS handling_institution,
                     CASE WHEN s.end_date < CURRENT_DATE AND r.status NOT IN ('resolved', 'closed', 'rejected') THEN 1 ELSE 0 END AS work_overdue,
+                    rn.resolution_note, ri.institution_name AS resolution_institution_name,
                     CASE
                         WHEN ? IS NOT NULL AND ? IS NOT NULL
                             AND r.latitude IS NOT NULL AND r.longitude IS NOT NULL
@@ -2747,6 +2814,8 @@ app.get(
                 INNER JOIN users u ON u.user_id = r.user_id
                 LEFT JOIN institution_report_schedules s ON s.report_id = r.report_id
                 LEFT JOIN institutions i ON i.institution_id = s.institution_id
+                LEFT JOIN institution_report_resolution_notes rn ON rn.report_id = r.report_id
+                LEFT JOIN institutions ri ON ri.institution_id = rn.institution_id
                 WHERE u.role = 'citizen'
                     AND u.account_status = 'active'
                 HAVING (? IS NULL OR distance_km <= ?)

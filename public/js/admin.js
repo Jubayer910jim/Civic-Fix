@@ -240,6 +240,8 @@ function convertDatabaseReport(databaseReport) {
 
         flag: flag,
         aiExplanation: databaseReport.ai_explanation || "",
+        resolutionNote: databaseReport.resolution_note || "",
+        resolutionInstitution: databaseReport.resolution_institution_name || "",
 
         aiInstitution: hasAIAnalysis ? databaseReport.ai_suggested_institution_name || "No recommendation" : "Not analyzed",
 
@@ -805,6 +807,11 @@ function openReport(reportId) {
 
     document.getElementById("modalDescription").textContent =
         report.description;
+
+    const resolutionPanel = document.getElementById("modalResolutionNotePanel");
+    document.getElementById("modalResolutionInstitution").textContent = report.resolutionInstitution || "";
+    document.getElementById("modalResolutionNote").textContent = report.resolutionNote || "";
+    resolutionPanel.hidden = !report.resolutionNote;
 
 
     document.getElementById("modalPriority").textContent =

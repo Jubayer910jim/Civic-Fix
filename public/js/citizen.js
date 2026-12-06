@@ -858,6 +858,7 @@ function renderNewsfeed() {
                     ${canExpandDescription ? `<button type="button" class="newsfeed-read-more" data-newsfeed-expand="${reportId}" aria-expanded="false">${escapeHTML(getCurrentText("Read more", "আরও দেখুন"))}</button>` : ""}
                     <p class="newsfeed-location">⌖ ${escapeHTML(report.location || "")}</p>
                     ${scheduleStart && scheduleEnd ? `<div class="newsfeed-work-schedule ${Number(report.work_overdue) ? "is-overdue" : ""}"><strong>${escapeHTML(getCurrentText("Work schedule", "কাজের সময়সূচি"))}</strong><span>${escapeHTML(report.handling_institution || getCurrentText("Responsible institution", "দায়িত্বপ্রাপ্ত প্রতিষ্ঠান"))}</span><span>${escapeHTML(getCurrentText("Start", "শুরু"))}: ${escapeHTML(scheduleStart)} · ${escapeHTML(getCurrentText("Target end", "সমাপ্তির লক্ষ্যমাত্রা"))}: ${escapeHTML(scheduleEnd)}</span>${Number(report.work_overdue) ? `<b>${escapeHTML(getCurrentText("Work is overdue", "কাজের সময়সীমা পেরিয়েছে"))}</b>` : ""}</div>` : ""}
+                    ${report.resolution_note ? `<div class="citizen-resolution-note"><strong>${escapeHTML(getCurrentText("Institution resolution", "প্রতিষ্ঠানের সমাধান"))}${report.resolution_institution_name ? ` · ${escapeHTML(report.resolution_institution_name)}` : ""}</strong><p>${escapeHTML(report.resolution_note)}</p></div>` : ""}
                     ${imageMarkup ? `<div class="newsfeed-images">${imageMarkup}</div>` : ""}
                     <div class="newsfeed-report-footer">
                         <button type="button" class="newsfeed-comments-toggle" data-comments-toggle="${reportId}" aria-expanded="false">
@@ -1327,6 +1328,7 @@ function renderRecentReports() {
             <div class="mini-report-info">
                 <strong>${escapeHTML(report.title)}</strong>
                 <small>${escapeHTML(report.id)} · ${escapeHTML(report.date)}</small>
+                ${report.resolution_note ? `<div class="citizen-resolution-note"><strong>${escapeHTML(getCurrentText("Institution resolution", "প্রতিষ্ঠানের সমাধান"))}${report.resolution_institution_name ? ` · ${escapeHTML(report.resolution_institution_name)}` : ""}</strong><p>${escapeHTML(report.resolution_note)}</p></div>` : ""}
                 ${renderReportImages(report.images)}
             </div>
 
@@ -1395,6 +1397,7 @@ function renderAllReports() {
                 ${report.description
                     ? `<p class="citizen-report-description">${escapeHTML(report.description)}</p>`
                     : ""}
+                ${report.resolution_note ? `<div class="citizen-resolution-note"><strong>${escapeHTML(getCurrentText("Institution resolution", "প্রতিষ্ঠানের সমাধান"))}${report.resolution_institution_name ? ` · ${escapeHTML(report.resolution_institution_name)}` : ""}</strong><p>${escapeHTML(report.resolution_note)}</p></div>` : ""}
                 ${renderReportImages(report.images)}
             </div>
 

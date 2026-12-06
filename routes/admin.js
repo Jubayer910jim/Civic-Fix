@@ -69,6 +69,8 @@ async function getReport(id) {
                 ai.is_suspicious, ai.is_possible_duplicate, ai.possible_duplicate_report_id,
                 ai.explanation AS ai_explanation,
                 ai_institution.institution_name AS ai_suggested_institution_name,
+                resolution_note.resolution_note,
+                resolution_institution.institution_name AS resolution_institution_name,
                 IF(ai.suggestion_id IS NULL, 'not_analyzed', 'complete') AS ai_analysis_status
          FROM reports r
          LEFT JOIN users u ON u.user_id = r.user_id
@@ -78,6 +80,8 @@ async function getReport(id) {
              SELECT MAX(suggestion_id) FROM admin_ai_suggestions WHERE report_id = r.report_id
          )
          LEFT JOIN institutions ai_institution ON ai_institution.institution_id = ai.suggested_institution_id
+         LEFT JOIN institution_report_resolution_notes resolution_note ON resolution_note.report_id = r.report_id
+         LEFT JOIN institutions resolution_institution ON resolution_institution.institution_id = resolution_note.institution_id
          WHERE r.report_id = ? LIMIT 1`, [id]
     );
     return rows[0] || null;
@@ -95,6 +99,8 @@ router.get("/reports", async (req, res) => {
                     ai.is_suspicious, ai.is_possible_duplicate, ai.possible_duplicate_report_id,
                     ai.explanation AS ai_explanation,
                     ai_institution.institution_name AS ai_suggested_institution_name,
+                    resolution_note.resolution_note,
+                    resolution_institution.institution_name AS resolution_institution_name,
                     IF(ai.suggestion_id IS NULL, 'not_analyzed', 'complete') AS ai_analysis_status
              FROM reports r LEFT JOIN users u ON u.user_id = r.user_id
              LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id
@@ -102,6 +108,8 @@ router.get("/reports", async (req, res) => {
              LEFT JOIN admin_ai_suggestions ai ON ai.suggestion_id = (
                  SELECT MAX(suggestion_id) FROM admin_ai_suggestions WHERE report_id = r.report_id
              ) LEFT JOIN institutions ai_institution ON ai_institution.institution_id = ai.suggested_institution_id
+             LEFT JOIN institution_report_resolution_notes resolution_note ON resolution_note.report_id = r.report_id
+             LEFT JOIN institutions resolution_institution ON resolution_institution.institution_id = resolution_note.institution_id
              ORDER BY r.created_at DESC, r.report_id DESC LIMIT 500`
         );
         if (reports.length) {

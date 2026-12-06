@@ -32,6 +32,7 @@ const translations = {
         scheduleSaved: "Schedule saved. The citizen and administrators were notified.", scheduleError: "Unable to save the work schedule.",
         scheduledPeriod: "Scheduled work", overdue: "Work is overdue", delayExplanation: "Progress or delay explanation", explanationPlaceholder: "Explain the current progress or why work is delayed…",
         postUpdate: "Post update", explanationPosted: "Update posted and shared with the citizen and administrators.", explanationError: "Unable to post the explanation.",
+        resolutionNote: "Resolution note", resolutionNoteHelp: "Explain the work completed and how the case was resolved. This note is visible to the citizen and administrators.", saveResolutionNote: "Save resolution note", resolutionNoteSaved: "Resolution note saved and shared with the citizen and admins.",
         askAdministrator: "Ask an administrator to link this account to an institution.",
         pending: "Awaiting action", closed: "Closed", rejected: "Rejected", priorityColon: "Priority:",
         inbox: "Inbox", notifications: "Notifications", directMessages: "DIRECT MESSAGES", inboxDescription: "Message registered citizens, administrators and other institution users.",
@@ -62,6 +63,7 @@ const translations = {
         scheduleSaved: "সময়সূচি সংরক্ষিত হয়েছে। নাগরিক ও প্রশাসকদের জানানো হয়েছে।", scheduleError: "কাজের সময়সূচি সংরক্ষণ করা যায়নি।",
         scheduledPeriod: "নির্ধারিত কাজ", overdue: "কাজের সময়সীমা পেরিয়েছে", delayExplanation: "অগ্রগতি বা বিলম্বের ব্যাখ্যা", explanationPlaceholder: "বর্তমান অগ্রগতি বা কাজ দেরি হওয়ার কারণ লিখুন…",
         postUpdate: "আপডেট দিন", explanationPosted: "আপডেটটি নাগরিক ও প্রশাসকদের জানানো হয়েছে।", explanationError: "ব্যাখ্যাটি পাঠানো যায়নি।",
+        resolutionNote: "সমাধান নোট", resolutionNoteHelp: "সম্পন্ন কাজ এবং কীভাবে সমস্যাটির সমাধান হয়েছে তা লিখুন। নাগরিক ও প্রশাসকেরা এই নোট দেখতে পাবেন।", saveResolutionNote: "সমাধান নোট সংরক্ষণ করুন", resolutionNoteSaved: "সমাধান নোট সংরক্ষণ করে নাগরিক ও প্রশাসকদের জানানো হয়েছে।",
         askAdministrator: "এই অ্যাকাউন্টটি কোনো প্রতিষ্ঠানের সঙ্গে যুক্ত করতে প্রশাসকের সঙ্গে যোগাযোগ করুন।",
         pending: "কাজ শুরু হয়নি", closed: "বন্ধ", rejected: "বাতিল", priorityColon: "অগ্রাধিকার:",
         inbox: "ইনবক্স", notifications: "নোটিফিকেশন", directMessages: "সরাসরি বার্তা", inboxDescription: "নিবন্ধিত নাগরিক, প্রশাসক ও অন্য প্রতিষ্ঠানের ব্যবহারকারীদের বার্তা পাঠান।",
@@ -360,6 +362,7 @@ function renderReports() {
                 <div class="report-meta"><span>${escapeHTML(t("reportedBy"))} <strong>${escapeHTML(report.citizen_name || t("citizen"))}</strong></span>${report.priority ? `<span>${escapeHTML(t("priorityColon"))} <strong>${escapeHTML(report.priority)}</strong></span>` : ""}<span>${escapeHTML(t("submitted"))} ${escapeHTML(formatDateTime(report.created_at))}</span></div>
                 ${mapUrl ? `<a class="report-location-link" href="${escapeHTML(mapUrl)}" target="_blank" rel="noopener noreferrer">⌖ ${escapeHTML(report.location_address || t("reportLocation"))} · ${escapeHTML(t("reportLocation"))}</a>` : `<p class="report-location-link">⌖ ${escapeHTML(report.location_address || t("locationMissing"))}</p>`}
                 ${scheduleStart && scheduleEnd ? `<section class="institution-work-schedule ${Number(report.work_overdue) ? "is-overdue" : ""}"><strong>${escapeHTML(t("scheduledPeriod"))}: ${escapeHTML(scheduleStart)} – ${escapeHTML(scheduleEnd)}</strong>${Number(report.work_overdue) ? `<span>${escapeHTML(t("overdue"))}</span>` : ""}</section>` : ""}
+                ${report.resolution_note ? `<section class="institution-resolution-note"><strong>${escapeHTML(t("resolutionNote"))}</strong><p>${escapeHTML(report.resolution_note)}</p></section>` : ""}
                 ${images ? `<div class="report-images">${images}</div>` : ""}
                 ${canUpdate ? `<form class="institution-schedule-form" data-schedule-form data-report-id="${id}">
                     <strong>${escapeHTML(t("workSchedule"))}</strong>
@@ -370,6 +373,10 @@ function renderReports() {
                 ${canUpdate && Number(report.work_overdue) ? `<form class="institution-explanation-form" data-explanation-form data-report-id="${id}">
                     <label>${escapeHTML(t("delayExplanation"))}<textarea name="comment" maxlength="1000" required placeholder="${escapeHTML(t("explanationPlaceholder"))}"></textarea></label>
                     <button type="submit">${escapeHTML(t("postUpdate"))}</button>
+                </form>` : ""}
+                ${["resolved", "closed"].includes(key) ? `<form class="institution-resolution-form" data-resolution-form data-report-id="${id}">
+                    <label>${escapeHTML(t("resolutionNote"))}<small>${escapeHTML(t("resolutionNoteHelp"))}</small><textarea name="resolution_note" maxlength="3000" required>${escapeHTML(report.resolution_note || "")}</textarea></label>
+                    <button type="submit">${escapeHTML(t("saveResolutionNote"))}</button>
                 </form>` : ""}
                 ${canUpdate ? `<div class="report-actions"><button type="button" data-report-status="in_progress" data-report-id="${id}"${key === "in_progress" ? " disabled" : ""}>${escapeHTML(t("markInProgress"))}</button><button type="button" class="resolve" data-report-status="resolved" data-report-id="${id}">${escapeHTML(t("markResolved"))}</button></div>` : ""}
             </div>
@@ -438,7 +445,8 @@ $("reportList").addEventListener("click", async event => {
 $("reportList").addEventListener("submit", async event => {
     const scheduleForm = event.target.closest("[data-schedule-form]");
     const explanationForm = event.target.closest("[data-explanation-form]");
-    const form = scheduleForm || explanationForm;
+    const resolutionForm = event.target.closest("[data-resolution-form]");
+    const form = scheduleForm || explanationForm || resolutionForm;
     if (!form) return;
     event.preventDefault();
     const button = form.querySelector('button[type="submit"]');
@@ -453,11 +461,16 @@ $("reportList").addEventListener("submit", async event => {
                 })
             });
             showToast(t("scheduleSaved"));
-        } else {
+        } else if (explanationForm) {
             await apiRequest(`/api/institution/reports/${Number(form.dataset.reportId)}/comments`, {
                 method: "POST", body: JSON.stringify({ comment: form.elements.comment.value })
             });
             showToast(t("explanationPosted"));
+        } else {
+            await apiRequest(`/api/institution/reports/${Number(form.dataset.reportId)}/resolution-note`, {
+                method: "PUT", body: JSON.stringify({ resolution_note: form.elements.resolution_note.value })
+            });
+            showToast(t("resolutionNoteSaved"));
         }
         await loadReports();
     } catch (error) {
