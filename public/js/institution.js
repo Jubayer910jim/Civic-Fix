@@ -495,7 +495,7 @@ $("reportList").addEventListener("submit", async event => {
 
 $("logoutButton").addEventListener("click", async () => {
     try { await apiRequest("/api/auth/logout", { method: "POST", body: "{}" }); }
-    finally { window.location.replace("/"); }
+    finally { window.location.replace("/login.html?role=institution"); }
 });
 
 $("menuButton").addEventListener("click", () => {
