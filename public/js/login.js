@@ -38,6 +38,18 @@ const loginTranslations = {
         enterPhone: "Please enter your phone number.", enterEmail: "Please enter your email address.", enterPassword: "Please enter your password.",
         loginFailed: "Login failed. Check your details and try again.", googleCredential: "Google did not return a sign-in credential.", googleFailed: "Google sign-in failed.",
         otpInvalid: "Enter the 6-digit code from your email.", otpVerify: "Could not verify the code.", otpVerified: "Code verified. Redirecting...", otpResend: "Could not resend the code.",
+        forgotLink: "Forgot Password?", backLogin: "← Back to Login", forgotTitle: "Reset your password",
+        forgotIntro: "Enter the email address registered to your citizen account. We’ll send a one-time code if it matches an active account.",
+        registeredEmail: "Registered email address", sendOtp: "Send OTP", otpSent: "If an active citizen account matches that email, a code will be sent.",
+        resetOtpTitle: "Verify your reset code", resetOtpLead: "A 6-digit code was sent to", codeExpiresIn: "Code expires in", otpExpired: "Code expired",
+        resetOtpLabel: "6-digit code", resetOtpPlaceholder: "Enter the code", verifyCode: "Verify code", resendOtp: "Resend OTP",
+        resendOtpWait: "Resend OTP in", differentEmail: "Use a different email", newPasswordTitle: "Create a new password",
+        newPasswordIntro: "Choose a password with at least 10 characters, including a letter and a number.", newPassword: "New password",
+        confirmNewPassword: "Confirm new password", resetPassword: "Reset Password", resetSuccessTitle: "Password reset complete",
+        resetSuccess: "Your password has been successfully reset!", emailRequired: "Enter a valid email address.", resetOtpInvalid: "Enter the 6-digit code from your email.",
+        resetPasswordStrength: "Use 10–128 characters with at least one letter and one number.", resetPasswordMismatch: "The passwords do not match.",
+        resetRequestError: "Unable to request a reset code. Please try again.", resetVerifyError: "Unable to verify the code. Check it and try again.",
+        resetCompleteError: "Unable to reset your password. Please request a new code and try again.",
         language: "বাংলা"
     },
     bn: {
@@ -60,6 +72,19 @@ const loginTranslations = {
         enterPhone: "আপনার ফোন নম্বর লিখুন।", enterEmail: "আপনার ইমেইল ঠিকানা লিখুন।", enterPassword: "আপনার পাসওয়ার্ড লিখুন।",
         loginFailed: "লগইন ব্যর্থ হয়েছে। তথ্য যাচাই করে আবার চেষ্টা করুন।", googleCredential: "Google থেকে লগইন তথ্য পাওয়া যায়নি।", googleFailed: "Google দিয়ে লগইন ব্যর্থ হয়েছে।",
         otpInvalid: "ইমেইলে পাওয়া ৬ সংখ্যার কোডটি লিখুন।", otpVerify: "কোড যাচাই করা যায়নি।", otpVerified: "কোড যাচাই হয়েছে। পৃষ্ঠায় নেওয়া হচ্ছে...", otpResend: "কোড আবার পাঠানো যায়নি।",
+        forgotLink: "পাসওয়ার্ড ভুলে গেছেন?", backLogin: "← লগইনে ফিরে যান", forgotTitle: "পাসওয়ার্ড রিসেট করুন",
+        forgotIntro: "আপনার নাগরিক অ্যাকাউন্টে নিবন্ধিত ইমেইল ঠিকানা লিখুন। সক্রিয় অ্যাকাউন্ট থাকলে সেখানে একবার ব্যবহারযোগ্য কোড পাঠানো হবে।",
+        registeredEmail: "নিবন্ধিত ইমেইল ঠিকানা", sendOtp: "OTP পাঠান", otpSent: "এই ইমেইলে সক্রিয় নাগরিক অ্যাকাউন্ট থাকলে একটি কোড পাঠানো হবে।",
+        resetOtpTitle: "রিসেট কোড যাচাই করুন", resetOtpLead: "৬ সংখ্যার কোড পাঠানো হয়েছে", codeExpiresIn: "কোডের মেয়াদ শেষ হবে",
+        otpExpired: "কোডের মেয়াদ শেষ হয়েছে", resetOtpLabel: "৬ সংখ্যার কোড", resetOtpPlaceholder: "কোডটি লিখুন", verifyCode: "কোড যাচাই করুন",
+        resendOtp: "OTP আবার পাঠান", resendOtpWait: "OTP আবার পাঠানো যাবে", differentEmail: "অন্য ইমেইল ব্যবহার করুন",
+        newPasswordTitle: "নতুন পাসওয়ার্ড তৈরি করুন", newPasswordIntro: "কমপক্ষে ১০ অক্ষরের পাসওয়ার্ড দিন, যাতে অন্তত একটি বর্ণ ও একটি সংখ্যা থাকে।",
+        newPassword: "নতুন পাসওয়ার্ড", confirmNewPassword: "নতুন পাসওয়ার্ড নিশ্চিত করুন", resetPassword: "পাসওয়ার্ড রিসেট করুন",
+        resetSuccessTitle: "পাসওয়ার্ড রিসেট সম্পন্ন", resetSuccess: "আপনার পাসওয়ার্ড সফলভাবে রিসেট হয়েছে!",
+        emailRequired: "সঠিক ইমেইল ঠিকানা লিখুন।", resetOtpInvalid: "ইমেইলে পাঠানো ৬ সংখ্যার কোডটি লিখুন।",
+        resetPasswordStrength: "১০–১২৮ অক্ষরের পাসওয়ার্ড দিন, যাতে অন্তত একটি বর্ণ ও একটি সংখ্যা থাকে।",
+        resetPasswordMismatch: "দুটি পাসওয়ার্ড মেলেনি।", resetRequestError: "রিসেট কোডের অনুরোধ করা যায়নি। আবার চেষ্টা করুন।",
+        resetVerifyError: "কোড যাচাই করা যায়নি। কোডটি দেখে আবার চেষ্টা করুন।", resetCompleteError: "পাসওয়ার্ড রিসেট করা যায়নি। নতুন কোড চেয়ে আবার চেষ্টা করুন।",
         language: "English"
     }
 };
@@ -78,6 +103,21 @@ const loginOtpMessage = document.getElementById("loginOtpMessage");
 const loginOtpDestination = document.getElementById("loginOtpDestination");
 const verifyLoginOtpButton = document.getElementById("verifyLoginOtpButton");
 const resendLoginOtpButton = document.getElementById("resendLoginOtpButton");
+const forgotPasswordLink = document.getElementById("forgotPasswordLink");
+const forgotPasswordView = document.getElementById("forgotPasswordView");
+const forgotPasswordRequestForm = document.getElementById("forgotPasswordRequestForm");
+const forgotPasswordOtpForm = document.getElementById("forgotPasswordOtpForm");
+const newPasswordForm = document.getElementById("newPasswordForm");
+const forgotPasswordEmail = document.getElementById("forgotPasswordEmail");
+const forgotPasswordOtp = document.getElementById("forgotPasswordOtp");
+const forgotOtpMessage = document.getElementById("forgotOtpMessage");
+const forgotPasswordMessage = document.getElementById("forgotPasswordMessage");
+const newPasswordMessage = document.getElementById("newPasswordMessage");
+const resendPasswordResetOtpButton = document.getElementById("resendPasswordResetOtpButton");
+let passwordResetEmail = "";
+let forgotOtpExpiresAt = 0;
+let forgotOtpResendAt = 0;
+let forgotOtpCountdownTimer = null;
 
 const passwordInput =
     document.getElementById("password");
@@ -355,6 +395,33 @@ function applyLoginLanguage() {
     prompt.hidden = selectedRole !== "citizen";
     prompt.firstChild.textContent = `${t("newHere")} `;
     prompt.querySelector("a").textContent = t("create");
+    forgotPasswordLink.hidden = selectedRole !== "citizen";
+    forgotPasswordLink.textContent = t("forgotLink");
+    document.getElementById("forgotBackToLogin").textContent = t("backLogin");
+    document.getElementById("forgotPasswordTitle").textContent = t("forgotTitle");
+    document.getElementById("forgotPasswordIntro").textContent = t("forgotIntro");
+    document.getElementById("forgotPasswordEmailLabel").textContent = t("registeredEmail");
+    document.getElementById("sendPasswordResetOtpButton").textContent = t("sendOtp");
+    document.getElementById("forgotOtpTitle").textContent = t("resetOtpTitle");
+    document.getElementById("forgotOtpLead").replaceChildren(document.createTextNode(`${t("resetOtpLead")} `), document.getElementById("forgotOtpDestination"), document.createTextNode("."));
+    document.getElementById("forgotOtpCountdownLabel").textContent = t("codeExpiresIn");
+    document.getElementById("forgotPasswordOtpLabel").textContent = t("resetOtpLabel");
+    document.getElementById("forgotPasswordOtp").placeholder = t("resetOtpPlaceholder");
+    document.getElementById("verifyPasswordResetOtpButton").textContent = t("verifyCode");
+    document.getElementById("changePasswordResetEmail").textContent = t("differentEmail");
+    document.getElementById("newPasswordTitle").textContent = t("newPasswordTitle");
+    document.getElementById("newPasswordIntro").textContent = t("newPasswordIntro");
+    document.getElementById("newPasswordLabel").textContent = t("newPassword");
+    document.getElementById("confirmNewPasswordLabel").textContent = t("confirmNewPassword");
+    document.getElementById("resetPasswordButton").textContent = t("resetPassword");
+    document.getElementById("passwordResetSuccessTitle").textContent = t("resetSuccessTitle");
+    document.getElementById("passwordResetSuccessMessage").textContent = t("resetSuccess");
+    document.getElementById("forgotSuccessBackToLogin").textContent = t("backLogin");
+    ["toggleNewPassword", "toggleConfirmNewPassword"].forEach(id => {
+        const button = document.getElementById(id);
+        button.setAttribute("aria-label", button.previousElementSibling.type === "password" ? t("showPassword") : t("hidePassword"));
+    });
+    updateForgotOtpCountdown();
     const roleText = selectedRole === "admin" ? "admin" : selectedRole === "authority" ? "authority" : selectedRole === "institution" ? "institution" : "citizen";
     portalTag.textContent = t(`${roleText}Tag`);
     portalTitle.textContent = t(`${roleText}Title`);
@@ -378,6 +445,193 @@ document.getElementById("languageToggle").addEventListener("click", () => {
     applyLoginLanguage();
 });
 applyLoginLanguage();
+
+
+function setForgotPasswordStep(step) {
+    forgotPasswordView.querySelectorAll("[data-forgot-step]").forEach(panel => panel.hidden = panel.dataset.forgotStep !== step);
+    document.getElementById("forgotBackToLogin").hidden = step === "success";
+}
+
+function showForgotFlowMessage(element, message, type = "error") {
+    element.textContent = message;
+    element.className = `login-message show ${type}`;
+}
+
+function maskEmailAddress(email) {
+    const [name, domain] = String(email || "").split("@");
+    return name && domain ? `${name[0]}${"•".repeat(Math.min(Math.max(name.length - 1, 3), 8))}@${domain}` : email;
+}
+
+function updateForgotOtpCountdown() {
+    if (!resendPasswordResetOtpButton) return;
+    const now = Date.now();
+    const expiresIn = Math.max(0, Math.ceil((forgotOtpExpiresAt - now) / 1000));
+    const resendIn = Math.max(0, Math.ceil((forgotOtpResendAt - now) / 1000));
+    const displaySeconds = seconds => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+    document.getElementById("forgotOtpCountdown").textContent = expiresIn ? displaySeconds(expiresIn) : t("otpExpired");
+    resendPasswordResetOtpButton.disabled = resendIn > 0;
+    resendPasswordResetOtpButton.textContent = resendIn > 0 ? `${t("resendOtpWait")} ${resendIn}s` : t("resendOtp");
+    document.getElementById("verifyPasswordResetOtpButton").disabled = expiresIn === 0;
+}
+
+function startForgotOtpCountdown(expiresInSeconds = 300, resendInSeconds = 60) {
+    window.clearInterval(forgotOtpCountdownTimer);
+    forgotOtpExpiresAt = Date.now() + Math.max(1, Number(expiresInSeconds) || 300) * 1000;
+    forgotOtpResendAt = Date.now() + Math.max(0, Number(resendInSeconds) || 0) * 1000;
+    updateForgotOtpCountdown();
+    forgotOtpCountdownTimer = window.setInterval(updateForgotOtpCountdown, 1000);
+}
+
+function showLoginAfterPasswordReset() {
+    window.clearInterval(forgotOtpCountdownTimer);
+    forgotPasswordView.hidden = true;
+    loginForm.hidden = false;
+    loginOtpView.hidden = true;
+    googleLoginSection.hidden = selectedRole !== "citizen";
+    document.getElementById("loginNote").hidden = false;
+    document.getElementById("loginRegisterPrompt").hidden = selectedRole !== "citizen";
+    forgotPasswordLink.hidden = selectedRole !== "citizen";
+    if (passwordResetEmail) {
+        setLoginMethod("email");
+        emailInput.value = passwordResetEmail;
+    }
+    passwordInput.value = "";
+    passwordInput.focus();
+}
+
+forgotPasswordLink.addEventListener("click", () => {
+    if (selectedRole !== "citizen") return;
+    passwordResetEmail = loginMethod === "email" ? emailInput.value.trim() : "";
+    forgotPasswordEmail.value = passwordResetEmail;
+    loginForm.hidden = true;
+    googleLoginSection.hidden = true;
+    loginOtpView.hidden = true;
+    document.getElementById("loginNote").hidden = true;
+    document.getElementById("loginRegisterPrompt").hidden = true;
+    forgotPasswordView.hidden = false;
+    setForgotPasswordStep("request");
+    forgotPasswordMessage.className = "login-message";
+    forgotPasswordEmail.focus();
+});
+
+document.getElementById("forgotBackToLogin").addEventListener("click", showLoginAfterPasswordReset);
+document.getElementById("forgotSuccessBackToLogin").addEventListener("click", showLoginAfterPasswordReset);
+document.getElementById("changePasswordResetEmail").addEventListener("click", () => {
+    forgotPasswordEmail.value = passwordResetEmail;
+    forgotOtpMessage.className = "login-message";
+    setForgotPasswordStep("request");
+    forgotPasswordEmail.focus();
+});
+
+forgotPasswordRequestForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const email = forgotPasswordEmail.value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        showForgotFlowMessage(forgotPasswordMessage, t("emailRequired"));
+        forgotPasswordEmail.focus();
+        return;
+    }
+    const button = document.getElementById("sendPasswordResetOtpButton");
+    button.disabled = true;
+    forgotPasswordMessage.className = "login-message";
+    try {
+        const response = await fetch("/api/auth/password-reset/request", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ email }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || t("resetRequestError"));
+        passwordResetEmail = email;
+        document.getElementById("forgotOtpDestination").textContent = maskEmailAddress(email);
+        forgotPasswordOtp.value = "";
+        showForgotFlowMessage(forgotOtpMessage, t("otpSent"), "success");
+        setForgotPasswordStep("otp");
+        startForgotOtpCountdown(data.expiresInSeconds, data.resendInSeconds);
+        forgotPasswordOtp.focus();
+    } catch (error) {
+        showForgotFlowMessage(forgotPasswordMessage, currentLanguage === "bn" ? t("resetRequestError") : (error.message || t("resetRequestError")));
+    } finally { button.disabled = false; }
+});
+
+resendPasswordResetOtpButton.addEventListener("click", async () => {
+    if (resendPasswordResetOtpButton.disabled || !passwordResetEmail) return;
+    resendPasswordResetOtpButton.disabled = true;
+    try {
+        const response = await fetch("/api/auth/password-reset/request", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ email: passwordResetEmail }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || t("resetRequestError"));
+        forgotPasswordOtp.value = "";
+        showForgotFlowMessage(forgotOtpMessage, t("otpSent"), "success");
+        startForgotOtpCountdown(data.expiresInSeconds, data.resendInSeconds);
+        forgotPasswordOtp.focus();
+    } catch (error) {
+        showForgotFlowMessage(forgotOtpMessage, currentLanguage === "bn" ? t("resetRequestError") : (error.message || t("resetRequestError")));
+        updateForgotOtpCountdown();
+    }
+});
+
+forgotPasswordOtpForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const otp = forgotPasswordOtp.value.trim();
+    if (!/^[0-9]{6}$/.test(otp)) {
+        showForgotFlowMessage(forgotOtpMessage, t("resetOtpInvalid"));
+        forgotPasswordOtp.focus();
+        return;
+    }
+    const button = document.getElementById("verifyPasswordResetOtpButton");
+    button.disabled = true;
+    try {
+        const response = await fetch("/api/auth/password-reset/verify", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ otp }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || t("resetVerifyError"));
+        window.clearInterval(forgotOtpCountdownTimer);
+        newPasswordMessage.className = "login-message";
+        setForgotPasswordStep("password");
+        document.getElementById("newPassword").focus();
+    } catch (error) {
+        showForgotFlowMessage(forgotOtpMessage, currentLanguage === "bn" ? t("resetVerifyError") : (error.message || t("resetVerifyError")));
+    } finally { button.disabled = Date.now() >= forgotOtpExpiresAt; }
+});
+
+function toggleResetPasswordVisibility(inputId, button) {
+    const input = document.getElementById(inputId);
+    input.type = input.type === "password" ? "text" : "password";
+    button.textContent = input.type === "password" ? "👁" : "🙈";
+    button.setAttribute("aria-label", input.type === "password" ? t("showPassword") : t("hidePassword"));
+}
+document.getElementById("toggleNewPassword").addEventListener("click", event => toggleResetPasswordVisibility("newPassword", event.currentTarget));
+document.getElementById("toggleConfirmNewPassword").addEventListener("click", event => toggleResetPasswordVisibility("confirmNewPassword", event.currentTarget));
+
+newPasswordForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const password = document.getElementById("newPassword").value;
+    const confirmPassword = document.getElementById("confirmNewPassword").value;
+    if (password.length < 10 || password.length > 128 || !/\p{L}/u.test(password) || !/\p{N}/u.test(password)) {
+        showForgotFlowMessage(newPasswordMessage, t("resetPasswordStrength"));
+        return;
+    }
+    if (password !== confirmPassword) {
+        showForgotFlowMessage(newPasswordMessage, t("resetPasswordMismatch"));
+        document.getElementById("confirmNewPassword").focus();
+        return;
+    }
+    const button = document.getElementById("resetPasswordButton");
+    button.disabled = true;
+    try {
+        const response = await fetch("/api/auth/password-reset/complete", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ password, confirmPassword }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || t("resetCompleteError"));
+        newPasswordForm.reset();
+        ["newPassword", "confirmNewPassword"].forEach(id => {
+            const input = document.getElementById(id);
+            const button = document.getElementById(id === "newPassword" ? "toggleNewPassword" : "toggleConfirmNewPassword");
+            input.type = "password";
+            button.textContent = "👁";
+            button.setAttribute("aria-label", t("showPassword"));
+        });
+        setForgotPasswordStep("success");
+        document.getElementById("forgotSuccessBackToLogin").focus();
+    } catch (error) {
+        showForgotFlowMessage(newPasswordMessage, currentLanguage === "bn" ? t("resetCompleteError") : (error.message || t("resetCompleteError")));
+    } finally { button.disabled = false; }
+});
 
 
 // ==========================================

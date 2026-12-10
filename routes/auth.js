@@ -11,6 +11,7 @@ const router = express.Router();
 const OTP_EXPIRY_MINUTES = 5;
 const OTP_RESEND_WAIT_SECONDS = 60;
 const MAX_OTP_ATTEMPTS = 5;
+const PASSWORD_RESET_TOKEN_MINUTES = 15;
 
 // Gmail SMTP transporter
 function createEmailTransporter() {
@@ -84,9 +85,35 @@ async function sendGoogleLoginEmail(email, otp) {
     });
 }
 
+async function sendPasswordResetEmail(email, otp) {
+    const transporter = createEmailTransporter();
+    await transporter.sendMail({
+        from: `"Civic Fix" <${process.env.EMAIL_USER}>`,
+        to: email,
+        subject: "Reset your Civic Fix password",
+        text: `Your Civic Fix password reset code is ${otp}. It expires in ${OTP_EXPIRY_MINUTES} minutes. Enter it on the password recovery page to choose a new password. Never share this code with anyone. If you did not request a password reset, ignore this email.`,
+        html: `
+            <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:25px;color:#18332b">
+                <h2 style="color:#087b50">Reset your Civic Fix password</h2>
+                <p>Use this one-time code to continue recovering your Civic Fix account:</p>
+                <div style="font-size:32px;font-weight:bold;letter-spacing:8px;padding:18px;background:#f0f7f3;text-align:center;border-radius:10px">${otp}</div>
+                <p>This code expires in ${OTP_EXPIRY_MINUTES} minutes and can only be used once.</p>
+                <p>Enter the code on the password recovery page to create a new password.</p>
+                <p><strong>Never share this code.</strong> Civic Fix will never ask you to send it to anyone.</p>
+                <p>If you did not request this reset, ignore this email. Your password will not change.</p>
+                <p>— Civic Fix Team</p>
+            </div>
+        `
+    });
+}
+
 // Generate a cryptographically random six-digit OTP
 function generateOTP() {
     return crypto.randomInt(100000, 1000000).toString();
+}
+
+function saveSession(req) {
+    return new Promise((resolve, reject) => req.session.save(error => error ? reject(error) : resolve()));
 }
 
 // Save OTP hash in database
@@ -100,6 +127,229 @@ async function saveOTP(connection, userId, otp) {
         [userId, otpHash, OTP_EXPIRY_MINUTES]
     );
 }
+
+// Password-reset OTPs use their own table and session state. They cannot be
+// consumed by the Google sign-in or registration verification routes.
+router.post("/password-reset/request", async (req, res) => {
+    const genericResponse = () => res.status(202).json({
+        success: true,
+        message: "If an active citizen account matches that email, a password reset code will be sent.",
+        expiresInSeconds: OTP_EXPIRY_MINUTES * 60,
+        resendInSeconds: OTP_RESEND_WAIT_SECONDS
+    });
+    let connection;
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+
+    try {
+        delete req.session.pendingPasswordReset;
+        delete req.session.passwordResetAuthorization;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return genericResponse();
+        }
+
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        const [users] = await connection.execute(
+            `SELECT user_id, email FROM users
+             WHERE email = ? AND role = 'citizen' AND account_status = 'active'
+             LIMIT 1 FOR UPDATE`,
+            [email]
+        );
+        if (!users.length) {
+            await connection.rollback();
+            return genericResponse();
+        }
+
+        const user = users[0];
+        const [recent] = await connection.execute(
+            `SELECT reset_id FROM citizen_password_resets
+             WHERE user_id = ? AND consumed_at IS NULL AND verified_at IS NULL
+               AND created_at > DATE_SUB(NOW(), INTERVAL ? SECOND)
+             ORDER BY created_at DESC LIMIT 1`,
+            [user.user_id, OTP_RESEND_WAIT_SECONDS]
+        );
+        if (recent.length) {
+            await connection.commit();
+            req.session.pendingPasswordReset = { userId: user.user_id, resetId: recent[0].reset_id };
+            await saveSession(req);
+            return genericResponse();
+        }
+
+        const otp = generateOTP();
+        const otpHash = await bcrypt.hash(otp, 10);
+        await connection.execute(
+            `UPDATE citizen_password_resets
+             SET consumed_at = COALESCE(consumed_at, NOW()), reset_token_hash = NULL, reset_token_expires_at = NULL
+             WHERE user_id = ? AND consumed_at IS NULL`,
+            [user.user_id]
+        );
+        const [insertResult] = await connection.execute(
+            `INSERT INTO citizen_password_resets (user_id, otp_hash, expires_at)
+             VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))`,
+            [user.user_id, otpHash, OTP_EXPIRY_MINUTES]
+        );
+        await connection.commit();
+
+        req.session.pendingPasswordReset = { userId: user.user_id, resetId: insertResult.insertId };
+        await saveSession(req);
+        try {
+            await sendPasswordResetEmail(user.email, otp);
+        } catch (emailError) {
+            await db.execute(
+                "UPDATE citizen_password_resets SET consumed_at = NOW() WHERE reset_id = ? AND consumed_at IS NULL",
+                [insertResult.insertId]
+            );
+            delete req.session.pendingPasswordReset;
+            await saveSession(req).catch(() => {});
+            console.error("Password reset email delivery failed:", emailError.code || "EMAIL_DELIVERY_ERROR");
+        }
+        return genericResponse();
+    } catch (error) {
+        if (connection) await connection.rollback().catch(() => {});
+        console.error("Password reset request failed:", error.code || error.message);
+        return res.status(500).json({ success: false, message: "Unable to process the password reset request." });
+    } finally {
+        if (connection) connection.release();
+    }
+});
+
+router.post("/password-reset/verify", async (req, res) => {
+    const pending = req.session.pendingPasswordReset;
+    const otp = typeof req.body?.otp === "string" ? req.body.otp.trim() : "";
+    if (!pending || !/^[0-9]{6}$/.test(otp)) {
+        return res.status(400).json({ success: false, message: "Enter the six-digit password reset code." });
+    }
+
+    let connection;
+    try {
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        const [rows] = await connection.execute(
+            `SELECT reset_id, otp_hash, expires_at, attempts
+             FROM citizen_password_resets
+             WHERE reset_id = ? AND user_id = ? AND consumed_at IS NULL AND verified_at IS NULL
+             LIMIT 1 FOR UPDATE`,
+            [pending.resetId, pending.userId]
+        );
+        if (!rows.length) {
+            await connection.rollback();
+            return res.status(400).json({ success: false, message: "That reset code is no longer active. Request a new code." });
+        }
+
+        const reset = rows[0];
+        if (new Date(reset.expires_at).getTime() <= Date.now()) {
+            await connection.execute("UPDATE citizen_password_resets SET consumed_at = NOW() WHERE reset_id = ?", [reset.reset_id]);
+            await connection.commit();
+            return res.status(400).json({ success: false, message: "That reset code has expired. Request a new code." });
+        }
+        if (reset.attempts >= MAX_OTP_ATTEMPTS) {
+            await connection.execute("UPDATE citizen_password_resets SET consumed_at = NOW() WHERE reset_id = ?", [reset.reset_id]);
+            await connection.commit();
+            return res.status(429).json({ success: false, message: "Too many incorrect attempts. Request a new code." });
+        }
+
+        if (!await bcrypt.compare(otp, reset.otp_hash)) {
+            const attempts = Number(reset.attempts) + 1;
+            await connection.execute(
+                "UPDATE citizen_password_resets SET attempts = ?, consumed_at = ? WHERE reset_id = ?",
+                [attempts, attempts >= MAX_OTP_ATTEMPTS ? new Date() : null, reset.reset_id]
+            );
+            await connection.commit();
+            return res.status(attempts >= MAX_OTP_ATTEMPTS ? 429 : 400).json({
+                success: false,
+                message: attempts >= MAX_OTP_ATTEMPTS ? "Too many incorrect attempts. Request a new code." : "That reset code is incorrect."
+            });
+        }
+
+        const resetToken = crypto.randomBytes(32).toString("hex");
+        const resetTokenHash = crypto.createHash("sha256").update(resetToken).digest("hex");
+        await connection.execute(
+            `UPDATE citizen_password_resets
+             SET verified_at = NOW(), reset_token_hash = ?,
+                 reset_token_expires_at = DATE_ADD(NOW(), INTERVAL ? MINUTE)
+             WHERE reset_id = ?`,
+            [resetTokenHash, PASSWORD_RESET_TOKEN_MINUTES, reset.reset_id]
+        );
+        await connection.commit();
+
+        req.session.passwordResetAuthorization = { userId: pending.userId, resetId: pending.resetId, token: resetToken };
+        delete req.session.pendingPasswordReset;
+        await saveSession(req);
+        return res.json({ success: true, message: "Code verified. You can now choose a new password." });
+    } catch (error) {
+        if (connection) await connection.rollback().catch(() => {});
+        console.error("Password reset code verification failed:", error.code || error.message);
+        return res.status(500).json({ success: false, message: "Unable to verify the reset code." });
+    } finally {
+        if (connection) connection.release();
+    }
+});
+
+router.post("/password-reset/complete", async (req, res) => {
+    const authorization = req.session.passwordResetAuthorization;
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    const confirmPassword = typeof req.body?.confirmPassword === "string" ? req.body.confirmPassword : "";
+    const passwordIsStrong = password.length >= 10 && password.length <= 128 && /\p{L}/u.test(password) && /\p{N}/u.test(password);
+    if (!passwordIsStrong) {
+        return res.status(400).json({ success: false, message: "Use 10–128 characters with at least one letter and one number." });
+    }
+    if (password !== confirmPassword) return res.status(400).json({ success: false, message: "The passwords do not match." });
+    if (!authorization?.token || !authorization?.userId || !authorization?.resetId) {
+        return res.status(403).json({ success: false, message: "Verify a password reset code before choosing a new password." });
+    }
+
+    let connection;
+    try {
+        const tokenHash = crypto.createHash("sha256").update(authorization.token).digest("hex");
+        const passwordHash = await bcrypt.hash(password, 12);
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        const [resets] = await connection.execute(
+            `SELECT reset_token_hash FROM citizen_password_resets
+             WHERE reset_id = ? AND user_id = ? AND verified_at IS NOT NULL
+               AND consumed_at IS NULL AND reset_token_expires_at > NOW()
+             LIMIT 1 FOR UPDATE`,
+            [authorization.resetId, authorization.userId]
+        );
+        const expectedHash = resets[0]?.reset_token_hash;
+        const hashMatches = typeof expectedHash === "string" && expectedHash.length === tokenHash.length &&
+            crypto.timingSafeEqual(Buffer.from(expectedHash), Buffer.from(tokenHash));
+        if (!hashMatches) {
+            await connection.rollback();
+            return res.status(403).json({ success: false, message: "Password reset authorization expired. Request a new code." });
+        }
+
+        const [users] = await connection.execute(
+            `SELECT user_id FROM users
+             WHERE user_id = ? AND role = 'citizen' AND account_status = 'active'
+             LIMIT 1 FOR UPDATE`,
+            [authorization.userId]
+        );
+        if (!users.length) {
+            await connection.rollback();
+            return res.status(403).json({ success: false, message: "This citizen account cannot reset its password." });
+        }
+        await connection.execute("UPDATE users SET password_hash = ? WHERE user_id = ?", [passwordHash, authorization.userId]);
+        await connection.execute(
+            `UPDATE citizen_password_resets
+             SET consumed_at = COALESCE(consumed_at, NOW()), reset_token_hash = NULL, reset_token_expires_at = NULL
+             WHERE user_id = ? AND consumed_at IS NULL`,
+            [authorization.userId]
+        );
+        await connection.commit();
+
+        delete req.session.passwordResetAuthorization;
+        delete req.session.pendingPasswordReset;
+        await saveSession(req);
+        return res.json({ success: true, message: "Your password has been successfully reset!" });
+    } catch (error) {
+        if (connection) await connection.rollback().catch(() => {});
+        console.error("Password reset completion failed:", error.code || error.message);
+        return res.status(500).json({ success: false, message: "Unable to reset your password. Please try again." });
+    } finally {
+        if (connection) connection.release();
+    }
+});
 
 // Save the pending registration in the user's session
 function savePendingSession(req, userId, email) {

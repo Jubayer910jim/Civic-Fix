@@ -367,6 +367,15 @@ input {
     margin-bottom: 17px;
 }
 
+.forgot-password-link { display:block; margin:9px 0 0 auto; padding:3px 0; border:0; background:transparent; color:var(--green-800); cursor:pointer; font:inherit; font-size:12px; font-weight:750; }
+.forgot-password-link:hover,.forgot-password-link:focus-visible,.forgot-secondary-button:hover,.forgot-secondary-button:focus-visible { text-decoration:underline; }
+.forgot-back-button,.forgot-secondary-button { padding:4px 0; border:0; background:transparent; color:var(--green-800); cursor:pointer; font:inherit; font-size:13px; font-weight:700; }
+.forgot-back-button { margin:0 0 18px; }
+.forgot-secondary-button { display:block; margin:10px auto 0; }
+.forgot-otp-countdown { margin:-9px 0 14px !important; color:var(--muted); font-size:12px !important; }
+.forgot-otp-countdown strong { color:var(--green-800); font-variant-numeric:tabular-nums; }
+.forgot-password-view[hidden],[data-forgot-step][hidden] { display:none !important; }
+
 .form-group label {
     display: block;
     margin-bottom: 8px;
