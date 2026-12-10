@@ -23,6 +23,7 @@ require("dotenv").config();
 
 const db = require("./config/db");
 const { enqueueReportAnalysis } = require("./services/reportAiAnalysis");
+const { ensureCitizenPointAwards, awardCitizenPointsForReport } = require("./services/citizenPointAwards");
 const { hasInstitutionKey, selectInstitutionRecipients } = require("./scripts/institutionAnnouncementRouting");
 const MySQLSessionStore = require("./config/sessionStore");
 const { configured: cloudImageStorageConfigured, uploadLocalImage, destroyImage, publicIdFromUrl } = require("./config/cloudinary");
@@ -2058,6 +2059,7 @@ app.patch("/api/institution/reports/:reportId/status", requireRole("institution"
         const account = await getInstitutionAccount(getLoggedInUserId(req));
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
         await ensureReportStatisticsSchema(db);
+        await ensureCitizenPointAwards(db);
         connection = await db.getConnection();
         await connection.beginTransaction();
         await initializeReportStatistics(connection);
@@ -2074,6 +2076,7 @@ app.patch("/api/institution/reports/:reportId/status", requireRole("institution"
             await connection.rollback();
             return res.status(404).json({ success: false, message: "Assigned report not found or it is closed." });
         }
+        await awardCitizenPointsForReport(connection, reportId);
         if (status === "resolved") await incrementFixedOnce(connection, reportId);
         const [[report]] = await connection.query("SELECT user_id, title FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
         if (report?.user_id) {
@@ -2676,6 +2679,7 @@ app.delete("/api/citizen/reports/:reportId", requireRole("citizen"), async (req,
     let connection;
     try {
         await ensureReportStatisticsSchema(db);
+        await ensureCitizenPointAwards(db);
         connection = await db.getConnection();
         await connection.beginTransaction();
         await initializeReportStatistics(connection);
@@ -3118,13 +3122,14 @@ app.get("/api/users/:userId/profile", requireLogin, async (req, res) => {
              FROM users WHERE user_id = ? AND account_status = 'active' LIMIT 1`, [userId]
         );
         if (!users.length) return res.status(404).json({ success: false, message: "User not found." });
+        await ensureCitizenPointAwards(db);
         const [stats] = await db.query("SELECT COUNT(*) AS report_count FROM reports WHERE user_id = ?", [userId]);
         const [reports] = await db.query(
             `SELECT report_id, title, category, location, status, created_at
              FROM reports WHERE user_id = ? ORDER BY created_at DESC LIMIT 20`, [userId]
         );
-        const [pointRows] = await db.query("SELECT COUNT(*) AS points FROM reports WHERE user_id = ? AND status IN ('in_progress', 'resolved')", [userId]);
-        return res.json({ success: true, profile: { ...users[0], report_count: Number(stats[0]?.report_count || 0), points: Number(pointRows[0]?.points || 0) * 10, reports } });
+        const [pointRows] = await db.query("SELECT COALESCE(SUM(points), 0) AS points FROM citizen_point_awards WHERE user_id = ?", [userId]);
+        return res.json({ success: true, profile: { ...users[0], report_count: Number(stats[0]?.report_count || 0), points: Number(pointRows[0]?.points || 0), reports } });
     } catch (error) {
         console.error("Public profile error:", error.message);
         return res.status(500).json({ success: false, message: "Unable to load this profile." });
@@ -3370,20 +3375,20 @@ app.get(
     async (req, res) => {
         try {
             const citizenId = getLoggedInUserId(req);
+            await ensureCitizenPointAwards(db);
             const [rows] = await db.query(`
                 SELECT
                     u.user_id,
                     u.full_name,
                     u.profile_image,
-                    COUNT(r.report_id) AS legitimate_reports
+                    COUNT(pa.report_id) AS legitimate_reports,
+                    COALESCE(SUM(pa.points), 0) AS points
                 FROM users u
-                LEFT JOIN reports r
-                    ON r.user_id = u.user_id
-                    AND r.status IN ('in_progress', 'resolved')
+                LEFT JOIN citizen_point_awards pa ON pa.user_id = u.user_id
                 WHERE u.role = 'citizen'
                     AND u.account_status = 'active'
                 GROUP BY u.user_id, u.full_name, u.profile_image
-                ORDER BY legitimate_reports DESC, u.full_name ASC, u.user_id ASC
+                ORDER BY points DESC, legitimate_reports DESC, u.full_name ASC, u.user_id ASC
             `);
 
             const leaderboard = rows.map((row, index) => {
@@ -3393,7 +3398,7 @@ app.get(
                     name: row.full_name || "Citizen",
                     profileImage: row.profile_image || null,
                     legitimateReports,
-                    points: legitimateReports * 10,
+                    points: Number(row.points || 0),
                     isCurrentUser: Number(row.user_id) === Number(citizenId)
                 };
             });

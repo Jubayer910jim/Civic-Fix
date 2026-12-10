@@ -421,7 +421,7 @@ function renderReports() {
                     <label>${escapeHTML(t("resolutionNote"))}<small>${escapeHTML(t("resolutionNoteHelp"))}</small><textarea name="resolution_note" maxlength="3000" required>${escapeHTML(report.resolution_note || "")}</textarea></label>
                     <button type="submit">${escapeHTML(t("saveResolutionNote"))}</button>
                 </form>` : ""}
-                ${canUpdate ? `<div class="report-actions"><button type="button" data-report-status="in_progress" data-report-id="${id}"${!hasSavedSchedule || key === "in_progress" ? " disabled aria-disabled=\"true\"" : ""}>${escapeHTML(t("markInProgress"))}</button><button type="button" class="resolve" data-report-status="resolved" data-report-id="${id}"${!hasSavedSchedule ? " disabled aria-disabled=\"true\"" : ""}>${escapeHTML(t("markResolved"))}</button></div>` : ""}
+                ${canUpdate ? `<div class="report-actions"><button type="button" data-report-status="in_progress" data-report-id="${id}"${key === "in_progress" ? " disabled" : ""}${!hasSavedSchedule ? ` title="${escapeHTML(t("scheduleRequired"))}"` : ""}>${escapeHTML(t("markInProgress"))}</button><button type="button" class="resolve" data-report-status="resolved" data-report-id="${id}"${!hasSavedSchedule ? ` title="${escapeHTML(t("scheduleRequired"))}"` : ""}>${escapeHTML(t("markResolved"))}</button></div>` : ""}
             </div>
         </details>`;
     }).join("");
@@ -513,7 +513,7 @@ $("reportList").addEventListener("click", async event => {
     if (!button) return;
     const report = reports.find(item => Number(item.report_id) === Number(button.dataset.reportId));
     if (!report?.schedule_start_date || !report?.schedule_end_date) {
-        showToast(t("scheduleRequired"));
+        window.alert(t("scheduleRequired"));
         return;
     }
     button.disabled = true;
