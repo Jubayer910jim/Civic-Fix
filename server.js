@@ -2950,6 +2950,71 @@ app.get(
     }
 );
 
+app.get("/api/citizen/reverse-geocode", requireRole("citizen"), async (req, res) => {
+    const latitude = Number(req.query.lat);
+    const longitude = Number(req.query.lon);
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+        return res.status(400).json({ success: false, message: "Valid latitude and longitude are required." });
+    }
+
+    const cacheKey = `reverse:${latitude.toFixed(4)},${longitude.toFixed(4)}`;
+    const cached = geocodeResultCache.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt < 30 * 24 * 60 * 60 * 1000) {
+        return res.json({ success: true, address: cached.place, cached: true });
+    }
+
+    let releaseQueue;
+    const previousRequest = geocodeRequestQueue;
+    geocodeRequestQueue = new Promise(resolve => { releaseQueue = resolve; });
+    await previousRequest;
+    try {
+        const primaryUrl = process.env.GEOCODER_URL || "https://nominatim.openstreetmap.org/search";
+        const fallbackUrl = process.env.GEOCODER_FALLBACK_URL || "https://photon.komoot.io/api/";
+        for (const baseUrl of [...new Set([primaryUrl, fallbackUrl])]) {
+            const waitMs = Math.max(0, 1100 - (Date.now() - lastGeocodeRequestAt));
+            if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+            lastGeocodeRequestAt = Date.now();
+            try {
+                const url = new URL(baseUrl);
+                const isPhoton = /photon\.komoot\.io$/i.test(url.hostname);
+                if (isPhoton) {
+                    url.pathname = `${url.pathname.replace(/\/$/, "")}/reverse`;
+                    url.searchParams.set("lat", String(latitude));
+                    url.searchParams.set("lon", String(longitude));
+                } else {
+                    url.searchParams.set("lat", String(latitude));
+                    url.searchParams.set("lon", String(longitude));
+                    url.searchParams.set("format", "jsonv2");
+                    url.searchParams.set("zoom", "18");
+                }
+                const response = await fetch(url, {
+                    headers: { Accept: "application/json", "User-Agent": "CivicFix/1.0 (citizen service request)" },
+                    signal: AbortSignal.timeout(9000)
+                });
+                if (!response.ok) continue;
+                const result = await response.json();
+                let address = typeof result?.display_name === "string" ? result.display_name : "";
+                if (!address && result?.features?.[0]?.properties) {
+                    const properties = result.features[0].properties;
+                    address = properties.label || [properties.name, properties.street, properties.city, properties.state, properties.country].filter(Boolean).join(", ");
+                }
+                if (address) {
+                    const value = address.slice(0, 300);
+                    if (geocodeResultCache.size >= 1000) geocodeResultCache.delete(geocodeResultCache.keys().next().value);
+                    geocodeResultCache.set(cacheKey, { place: value, cachedAt: Date.now() });
+                    return res.json({ success: true, address: value, cached: false });
+                }
+            } catch (error) {
+                console.error("Citizen reverse geocoder provider failed:", error.cause?.code || error.message);
+            }
+        }
+        return res.status(502).json({ success: false, message: "Could not find an address for your current location." });
+    } finally {
+        releaseQueue();
+    }
+});
+
 // Direct messages and public profile discovery for signed-in users.
 app.get("/api/messages/users", requireLogin, async (req, res) => {
     const search = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 80) : "";

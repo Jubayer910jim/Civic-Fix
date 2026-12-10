@@ -1768,7 +1768,7 @@ if ($("locationButton")) {
         );
 
         navigator.geolocation.getCurrentPosition(
-            position => {
+            async position => {
                 citizenCurrentLocation = {
                     latitude: position.coords.latitude,
                     longitude: position.coords.longitude
@@ -1781,16 +1781,35 @@ if ($("locationButton")) {
                     $("longitude").value = position.coords.longitude.toFixed(7);
                 }
 
-                button.disabled = false;
-                button.textContent = getCurrentText(
-                    "◎ Location added",
-                    "◎ অবস্থান যুক্ত হয়েছে"
-                );
-
-                showToast(getCurrentText(
-                    "Coordinates added. Please enter the address or area too.",
-                    "স্থানাঙ্ক যুক্ত হয়েছে। ঠিকানা বা এলাকার নামও লিখুন।"
-                ));
+                button.textContent = getCurrentText("Finding your address…", "আপনার ঠিকানা খোঁজা হচ্ছে…");
+                try {
+                    const params = new URLSearchParams({
+                        lat: position.coords.latitude.toFixed(6),
+                        lon: position.coords.longitude.toFixed(6)
+                    });
+                    const result = await apiRequest(`${API_URL}/reverse-geocode?${params.toString()}`);
+                    if (result.address && $("issueLocation")) {
+                        $("issueLocation").value = result.address;
+                        showToast(getCurrentText(
+                            "Your address and GPS location were added to the complaint.",
+                            "অভিযোগে আপনার ঠিকানা ও GPS অবস্থান যোগ করা হয়েছে।"
+                        ));
+                    } else {
+                        showToast(getCurrentText(
+                            "GPS location was added. Please enter the address or area manually.",
+                            "GPS অবস্থান যোগ হয়েছে। ঠিকানা বা এলাকার নাম লিখুন।"
+                        ));
+                    }
+                } catch (error) {
+                    console.warn("Current location reverse geocoding failed:", error.message);
+                    showToast(getCurrentText(
+                        "GPS location was added, but the address could not be found. Please enter it manually.",
+                        "GPS অবস্থান যোগ হয়েছে, তবে ঠিকানা খুঁজে পাওয়া যায়নি। নিজে লিখুন।"
+                    ));
+                } finally {
+                    button.disabled = false;
+                    button.textContent = getCurrentText("◎ Location added", "◎ অবস্থান যুক্ত হয়েছে");
+                }
             },
             error => {
                 button.disabled = false;
