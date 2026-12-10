@@ -23,6 +23,9 @@ let adminUserSearchTimer = null;
 let announcementSearchTimer = null;
 let adminCurrentUserId = null;
 let activeAdminConversationId = null;
+let adminNotificationPollTimer = null;
+let previousAdminUnreadCount = null;
+let adminNotificationCountRequestActive = false;
 
 
 /* ==========================================
@@ -129,6 +132,14 @@ function formatDate(dateValue) {
 
     });
 
+}
+
+function formatNotificationDateTime(dateValue) {
+    if (!dateValue) return "";
+    const date = new Date(dateValue);
+    if (Number.isNaN(date.getTime())) return "";
+    const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-BD";
+    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 
@@ -1519,6 +1530,7 @@ function navigateToAdminSection(targetId) {
         else link.removeAttribute("aria-current");
     });
     sidebar.classList.remove("open");
+    if (targetId === "admin-notifications") loadAdminNotifications();
 }
 
 document.addEventListener("click", event => {
@@ -1595,9 +1607,73 @@ async function loadAdminNotifications() {
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load notifications.");
         const items = data.notifications || [];
-        container.innerHTML = items.map(item => `<article class="admin-announcement-item ${item.is_read ? "" : "unread"}"><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix Admin")} · ${escapeHTML(formatDate(item.created_at))}</small>${item.is_read ? "" : `<button type="button" class="action-btn" data-admin-notification-read="${Number(item.announcement_id)}">Mark read</button>`}</article>`).join("") || '<p class="empty-state">No notifications for this account.</p>';
+        setAdminUnreadNotificationCount(data.unreadCount ?? items.filter(item => !item.is_read).length);
+        const markAllButton = document.getElementById("markAllAdminNotificationsRead");
+        if (markAllButton) markAllButton.hidden = Number(data.unreadCount ?? items.filter(item => !item.is_read).length) === 0;
+        container.innerHTML = items.map(item => `<article class="admin-announcement-item ${item.is_read ? "read" : "unread"}"><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix Admin")}</small><time class="admin-notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time>${item.is_read ? `<span class="admin-notification-read-label">Read</span>` : `<button type="button" class="action-btn" data-admin-notification-read="${Number(item.announcement_id)}">Mark read</button>`}</article>`).join("") || '<p class="empty-state">No notifications for this account.</p>';
     } catch (error) { container.textContent = error.message || "Unable to load notifications."; }
 }
+
+function setAdminUnreadNotificationCount(value) {
+    const count = Math.max(0, Number.parseInt(value, 10) || 0);
+    const badge = document.getElementById("adminNotificationBadge");
+    const increased = previousAdminUnreadCount !== null && count > previousAdminUnreadCount;
+    if (badge) {
+        badge.textContent = count > 99 ? "99+" : String(count);
+        badge.hidden = count === 0;
+        badge.setAttribute("aria-hidden", count === 0 ? "true" : "false");
+        badge.title = count ? `${count} unread notification${count === 1 ? "" : "s"}` : "";
+        if (increased && count > 0) {
+            badge.classList.remove("admin-notification-pop");
+            void badge.offsetWidth;
+            badge.classList.add("admin-notification-pop");
+        }
+    }
+    const link = document.querySelector('.nav-link[href="#admin-notifications"]');
+    if (link) link.setAttribute("aria-label", count ? `Notifications, ${count} unread` : "Notifications");
+    previousAdminUnreadCount = count;
+}
+
+async function refreshAdminUnreadNotificationCount() {
+    if (adminNotificationCountRequestActive) return;
+    adminNotificationCountRequestActive = true;
+    try {
+        const response = await fetch("/api/notifications/unread-count", { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to refresh notification count.");
+        setAdminUnreadNotificationCount(data.unreadCount);
+    } catch (error) {
+        console.warn("Unable to refresh admin unread notification count:", error.message);
+    } finally {
+        adminNotificationCountRequestActive = false;
+    }
+}
+
+function startAdminNotificationPolling() {
+    window.clearInterval(adminNotificationPollTimer);
+    refreshAdminUnreadNotificationCount();
+    adminNotificationPollTimer = window.setInterval(() => {
+        if (document.visibilityState === "visible") refreshAdminUnreadNotificationCount();
+    }, 30000);
+}
+
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshAdminUnreadNotificationCount();
+});
+
+document.getElementById("markAllAdminNotificationsRead")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+        const response = await fetch("/api/notifications/read-all", { method: "POST", headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to mark notifications as read.");
+        setAdminUnreadNotificationCount(0);
+        await loadAdminNotifications();
+    } catch (error) {
+        showToast(error.message || "Unable to mark notifications as read.", "error");
+    } finally { button.disabled = false; }
+});
 
 function displayUserName(user) { return user.full_name || user.username || `User #${user.user_id}`; }
 
@@ -1808,6 +1884,7 @@ async function initializeDashboard() {
 
     await loadReports();
     await Promise.all([loadInstitutions(), loadActivities(), loadDuplicateDashboard(), loadAdminAnnouncements(), loadAdminConversations(), loadAdminNotifications()]);
+    startAdminNotificationPolling();
     window.setInterval(() => {
         if (activeAdminConversationId) refreshAdminConversation();
         loadAdminConversations();

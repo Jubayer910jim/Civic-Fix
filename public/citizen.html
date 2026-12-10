@@ -78,7 +78,7 @@
                 <button class="nav-item" data-section="notifications">
                     <span class="nav-icon">♧</span>
                     <span data-en="Notifications" data-bn="নোটিফিকেশন">Notifications</span>
-                    <span class="notification-dot"></span>
+                    <span class="notification-badge sidebar-notification-badge" id="sidebarNotificationBadge" hidden aria-hidden="true"></span>
                 </button>
 
                 <button class="nav-item" data-section="leaderboard">
@@ -152,7 +152,7 @@
 
                     <button class="top-notification" data-section="notifications"
                             aria-label="Notifications">
-                        ♧<i></i>
+                        ♧<span class="notification-badge top-notification-badge" id="topNotificationBadge" hidden aria-hidden="true"></span>
                     </button>
 
                     <button type="button" class="profile-button" id="profileButton"
@@ -730,7 +730,7 @@
                 <!-- NOTIFICATIONS -->
                 <section class="page-section" id="section-notifications">
 
-                    <div class="page-title-row">
+                    <div class="page-title-row notification-title-row">
 
                         <div>
                             <div class="eyebrow">
@@ -749,6 +749,11 @@
                                 Updates about your reports will appear here.
                             </p>
                         </div>
+
+                        <button type="button" class="small-button mark-all-read-button" id="markAllNotificationsRead" hidden
+                                data-en="Mark all as read" data-bn="সব পড়া হয়েছে হিসেবে চিহ্নিত করুন">
+                            Mark all as read
+                        </button>
 
                     </div>
 

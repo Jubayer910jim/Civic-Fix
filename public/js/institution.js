@@ -11,6 +11,8 @@ let inboxSearchTimer = null;
 let inboxConversations = [];
 let institutionAnnouncements = [];
 let inboxRefreshTimer = null;
+let institutionUnreadNotificationCount = 0;
+let previousInstitutionUnreadCount = null;
 
 const translations = {
     en: {
@@ -28,7 +30,7 @@ const translations = {
         requestFailed: "The request could not be completed.", noFilteredReports: "No reports match these filters.", noAssignedReports: "No reports have been assigned to your institution yet.",
         reportEvidence: "Report evidence", untitled: "Untitled report", generalIssue: "General issue", locationMissing: "Location not given",
         noDescription: "No description provided.", reportedBy: "Reported by", citizen: "Citizen", priority: "Priority", submitted: "Submitted",
-        markInProgress: "Mark in progress", markResolved: "Mark resolved", tryAgain: "Try again", reportUpdated: "Report progress updated.",
+        markInProgress: "Mark in progress", markResolved: "Mark resolved", scheduleRequired: "Save the work schedule before updating this report.", tryAgain: "Try again", reportUpdated: "Report progress updated.",
         reportLocation: "Open report location", workSchedule: "Work schedule", plannedStart: "Planned start date", targetEnd: "Target completion date",
         scheduleSaved: "Schedule saved. The citizen and administrators were notified.", scheduleError: "Unable to save the work schedule.",
         scheduledPeriod: "Scheduled work", overdue: "Work is overdue", delayExplanation: "Progress or delay explanation", explanationPlaceholder: "Explain the current progress or why work is delayed…",
@@ -39,7 +41,7 @@ const translations = {
         inbox: "Inbox", notifications: "Notifications", announcements: "Announcements", announcementDescription: "Share service updates with citizens, admins and authorities.", announcementTitle: "Title", announcementTitlePlaceholder: "Short announcement title", announcementMessage: "Message", announcementMessagePlaceholder: "Write the update or announcement…", announcementAudience: "Send to", citizens: "Citizens", admins: "Admins", authorities: "Authorities", publishAnnouncement: "Publish announcement", sentAnnouncements: "Sent announcements", loadingAnnouncements: "Loading announcements…", noSentAnnouncements: "You have not published any announcements yet.", announcementPublished: "Announcement sent to the selected groups.", announcementError: "Unable to publish the announcement.", directMessages: "DIRECT MESSAGES", inboxDescription: "Message registered citizens, administrators and other institution users.",
         findPeople: "Find people", peopleSearchPlaceholder: "Search name or username…", conversations: "Conversations", loadingConversations: "Loading conversations…",
         chooseConversation: "Choose someone to start a conversation.", writeMessage: "Write a message…", send: "Send", updates: "UPDATES",
-        notificationDescription: "Official notifications from administrators and authorities appear here.", loadingNotifications: "Loading notifications…", noConversations: "No conversations yet.",
+        notificationDescription: "Official notifications from administrators and authorities appear here.", loadingNotifications: "Loading notifications…", markAllRead: "Mark all as read", markRead: "Mark read", read: "Read", unread: "Unread", unreadNotifications: "unread notifications", noConversations: "No conversations yet.",
         noSearchResults: "No registered users found.", searchPrompt: "Type at least 2 characters to search.", noNotifications: "You're all caught up.",
         noMessages: "No messages yet. Say hello!", messageSent: "Message sent.", conversationError: "Unable to load conversations.",
         messageError: "Unable to load messages.", sendError: "Unable to send message.", notificationFrom: "Message from", openChat: "Open conversation", searchError: "Unable to search users."
@@ -59,7 +61,7 @@ const translations = {
         requestFailed: "অনুরোধটি সম্পন্ন করা যায়নি।", noFilteredReports: "এই ফিল্টারে কোনো প্রতিবেদন মেলেনি।", noAssignedReports: "আপনার প্রতিষ্ঠানে এখনো কোনো প্রতিবেদন বরাদ্দ হয়নি।",
         reportEvidence: "প্রতিবেদনের ছবি", untitled: "শিরোনামহীন প্রতিবেদন", generalIssue: "সাধারণ সমস্যা", locationMissing: "অবস্থান দেওয়া হয়নি",
         noDescription: "কোনো বিবরণ দেওয়া হয়নি।", reportedBy: "প্রতিবেদনকারী", citizen: "নাগরিক", priority: "অগ্রাধিকার", submitted: "জমা হয়েছে",
-        markInProgress: "কাজ শুরু করুন", markResolved: "সমাধান চিহ্নিত করুন", tryAgain: "আবার চেষ্টা করুন", reportUpdated: "প্রতিবেদনের অগ্রগতি আপডেট হয়েছে।",
+        markInProgress: "কাজ শুরু করুন", markResolved: "সমাধান চিহ্নিত করুন", scheduleRequired: "প্রতিবেদনের অবস্থা পরিবর্তনের আগে কাজের সময়সূচি সংরক্ষণ করুন।", tryAgain: "আবার চেষ্টা করুন", reportUpdated: "প্রতিবেদনের অগ্রগতি আপডেট হয়েছে।",
         reportLocation: "প্রতিবেদনের অবস্থান খুলুন", workSchedule: "কাজের সময়সূচি", plannedStart: "কাজ শুরুর তারিখ", targetEnd: "সমাধানের লক্ষ্যমাত্রার তারিখ",
         scheduleSaved: "সময়সূচি সংরক্ষিত হয়েছে। নাগরিক ও প্রশাসকদের জানানো হয়েছে।", scheduleError: "কাজের সময়সূচি সংরক্ষণ করা যায়নি।",
         scheduledPeriod: "নির্ধারিত কাজ", overdue: "কাজের সময়সীমা পেরিয়েছে", delayExplanation: "অগ্রগতি বা বিলম্বের ব্যাখ্যা", explanationPlaceholder: "বর্তমান অগ্রগতি বা কাজ দেরি হওয়ার কারণ লিখুন…",
@@ -70,7 +72,7 @@ const translations = {
         inbox: "ইনবক্স", notifications: "নোটিফিকেশন", announcements: "ঘোষণা", announcementDescription: "নাগরিক, প্রশাসক ও কর্তৃপক্ষকে সেবার আপডেট জানান।", announcementTitle: "শিরোনাম", announcementTitlePlaceholder: "ঘোষণার সংক্ষিপ্ত শিরোনাম", announcementMessage: "বার্তা", announcementMessagePlaceholder: "আপডেট বা ঘোষণা লিখুন…", announcementAudience: "পাঠানো হবে", citizens: "নাগরিক", admins: "প্রশাসক", authorities: "কর্তৃপক্ষ", publishAnnouncement: "ঘোষণা প্রকাশ করুন", sentAnnouncements: "প্রকাশিত ঘোষণা", loadingAnnouncements: "ঘোষণা লোড হচ্ছে…", noSentAnnouncements: "আপনি এখনো কোনো ঘোষণা প্রকাশ করেননি।", announcementPublished: "নির্বাচিত গ্রুপগুলোতে ঘোষণা পাঠানো হয়েছে।", announcementError: "ঘোষণাটি প্রকাশ করা যায়নি।", directMessages: "সরাসরি বার্তা", inboxDescription: "নিবন্ধিত নাগরিক, প্রশাসক ও অন্য প্রতিষ্ঠানের ব্যবহারকারীদের বার্তা পাঠান।",
         findPeople: "ব্যবহারকারী খুঁজুন", peopleSearchPlaceholder: "নাম বা ইউজারনেম লিখুন…", conversations: "কথোপকথন", loadingConversations: "কথোপকথন লোড হচ্ছে…",
         chooseConversation: "কথোপকথন শুরু করতে কাউকে বেছে নিন।", writeMessage: "বার্তা লিখুন…", send: "পাঠান", updates: "আপডেট",
-        notificationDescription: "প্রশাসক ও কর্তৃপক্ষের আনুষ্ঠানিক নোটিফিকেশন এখানে দেখা যাবে।", loadingNotifications: "নোটিফিকেশন লোড হচ্ছে…", noConversations: "এখনো কোনো কথোপকথন নেই।",
+        notificationDescription: "প্রশাসক ও কর্তৃপক্ষের আনুষ্ঠানিক নোটিফিকেশন এখানে দেখা যাবে।", loadingNotifications: "নোটিফিকেশন লোড হচ্ছে…", markAllRead: "সবগুলো পঠিত হিসেবে চিহ্নিত করুন", markRead: "পঠিত হিসেবে চিহ্নিত করুন", read: "পঠিত", unread: "অপঠিত", unreadNotifications: "টি অপঠিত নোটিফিকেশন", noConversations: "এখনো কোনো কথোপকথন নেই।",
         noSearchResults: "কোনো নিবন্ধিত ব্যবহারকারী পাওয়া যায়নি।", searchPrompt: "খুঁজতে কমপক্ষে ২টি অক্ষর লিখুন।", noNotifications: "আপনি সব আপডেট দেখে ফেলেছেন।",
         noMessages: "কোনো বার্তা নেই। শুভেচ্ছা জানান!", messageSent: "বার্তা পাঠানো হয়েছে।", conversationError: "কথোপকথন লোড করা যায়নি।",
         messageError: "বার্তা লোড করা যায়নি।", sendError: "বার্তা পাঠানো যায়নি।", notificationFrom: "বার্তা পাঠিয়েছেন", openChat: "কথোপকথন খুলুন", searchError: "ব্যবহারকারী খোঁজা যায়নি।"
@@ -191,6 +193,13 @@ function formatDateTime(value) {
     });
 }
 
+function formatNotificationDateTime(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    const locale = currentLanguage === "bn" ? "bn-BD" : "en-GB";
+    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
+}
+
 function formatMessageTime(value) {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -244,25 +253,39 @@ function renderNotifications() {
     const incoming = inboxConversations.filter(message => Number(message.sender_id) !== Number(institutionProfile?.user_id));
     const officialNotifications = incoming.filter(message => ["admin", "authority", "institution"].includes(String(message.role || "").toLowerCase()));
     const inboxBadge = $("navInboxCount");
-    const announcementUnread = institutionAnnouncements.filter(item => !item.is_read).length;
     const notificationBadge = $("navNotificationCount");
     inboxBadge.textContent = String(incoming.length);
     inboxBadge.hidden = incoming.length === 0;
-    notificationBadge.textContent = String(officialNotifications.length + announcementUnread);
-    notificationBadge.hidden = officialNotifications.length + announcementUnread === 0;
+    const unreadCount = institutionUnreadNotificationCount;
+    const previousCount = previousInstitutionUnreadCount;
+    notificationBadge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+    notificationBadge.hidden = unreadCount === 0;
+    notificationBadge.setAttribute("aria-label", `${unreadCount} ${t("unreadNotifications")}`);
+    const markAllButton = $("markAllInstitutionNotificationsRead");
+    if (markAllButton) markAllButton.hidden = unreadCount === 0;
+    if (previousCount !== null && unreadCount > previousCount && unreadCount > 0) {
+        notificationBadge.classList.remove("notification-badge-pop");
+        void notificationBadge.offsetWidth;
+        notificationBadge.classList.add("notification-badge-pop");
+    }
+    previousInstitutionUnreadCount = unreadCount;
     if (!officialNotifications.length && !institutionAnnouncements.length) { target.innerHTML = `<div class="empty-state">${escapeHTML(t("noNotifications"))}</div>`; return; }
     const messagesHTML = officialNotifications.map(message => {
         const name = message.full_name || message.username || "User";
-        return `<article class="institution-notification">${messageAvatar(message)}<div><strong>${escapeHTML(t("notificationFrom"))} ${escapeHTML(name)}</strong><p>${escapeHTML(message.message_text || "")}</p><time>${escapeHTML(formatDateTime(message.created_at))}</time></div><button type="button" class="refresh-button" data-open-institution-chat="${Number(message.other_user_id)}" data-user-name="${escapeHTML(name)}">${escapeHTML(t("openChat"))}</button></article>`;
+        return `<article class="institution-notification">${messageAvatar(message)}<div><strong>${escapeHTML(t("notificationFrom"))} ${escapeHTML(name)}</strong><p>${escapeHTML(message.message_text || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(message.created_at))}</time></div><button type="button" class="refresh-button" data-open-institution-chat="${Number(message.other_user_id)}" data-user-name="${escapeHTML(name)}">${escapeHTML(t("openChat"))}</button></article>`;
     }).join("");
-    const announcementsHTML = institutionAnnouncements.map(item => `<article class="institution-notification"><span class="institution-person-avatar" aria-hidden="true">CF</span><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><time>${escapeHTML(formatDateTime(item.created_at))}</time></div>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${currentLanguage === "bn" ? "পড়া হয়েছে" : "Mark read"}</button>`}</article>`).join("");
+    const announcementsHTML = institutionAnnouncements.map(item => `<article class="institution-notification official-announcement ${item.is_read ? "read" : "unread"}"><span class="institution-person-avatar" aria-hidden="true">CF</span><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div><span class="notification-read-state">${escapeHTML(t(item.is_read ? "read" : "unread"))}</span>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`).join("");
     target.innerHTML = announcementsHTML + messagesHTML;
 }
 
 async function loadInstitutionAnnouncements() {
     try {
-        const data = await apiRequest("/api/notifications");
+        const [data, countData] = await Promise.all([
+            apiRequest("/api/notifications"),
+            apiRequest("/api/notifications/unread-count")
+        ]);
         institutionAnnouncements = data.notifications || [];
+        institutionUnreadNotificationCount = Number(countData.unreadCount) || 0;
         renderNotifications();
         return true;
     } catch (error) { showToast(localizedError(error)); return false; }
@@ -365,6 +388,7 @@ function renderReports() {
         const canUpdate = !["closed", "rejected", "resolved"].includes(key);
         const scheduleStart = String(report.schedule_start_date || "").slice(0, 10);
         const scheduleEnd = String(report.schedule_end_date || "").slice(0, 10);
+        const hasSavedSchedule = Boolean(scheduleStart && scheduleEnd);
         const hasCoordinates = report.latitude !== null && report.latitude !== undefined && report.latitude !== "" &&
             report.longitude !== null && report.longitude !== undefined && report.longitude !== "" &&
             Number.isFinite(Number(report.latitude)) && Number.isFinite(Number(report.longitude));
@@ -397,7 +421,7 @@ function renderReports() {
                     <label>${escapeHTML(t("resolutionNote"))}<small>${escapeHTML(t("resolutionNoteHelp"))}</small><textarea name="resolution_note" maxlength="3000" required>${escapeHTML(report.resolution_note || "")}</textarea></label>
                     <button type="submit">${escapeHTML(t("saveResolutionNote"))}</button>
                 </form>` : ""}
-                ${canUpdate ? `<div class="report-actions"><button type="button" data-report-status="in_progress" data-report-id="${id}"${key === "in_progress" ? " disabled" : ""}>${escapeHTML(t("markInProgress"))}</button><button type="button" class="resolve" data-report-status="resolved" data-report-id="${id}">${escapeHTML(t("markResolved"))}</button></div>` : ""}
+                ${canUpdate ? `<div class="report-actions"><button type="button" data-report-status="in_progress" data-report-id="${id}"${!hasSavedSchedule || key === "in_progress" ? " disabled aria-disabled=\"true\"" : ""}>${escapeHTML(t("markInProgress"))}</button><button type="button" class="resolve" data-report-status="resolved" data-report-id="${id}"${!hasSavedSchedule ? " disabled aria-disabled=\"true\"" : ""}>${escapeHTML(t("markResolved"))}</button></div>` : ""}
             </div>
         </details>`;
     }).join("");
@@ -468,6 +492,16 @@ $("refreshNotificationsButton")?.addEventListener("click", async () => {
     await Promise.all([loadInstitutionConversations(), loadInstitutionAnnouncements()]);
     showToast(t("refreshComplete"));
 });
+$("markAllInstitutionNotificationsRead")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+        await apiRequest("/api/notifications/read-all", { method: "POST", body: "{}" });
+        institutionUnreadNotificationCount = 0;
+        await loadInstitutionAnnouncements();
+    } catch (error) { showToast(localizedError(error)); }
+    finally { button.disabled = false; }
+});
 $("refreshInstitutionAnnouncements")?.addEventListener("click", async () => {
     await loadSentInstitutionAnnouncements();
     showToast(t("refreshComplete"));
@@ -477,6 +511,11 @@ $("reportList").addEventListener("click", async event => {
     if (retry) return loadReports();
     const button = event.target.closest("[data-report-status]");
     if (!button) return;
+    const report = reports.find(item => Number(item.report_id) === Number(button.dataset.reportId));
+    if (!report?.schedule_start_date || !report?.schedule_end_date) {
+        showToast(t("scheduleRequired"));
+        return;
+    }
     button.disabled = true;
     try {
         await apiRequest(`/api/institution/reports/${Number(button.dataset.reportId)}/status`, {

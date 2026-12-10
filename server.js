@@ -157,10 +157,37 @@ app.get("/api/notifications", requireRole("citizen", "admin", "authority", "inst
              WHERE a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?)
              ORDER BY a.created_at DESC LIMIT 100`, [id, role, id]
         );
-        return res.json({ success: true, notifications, unreadCount: notifications.filter(item => !item.is_read).length });
+        const [[countRow]] = await db.query(
+            `SELECT COUNT(*) AS unread_count
+             FROM admin_announcements a
+             LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
+             WHERE rd.announcement_id IS NULL
+               AND (a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?))`,
+            [id, role, id]
+        );
+        return res.json({ success: true, notifications, unreadCount: Number(countRow?.unread_count || 0) });
     } catch (error) {
         console.error("Notifications load error:", error.message);
         return res.status(500).json({ success: false, message: "Unable to load notifications." });
+    }
+});
+
+app.get("/api/notifications/unread-count", requireRole("citizen", "admin", "authority", "institution"), async (req, res) => {
+    try {
+        const id = getLoggedInUserId(req);
+        const role = String(req.session.user.role || "").toLowerCase();
+        const [[row]] = await db.query(
+            `SELECT COUNT(*) AS unread_count
+             FROM admin_announcements a
+             LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
+             WHERE rd.announcement_id IS NULL
+               AND (a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?))`,
+            [id, role, id]
+        );
+        return res.json({ success: true, unreadCount: Number(row?.unread_count || 0) });
+    } catch (error) {
+        console.error("Unread notification count error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load unread notification count." });
     }
 });
 
@@ -177,6 +204,26 @@ app.post("/api/notifications/:announcementId/read", requireRole("citizen", "admi
     } catch (error) {
         console.error("Notification read error:", error.message);
         return res.status(500).json({ success: false, message: "Unable to update this notification." });
+    }
+});
+
+app.post("/api/notifications/read-all", requireRole("citizen", "admin", "authority", "institution"), async (req, res) => {
+    try {
+        const id = getLoggedInUserId(req);
+        const role = String(req.session.user.role || "").toLowerCase();
+        const [result] = await db.query(
+            `INSERT IGNORE INTO admin_announcement_reads (announcement_id, user_id)
+             SELECT a.announcement_id, ?
+             FROM admin_announcements a
+             LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
+             WHERE rd.announcement_id IS NULL
+               AND (a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?))`,
+            [id, id, role, id]
+        );
+        return res.json({ success: true, markedRead: Number(result.affectedRows || 0) });
+    } catch (error) {
+        console.error("Mark all notifications read error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to mark notifications as read." });
     }
 });
 
@@ -2958,7 +3005,9 @@ app.get("/api/citizen/reverse-geocode", requireRole("citizen"), async (req, res)
         return res.status(400).json({ success: false, message: "Valid latitude and longitude are required." });
     }
 
-    const cacheKey = `reverse:${latitude.toFixed(4)},${longitude.toFixed(4)}`;
+    // Keep the reverse lookup cache at near GPS precision so adjacent buildings
+    // do not reuse an address looked up from a point several metres away.
+    const cacheKey = `reverse:${latitude.toFixed(6)},${longitude.toFixed(6)}`;
     const cached = geocodeResultCache.get(cacheKey);
     if (cached && Date.now() - cached.cachedAt < 30 * 24 * 60 * 60 * 1000) {
         return res.json({ success: true, address: cached.place, cached: true });
@@ -2969,7 +3018,7 @@ app.get("/api/citizen/reverse-geocode", requireRole("citizen"), async (req, res)
     geocodeRequestQueue = new Promise(resolve => { releaseQueue = resolve; });
     await previousRequest;
     try {
-        const primaryUrl = process.env.GEOCODER_URL || "https://nominatim.openstreetmap.org/search";
+        const primaryUrl = process.env.GEOCODER_REVERSE_URL || process.env.GEOCODER_URL || "https://nominatim.openstreetmap.org/search";
         const fallbackUrl = process.env.GEOCODER_FALLBACK_URL || "https://photon.komoot.io/api/";
         for (const baseUrl of [...new Set([primaryUrl, fallbackUrl])]) {
             const waitMs = Math.max(0, 1100 - (Date.now() - lastGeocodeRequestAt));
@@ -2979,14 +3028,23 @@ app.get("/api/citizen/reverse-geocode", requireRole("citizen"), async (req, res)
                 const url = new URL(baseUrl);
                 const isPhoton = /photon\.komoot\.io$/i.test(url.hostname);
                 if (isPhoton) {
-                    url.pathname = `${url.pathname.replace(/\/$/, "")}/reverse`;
+                    const basePath = url.pathname.replace(/\/$/, "");
+                    url.pathname = /\/reverse$/i.test(basePath) ? basePath : `${basePath}/reverse`;
                     url.searchParams.set("lat", String(latitude));
                     url.searchParams.set("lon", String(longitude));
                 } else {
+                    // GEOCODER_URL is normally Nominatim's /search endpoint. Reverse
+                    // lookups require /reverse; sending lat/lon to /search returns no address.
+                    if (/nominatim\.openstreetmap\.org$/i.test(url.hostname) && /\/search\/?$/i.test(url.pathname)) {
+                        url.pathname = url.pathname.replace(/\/search\/?$/i, "/reverse");
+                    } else if (!/\/reverse\/?$/i.test(url.pathname) && !process.env.GEOCODER_REVERSE_URL) {
+                        continue;
+                    }
                     url.searchParams.set("lat", String(latitude));
                     url.searchParams.set("lon", String(longitude));
                     url.searchParams.set("format", "jsonv2");
                     url.searchParams.set("zoom", "18");
+                    url.searchParams.set("addressdetails", "1");
                 }
                 const response = await fetch(url, {
                     headers: { Accept: "application/json", "User-Agent": "CivicFix/1.0 (citizen service request)" },
@@ -2994,7 +3052,23 @@ app.get("/api/citizen/reverse-geocode", requireRole("citizen"), async (req, res)
                 });
                 if (!response.ok) continue;
                 const result = await response.json();
-                let address = typeof result?.display_name === "string" ? result.display_name : "";
+                let address = "";
+                const parts = result?.address && typeof result.address === "object" ? result.address : null;
+                if (parts) {
+                    const locality = parts.city || parts.town || parts.village || parts.municipality || parts.hamlet;
+                    const orderedParts = [
+                        [parts.house_number, parts.road].filter(Boolean).join(" "),
+                        parts.building,
+                        parts.neighbourhood || parts.quarter,
+                        parts.suburb || parts.residential,
+                        locality,
+                        parts.postcode,
+                        parts.state,
+                        parts.country
+                    ].filter(Boolean);
+                    address = [...new Set(orderedParts)].join(", ");
+                }
+                if (!address && typeof result?.display_name === "string") address = result.display_name;
                 if (!address && result?.features?.[0]?.properties) {
                     const properties = result.features[0].properties;
                     address = properties.label || [properties.name, properties.street, properties.city, properties.state, properties.country].filter(Boolean).join(", ");

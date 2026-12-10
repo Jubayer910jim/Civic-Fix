@@ -239,6 +239,23 @@ select {
     box-shadow: inset 3px 0 #35c5a7;
 }
 
+.admin-notification-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;margin-left:auto;padding:0 5px;border:2px solid #142638;border-radius:999px;background:#e53935;color:#fff;font-size:10px;font-weight:800;line-height:1;white-space:nowrap;box-sizing:border-box}
+.admin-notification-badge[hidden]{display:none}
+.admin-notification-badge.admin-notification-pop{animation:admin-notification-pop .38s cubic-bezier(.2,.8,.2,1)}
+@keyframes admin-notification-pop{0%{transform:scale(.72)}55%{transform:scale(1.18)}100%{transform:scale(1)}}
+.admin-notification-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
+.admin-mark-all-read{min-height:36px;padding:8px 12px;border:1px solid #d3e4dc;border-radius:9px;background:#f2f8f4;color:#176650;font-size:12px;font-weight:700;cursor:pointer}
+.admin-mark-all-read:hover{background:#e5f2e9}
+.admin-mark-all-read:disabled{opacity:.6;cursor:wait}
+.admin-announcement-item.unread{border-left:3px solid #d43b3b;background:#fff8f7}
+.admin-announcement-item.read{opacity:.82}
+.admin-notification-read-label{display:inline-block;margin-top:9px;padding:4px 8px;border-radius:99px;background:#edf2f4;color:#617287;font-size:10px;font-weight:700}
+body.dark-admin .admin-mark-all-read{border-color:#365345;background:#1d3b30;color:#c4ead6}
+body.dark-admin .admin-announcement-item.unread{background:#382526;border-color:#713a3b}
+body.dark-admin .admin-notification-read-label{background:#293747;color:#b5c4d4}
+@media(max-width:600px){.admin-notification-actions{width:100%;justify-content:flex-start}.admin-notification-actions .admin-refresh-btn{margin-left:auto}}
+@media(prefers-reduced-motion:reduce){.admin-notification-badge.admin-notification-pop{animation:none}}
+
 .nav-count {
     margin-left: auto;
 
@@ -1579,3 +1596,6 @@ body.dark-admin .institution-report-counts{color:#a3b2c3}body.dark-admin .instit
 .profile-avatar svg{width:23px;height:23px;fill:currentColor}.admin-logout-btn{border-color:#f0d4d0!important;background:#fff7f5!important;color:#b33b32!important}.admin-logout-btn:hover{border-color:#e8b2aa!important;background:#ffebe8!important;color:#982a23!important}.admin-logout-btn:disabled{opacity:.65;cursor:wait}
 .admin-resolution-note{margin:14px 0;padding:13px 15px;border:1px solid #d8c58f;border-left:4px solid #b99037;border-radius:10px;background:#fffaf0;color:#334155}.admin-resolution-note h4{margin:0 0 4px;font-size:13px}.admin-resolution-note small{color:#7b6a40}.admin-resolution-note p{margin:8px 0 0;white-space:pre-wrap;line-height:1.55}.dark-admin .admin-resolution-note{border-color:#665631;background:#302b1e;color:#eee6ce}.dark-admin .admin-resolution-note small{color:#d0bd86}
 .institution-report-counts{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:8px 12px}.institution-report-counts>span{display:flex;align-items:baseline;gap:5px}.institution-report-counts>span b{font-size:13px}.institution-report-counts details{grid-column:1/-1;border-top:1px solid #e7edf0;padding-top:7px}.institution-report-counts summary{color:#246354;font-size:11px;font-weight:750;cursor:pointer}.institution-report-counts ul{display:grid;gap:6px;max-height:220px;overflow:auto;margin:8px 0 0;padding:0;list-style:none}.institution-report-counts li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 7px;padding:7px;border-radius:8px;background:#f5f8fa;font-size:10px}.institution-report-counts li strong{color:#21735f}.institution-report-counts li span{min-width:0;overflow-wrap:anywhere}.institution-report-counts li small,.institution-report-counts>details>p{grid-column:1/-1;color:#748396;font-size:9px}.dark-admin .institution-report-counts details{border-color:#34465b}.dark-admin .institution-report-counts summary{color:#8fe0c4}.dark-admin .institution-report-counts li{background:#172332}.dark-admin .admin-logout-btn{border-color:#68423e!important;background:#362725!important;color:#ffb4a9!important}
+.admin-announcement-item.unread{border-left:3px solid #d43b3b!important;background:#fff8f7!important}.dark-admin .admin-announcement-item.unread{border-color:#713a3b!important;background:#382526!important}
+
+.admin-notification-timestamp{display:block;margin-top:4px;color:#8291a1;font-size:11px;font-variant-numeric:tabular-nums}body.dark-admin .admin-notification-timestamp{color:#aab9c9}

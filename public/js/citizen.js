@@ -56,6 +56,9 @@ let complaintSubmissionKey = "";
 let activeMessageUser = null;
 let inboxSearchTimer = null;
 let inboxRefreshTimer = null;
+let notificationPollTimer = null;
+let previousUnreadNotificationCount = null;
+let notificationCountRequestActive = false;
 
 
 /* =========================================================
@@ -127,6 +130,13 @@ function formatDate(dateValue) {
             year: "numeric"
         }
     );
+}
+
+function formatNotificationDateTime(dateValue) {
+    const date = new Date(dateValue);
+    if (Number.isNaN(date.getTime())) return "";
+    const locale = currentLanguage === "bn" ? "bn-BD" : "en-GB";
+    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 function formatReportTime(dateValue) {
@@ -1592,18 +1602,82 @@ async function loadCitizenNotifications() {
     try {
         const data = await apiRequest("/api/notifications");
         const notifications = data.notifications || [];
-        const unread = notifications.filter(item => !item.is_read).length;
-        document.querySelectorAll(".notification-dot").forEach(dot => { dot.hidden = unread === 0; });
+        const unread = Number.isFinite(Number(data.unreadCount))
+            ? Number(data.unreadCount)
+            : notifications.filter(item => !item.is_read).length;
+        setCitizenUnreadNotificationCount(unread);
+        const markAllButton = $("markAllNotificationsRead");
+        if (markAllButton) markAllButton.hidden = unread === 0;
         if (!notifications.length) {
             target.innerHTML = `<div class="notification-empty"><span>♧</span><h3>${escapeHTML(getCurrentText("You're all caught up", "আপনি সব আপডেট দেখে ফেলেছেন"))}</h3><p>${escapeHTML(getCurrentText("New updates will appear here.", "নতুন আপডেট এখানে দেখা যাবে।"))}</p></div>`;
             return;
         }
         target.classList.add("citizen-announcement-list");
-        target.innerHTML = notifications.map(item => `<article class="citizen-announcement ${item.is_read ? "read" : "unread"}"><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time>${escapeHTML(formatDate(item.created_at))}</time></div>${item.is_read ? "" : `<button type="button" class="small-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(getCurrentText("Mark read", "পড়া হয়েছে"))}</button>`}</article>`).join("");
+        target.innerHTML = notifications.map(item => `<article class="citizen-announcement ${item.is_read ? "read" : "unread"}"><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time class="citizen-notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>${item.is_read ? "" : `<button type="button" class="small-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(getCurrentText("Mark read", "পড়া হয়েছে"))}</button>`}</article>`).join("");
     } catch (error) {
         target.innerHTML = `<div class="notification-empty"><p>${escapeHTML(error.message || "Unable to load notifications.")}</p></div>`;
     }
 }
+
+function setCitizenUnreadNotificationCount(value) {
+    const count = Math.max(0, Number.parseInt(value, 10) || 0);
+    const increased = previousUnreadNotificationCount !== null && count > previousUnreadNotificationCount;
+    const badges = [$("topNotificationBadge"), $("sidebarNotificationBadge")].filter(Boolean);
+    badges.forEach(badge => {
+        badge.textContent = count > 99 ? "99+" : String(count);
+        badge.hidden = count === 0;
+        badge.setAttribute("aria-hidden", count === 0 ? "true" : "false");
+        badge.title = count ? `${count} unread notification${count === 1 ? "" : "s"}` : "";
+        if (increased && count > 0) {
+            badge.classList.remove("notification-pop");
+            void badge.offsetWidth;
+            badge.classList.add("notification-pop");
+        }
+    });
+    const topButton = document.querySelector(".top-notification");
+    if (topButton) topButton.setAttribute("aria-label", count ? `Notifications, ${count} unread` : "Notifications");
+    previousUnreadNotificationCount = count;
+}
+
+async function refreshCitizenUnreadNotificationCount() {
+    if (!isCitizenAuthenticated || notificationCountRequestActive) return;
+    notificationCountRequestActive = true;
+    try {
+        const data = await apiRequest("/api/notifications/unread-count");
+        setCitizenUnreadNotificationCount(data.unreadCount);
+    } catch (error) {
+        console.warn("Unable to refresh unread notification count:", error.message);
+    } finally {
+        notificationCountRequestActive = false;
+    }
+}
+
+function startCitizenNotificationPolling() {
+    window.clearInterval(notificationPollTimer);
+    if (!isCitizenAuthenticated) return;
+    refreshCitizenUnreadNotificationCount();
+    notificationPollTimer = window.setInterval(() => {
+        if (document.visibilityState === "visible") refreshCitizenUnreadNotificationCount();
+    }, 30000);
+}
+
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshCitizenUnreadNotificationCount();
+});
+
+$("markAllNotificationsRead")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+        await apiRequest("/api/notifications/read-all", { method: "POST", body: "{}" });
+        setCitizenUnreadNotificationCount(0);
+        await loadCitizenNotifications();
+    } catch (error) {
+        showToast(error.message || "Unable to mark notifications as read.");
+    } finally {
+        button.disabled = false;
+    }
+});
 
 $("notificationList")?.addEventListener("click", async event => {
     const button = event.target.closest("[data-read-announcement]");
@@ -1611,6 +1685,7 @@ $("notificationList")?.addEventListener("click", async event => {
     button.disabled = true;
     try {
         await apiRequest(`/api/notifications/${Number(button.dataset.readAnnouncement)}/read`, { method: "POST", body: "{}" });
+        setCitizenUnreadNotificationCount(Math.max(0, (previousUnreadNotificationCount || 0) - 1));
         await loadCitizenNotifications();
     } catch (error) { showToast(error.message || "Unable to update notification."); button.disabled = false; }
 });
@@ -1784,15 +1859,21 @@ if ($("locationButton")) {
                 button.textContent = getCurrentText("Finding your address…", "আপনার ঠিকানা খোঁজা হচ্ছে…");
                 try {
                     const params = new URLSearchParams({
-                        lat: position.coords.latitude.toFixed(6),
-                        lon: position.coords.longitude.toFixed(6)
+                        lat: position.coords.latitude.toFixed(7),
+                        lon: position.coords.longitude.toFixed(7)
                     });
                     const result = await apiRequest(`${API_URL}/reverse-geocode?${params.toString()}`);
                     if (result.address && $("issueLocation")) {
                         $("issueLocation").value = result.address;
+                        const accuracy = Number.isFinite(position.coords.accuracy)
+                            ? Math.max(1, Math.round(position.coords.accuracy)) : null;
                         showToast(getCurrentText(
-                            "Your address and GPS location were added to the complaint.",
-                            "অভিযোগে আপনার ঠিকানা ও GPS অবস্থান যোগ করা হয়েছে।"
+                            accuracy
+                                ? `Mapped address and GPS point added (device accuracy about ±${accuracy} m).`
+                                : "Mapped address and GPS point were added to the complaint.",
+                            accuracy
+                                ? `মানচিত্রের ঠিকানা ও GPS অবস্থান যোগ হয়েছে (ডিভাইসের নির্ভুলতা প্রায় ±${accuracy} মিটার)।`
+                                : "মানচিত্রের ঠিকানা ও GPS অবস্থান অভিযোগে যোগ হয়েছে।"
                         ));
                     } else {
                         showToast(getCurrentText(
@@ -2711,6 +2792,9 @@ async function initializeCitizenPortal() {
     }
 
     await refreshCitizenDashboard();
+    if (isCitizenAuthenticated) {
+        startCitizenNotificationPolling();
+    }
 
 }
 

@@ -34,7 +34,19 @@ body.dark .language-button,body.dark .icon-button,body.dark .profile-button,body
 .nav-item{border:0;background:transparent;text-align:left;font:inherit}
 .top-notification{position:relative;display:grid;place-items:center;width:42px;height:42px;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink)}
 .top-notification:hover,.kebab:hover,.more-button:hover{transform:translateY(-2px);box-shadow:0 8px 20px #1d55401a}
-.top-notification i,.notification-dot{position:absolute;top:8px;right:8px;width:8px;height:8px;border:2px solid var(--surface);border-radius:50%;background:#ef806f}
+.notification-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border:2px solid var(--surface);border-radius:999px;background:#e53935;color:#fff;font-size:10px;font-weight:800;line-height:1;white-space:nowrap;box-sizing:border-box}
+.notification-badge[hidden]{display:none}
+.sidebar-notification-badge{margin-left:auto;flex:none}
+.top-notification-badge{position:absolute;top:-6px;right:-6px;min-width:19px;height:19px;padding:0 4px;font-size:9px;box-shadow:0 1px 4px #102c2540}
+.notification-badge.notification-pop{animation:notification-badge-pop .38s cubic-bezier(.2,.8,.2,1)}
+@keyframes notification-badge-pop{0%{transform:scale(.72)}55%{transform:scale(1.18)}100%{transform:scale(1)}}
+.notification-title-row{align-items:center}
+.mark-all-read-button{flex:none;min-height:36px;padding:8px 12px;border:1px solid #d3e4dc;border-radius:10px;background:#f2f8f4;color:#176650;font-size:12px;font-weight:700}
+.mark-all-read-button:hover{background:#e5f2e9}
+body.dark .notification-badge{border-color:var(--surface)}
+body.dark .mark-all-read-button{border-color:#365345;background:#1d3b30;color:#c4ead6}
+@media(max-width:560px){.notification-title-row{align-items:flex-start;flex-wrap:wrap}.mark-all-read-button{margin-left:auto}}
+@media(prefers-reduced-motion:reduce){.notification-badge.notification-pop{animation:none}}
 .submit-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 17px;border:1px solid #087c66;border-radius:13px;background:linear-gradient(135deg,#0a9878,#08705e);color:#fff;font-weight:750;box-shadow:0 7px 16px #087f6828}
 .submit-button:hover{transform:translateY(-2px);box-shadow:0 11px 22px #087f683a;filter:saturate(1.08)}
 .cancel-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:9px 15px;border:1px solid var(--line);border-radius:12px;background:#f4f8f5;color:var(--ink);font-weight:650}
@@ -222,3 +234,5 @@ body.dark .inbox-person{background:#172421}body.dark .inbox-message.mine{backgro
 .newsfeed-work-schedule{display:grid;gap:4px;margin-top:11px;padding:11px 13px;border:1px solid #b8d8c7;border-left:4px solid #2b8a62;border-radius:11px;background:#f0f8f3;color:var(--ink);font-size:12px}.newsfeed-work-schedule span{color:var(--muted)}.newsfeed-work-schedule.is-overdue{border-color:#e8b8a8;border-left-color:#c34332;background:#fff3ef}.newsfeed-work-schedule b{color:#a33325}
 .citizen-resolution-note{display:grid;gap:4px;margin-top:10px;padding:11px 13px;border:1px solid #d9c995;border-left:4px solid #b99037;border-radius:10px;background:#fffaf0;color:var(--ink);font-size:12px}.citizen-resolution-note p{margin:0;color:var(--muted);white-space:pre-wrap}.mini-report .citizen-resolution-note,.full-report .citizen-resolution-note{flex-basis:100%;width:100%}body.dark .citizen-resolution-note{border-color:#665631;background:#302b1e;color:var(--ink)}
 body.dark .newsfeed-work-schedule{border-color:#365a4d;background:#1c342d;color:var(--ink)}body.dark .newsfeed-work-schedule.is-overdue{border-color:#71443d;background:#3a2724}body.dark .newsfeed-work-schedule.is-overdue b{color:#ffb9aa}
+
+.citizen-announcement .citizen-notification-timestamp{display:block;margin-top:4px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}

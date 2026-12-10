@@ -86,6 +86,7 @@
 
                 <a href="#admin-notifications" class="nav-link">
                     <span>♧</span> Notifications
+                    <span class="admin-notification-badge" id="adminNotificationBadge" hidden aria-hidden="true"></span>
                 </a>
 
                 <a href="#user-management" class="nav-link">
@@ -568,7 +569,7 @@
             </section>
 
             <section class="page-section" id="admin-notifications" hidden>
-                <div class="section-title"><div><h1>Notifications</h1><p>Messages and announcements addressed to this admin account.</p></div><button type="button" id="refreshAdminNotifications" class="admin-refresh-btn">↻ Refresh</button></div>
+                <div class="section-title"><div><h1>Notifications</h1><p>Messages and announcements addressed to this admin account.</p></div><div class="admin-notification-actions"><button type="button" id="markAllAdminNotificationsRead" class="admin-mark-all-read" hidden>Mark all as read</button><button type="button" id="refreshAdminNotifications" class="admin-refresh-btn">↻ Refresh</button></div></div>
                 <div class="panel admin-management-panel"><div id="adminReceivedNotifications" class="admin-announcement-list"></div></div>
             </section>
 
