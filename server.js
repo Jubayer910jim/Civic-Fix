@@ -22,6 +22,7 @@ const multer = require("multer");
 require("dotenv").config();
 
 const db = require("./config/db");
+const { enqueueReportAnalysis } = require("./services/reportAiAnalysis");
 const { hasInstitutionKey, selectInstitutionRecipients } = require("./scripts/institutionAnnouncementRouting");
 const MySQLSessionStore = require("./config/sessionStore");
 const { configured: cloudImageStorageConfigured, uploadLocalImage, destroyImage, publicIdFromUrl } = require("./config/cloudinary");
@@ -2581,6 +2582,9 @@ app.post(
                 );
             }
             await connection.commit();
+
+            // Queue advisory AI analysis after the report and its image references are committed.
+            enqueueReportAnalysis(reportId);
 
             const images = uploadedFiles.map((file, index) => ({
                 image_path: storedUploads[index].imagePath,

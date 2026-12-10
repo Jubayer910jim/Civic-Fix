@@ -1178,6 +1178,12 @@ tbody tr:last-child td {
     line-height: 1.7;
 }
 
+.ai-validation-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.ai-validation-grid > div { display: grid; align-content: start; gap: 5px; min-width: 0; padding: 10px 11px; border: 1px solid #e5e0ef; border-radius: 9px; background: rgba(255,255,255,.68); }
+.ai-validation-grid small { color: #8a829a; font-size: 9px; }
+.ai-validation-grid strong { color: #40516a; font-size: 10px; line-height: 1.55; overflow-wrap: anywhere; }
+.ai-validation-wide { grid-column: 1 / -1; }
+
 .confidence-note {
     margin-top: 12px;
     color: #7b8797;
@@ -1374,6 +1380,9 @@ tbody tr:last-child td {
         gap: 14px;
     }
 
+    .ai-validation-grid { grid-template-columns: 1fr; }
+    .ai-validation-wide { grid-column: auto; }
+
     .modal-header,
     .modal-body {
         padding: 17px;
@@ -1518,6 +1527,9 @@ body.dark-admin .report-info-grid small, body.dark-admin .ai-data-grid small, bo
 body.dark-admin .ai-analysis-box { border-color: #473d64; background: #24233a; }
 body.dark-admin .ai-analysis-heading h3 { color: #dacfff; }
 body.dark-admin .ai-explanation { border-color: #413958; color: #c2b6d9; }
+body.dark-admin .ai-validation-grid > div { border-color: #413958; background: #1d1e32; }
+body.dark-admin .ai-validation-grid small { color: #a99bbf; }
+body.dark-admin .ai-validation-grid strong { color: #e2d9f1; }
 body.dark-admin .routing-area label, body.dark-admin .routing-help { color: #a8b6c7; }
 body.dark-admin .close-modal { background: #2a394b; color: #dce8f4; }
 body.dark-admin .institution-item { border-color: #304054; background: #1b2939; }

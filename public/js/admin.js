@@ -198,6 +198,7 @@ function convertDatabaseReport(databaseReport) {
 
     const flags = [];
     if (Number(databaseReport.is_suspicious) === 1) flags.push("Suspicious");
+    if (Number(databaseReport.suspicion_score) >= 50) flags.push(`Suspicion ${Number(databaseReport.suspicion_score)}/100`);
     if (databaseReport.confirmed_duplicate_group_id) {
         flags.push(`Confirmed Duplicate Group ${databaseReport.confirmed_duplicate_group_id}`);
     } else if (Number(databaseReport.is_possible_duplicate) === 1) {
@@ -207,6 +208,11 @@ function convertDatabaseReport(databaseReport) {
         ? null : Number(databaseReport.confidence_score);
     const hasAIAnalysis = databaseReport.ai_analysis_status === "complete";
     const flag = !hasAIAnalysis ? "Not analyzed" : flags.length ? flags.join(" · ") : "None";
+    let missingInformation = databaseReport.missing_information || [];
+    if (typeof missingInformation === "string") {
+        try { missingInformation = JSON.parse(missingInformation); } catch { missingInformation = []; }
+    }
+    if (!Array.isArray(missingInformation)) missingInformation = [];
 
 
     const priority = databaseReport.suggested_priority;
@@ -271,7 +277,16 @@ function convertDatabaseReport(databaseReport) {
         aiError: databaseReport.ai_error_message || "",
 
         imageAnalysisSummary: databaseReport.image_analysis_summary || "",
-        imageOverallRelevance: databaseReport.image_overall_relevance,
+        imageOverallRelevance: databaseReport.image_overall_relevance_score ?? databaseReport.image_overall_relevance,
+        imageMatchScore: databaseReport.image_match_score,
+        imageIssueVisible: databaseReport.image_issue_visible,
+        suspicionScore: databaseReport.suspicion_score,
+        suspicionCategory: databaseReport.suspicion_category,
+        descriptionQuality: databaseReport.description_quality_score,
+        isMeaningful: databaseReport.is_meaningful,
+        isRelevant: databaseReport.is_relevant,
+        recommendation: databaseReport.recommendation,
+        missingInformation,
 
         analysisStatus: databaseReport.ai_analysis_status || databaseReport.analysis_status || "not_analyzed",
 
@@ -824,6 +839,21 @@ function openReport(reportId) {
 
     document.getElementById("modalFlag").textContent =
         report.flag;
+
+    const suspicionScore = Number(report.suspicionScore);
+    document.getElementById("modalSuspicionScore").textContent = report.suspicionScore !== null && report.suspicionScore !== undefined && Number.isFinite(suspicionScore)
+        ? `${suspicionScore}/100 · ${(report.suspicionCategory || "none").replace(/_/g, " ")}` : "Not analyzed";
+    const qualityScore = Number(report.descriptionQuality);
+    document.getElementById("modalDescriptionQuality").textContent = report.descriptionQuality !== null && report.descriptionQuality !== undefined && Number.isFinite(qualityScore)
+        ? `${qualityScore}/100` : "Not analyzed";
+    document.getElementById("modalMeaningRelevance").textContent = report.isMeaningful === null || report.isMeaningful === undefined
+        ? "Not analyzed" : `${Number(report.isMeaningful) === 1 ? "Meaningful" : "Unclear"} · ${Number(report.isRelevant) === 1 ? "civic relevant" : "relevance unclear"}`;
+    const imageMatchScore = Number(report.imageMatchScore);
+    document.getElementById("modalImageMatch").textContent = report.imageMatchScore === null || report.imageMatchScore === undefined
+        ? "No image / not analyzed" : `${Number(report.imageIssueVisible) === 1 ? "Issue visible" : Number(report.imageIssueVisible) === 0 ? "No clear issue visible" : "Issue visibility uncertain"} · ${Number.isFinite(imageMatchScore) ? imageMatchScore : 0}/100 match`;
+    document.getElementById("modalRecommendation").textContent = String(report.recommendation || "Not analyzed").replace(/_/g, " ");
+    document.getElementById("modalMissingInformation").textContent = report.missingInformation.length
+        ? report.missingInformation.join("; ") : "None reported";
 
     const aiExplanation = document.getElementById("modalAIExplanation");
     aiExplanation.textContent = report.aiExplanation ? `AI flag reasoning: ${report.aiExplanation}` : "";

@@ -13,7 +13,7 @@
 
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="css/admin.css?v=admin-ai-auto-20261129">
+    <link rel="stylesheet" href="css/admin.css?v=admin-ai-validation-20261210">
 </head>
 
 <body>
@@ -702,10 +702,20 @@
 
                     </div>
 
+                    <div class="ai-validation-grid" id="modalValidationGrid">
+                        <div><small>Suspicion score / category</small><strong id="modalSuspicionScore">Not analyzed</strong></div>
+                        <div><small>Description quality</small><strong id="modalDescriptionQuality">Not analyzed</strong></div>
+                        <div><small>Meaning and relevance</small><strong id="modalMeaningRelevance">Not analyzed</strong></div>
+                        <div><small>Image and description match</small><strong id="modalImageMatch">Not analyzed</strong></div>
+                        <div><small>Recommendation</small><strong id="modalRecommendation">Not analyzed</strong></div>
+                        <div class="ai-validation-wide"><small>Missing context</small><strong id="modalMissingInformation">None reported</strong></div>
+                    </div>
+
                     <p class="confidence-note">Confidence describes how certain the AI is about its suggestion; it does not confirm whether the report is valid.</p>
 
                     <p class="ai-explanation" id="modalAIExplanation" hidden></p>
                     <p class="confidence-note" id="modalAIStatus">Analysis has not run yet.</p>
+                    <p class="ai-privacy-note">Groq receives report text, category, similar report text and uploaded images for review. Citizen identity and exact location stay on Civic Fix. Suggestions are advisory; an admin makes the final decision.</p>
                     <button class="action-btn" type="button" id="analyzeReportBtn">Analyze report with AI</button>
 
                     <p class="ai-explanation" id="modalImageAnalysis" hidden></p>
@@ -784,7 +794,7 @@
     <div class="admin-toast" id="adminToast" role="status" aria-live="polite" hidden></div>
 
 
-    <script src="js/admin.js?v=admin-ai-auto-20261129"></script>
+    <script src="js/admin.js?v=admin-ai-validation-20261210"></script>
     <script src="js/admin-ui.js?v=admin-bangla-sections-20261206"></script>
 
 </body>
