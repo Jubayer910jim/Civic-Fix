@@ -1,7 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">Civic Fix Citizen</string>
-    <string name="title_activity_main">Civic Fix Citizen</string>
-    <string name="package_name">org.civicfix.citizen</string>
-    <string name="custom_url_scheme">org.civicfix.citizen</string>
-</resources>
