@@ -310,7 +310,10 @@ async function analyzeReport(reportId, createdByUserId = null, options = {}) {
             await connection.query(
                 `UPDATE report_images SET ai_relevance_status = ?, ai_relevance_score = ?,
                  ai_detected_content = ?, ai_explanation = ?, ai_analyzed_at = CURRENT_TIMESTAMP WHERE report_id = ?`,
-                [imageStatus, normalized.image_relevance_score, normalized.image_analysis_summary, normalized.reason, reportId]
+                // report_images.ai_relevance_score is DECIMAL(6,5), which stores a 0–1 ratio.
+                // The AI returns 0–100, so persist a normalized ratio to stay in range.
+                [imageStatus, normalized.image_relevance_score == null ? null : normalized.image_relevance_score / 100,
+                    normalized.image_analysis_summary, normalized.reason, reportId]
             );
         }
         await connection.commit();
