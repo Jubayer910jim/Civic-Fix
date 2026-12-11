@@ -525,6 +525,7 @@ document.getElementById("changePasswordResetEmail").addEventListener("click", ()
 
 forgotPasswordRequestForm.addEventListener("submit", async event => {
     event.preventDefault();
+    if (document.getElementById("sendPasswordResetOtpButton").disabled) return;
     const email = forgotPasswordEmail.value.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         showForgotFlowMessage(forgotPasswordMessage, t("emailRequired"));
@@ -569,6 +570,7 @@ resendPasswordResetOtpButton.addEventListener("click", async () => {
 
 forgotPasswordOtpForm.addEventListener("submit", async event => {
     event.preventDefault();
+    if (document.getElementById("verifyPasswordResetOtpButton").disabled) return;
     const otp = forgotPasswordOtp.value.trim();
     if (!/^[0-9]{6}$/.test(otp)) {
         showForgotFlowMessage(forgotOtpMessage, t("resetOtpInvalid"));

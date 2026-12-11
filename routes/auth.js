@@ -99,7 +99,22 @@ async function sendGmailApiEmail({ to, subject, text, html }) {
 
     const oauthClient = new OAuth2Client(clientId, clientSecret);
     oauthClient.setCredentials({ refresh_token: refreshToken });
-    const tokenResult = await oauthClient.getAccessToken();
+    let tokenResult;
+    try {
+        tokenResult = await oauthClient.getAccessToken();
+    } catch (cause) {
+        const error = new Error("Google rejected the Gmail OAuth token refresh.");
+        error.code = "GMAIL_OAUTH_REFRESH_FAILED";
+        error.emailStage = "oauth_refresh";
+        error.providerStatus = Number(cause?.response?.status) || undefined;
+        error.providerCode = typeof cause?.response?.data?.error === "string"
+            ? cause.response.data.error.slice(0, 80)
+            : undefined;
+        error.providerMessage = typeof cause?.response?.data?.error_description === "string"
+            ? cause.response.data.error_description.slice(0, 180)
+            : undefined;
+        throw error;
+    }
     const accessToken = typeof tokenResult === "string" ? tokenResult : tokenResult?.token;
     if (!accessToken) {
         const error = new Error("Could not obtain a Gmail API access token.");
@@ -137,8 +152,25 @@ async function sendGmailApiEmail({ to, subject, text, html }) {
         signal: AbortSignal.timeout(15000)
     });
     if (!response.ok) {
+        let responseBody;
+        try {
+            responseBody = await response.json();
+        } catch {
+            responseBody = null;
+        }
         const error = new Error(`Gmail API rejected the message (HTTP ${response.status}).`);
         error.code = `GMAIL_API_HTTP_${response.status}`;
+        error.emailStage = "gmail_send";
+        error.providerStatus = response.status;
+        error.providerCode = typeof responseBody?.error?.status === "string"
+            ? responseBody.error.status.slice(0, 80)
+            : undefined;
+        error.providerReason = typeof responseBody?.error?.errors?.[0]?.reason === "string"
+            ? responseBody.error.errors[0].reason.slice(0, 80)
+            : undefined;
+        error.providerMessage = typeof responseBody?.error?.message === "string"
+            ? responseBody.error.message.slice(0, 180)
+            : undefined;
         throw error;
     }
 }
@@ -257,7 +289,14 @@ router.post("/password-reset/request", async (req, res) => {
             );
             delete req.session.pendingPasswordReset;
             await saveSession(req).catch(() => {});
-            console.error("Password reset email delivery failed:", emailError.code || "EMAIL_DELIVERY_ERROR");
+            console.error("Password reset email delivery failed:", {
+                stage: emailError.emailStage || "configuration_or_delivery",
+                code: emailError.code || "EMAIL_DELIVERY_ERROR",
+                providerStatus: emailError.providerStatus,
+                providerCode: emailError.providerCode,
+                providerReason: emailError.providerReason,
+                providerMessage: emailError.providerMessage
+            });
         }
         return genericResponse();
     } catch (error) {
@@ -281,7 +320,8 @@ router.post("/password-reset/verify", async (req, res) => {
         connection = await db.getConnection();
         await connection.beginTransaction();
         const [rows] = await connection.execute(
-            `SELECT reset_id, otp_hash, expires_at, attempts
+            `SELECT reset_id, otp_hash, expires_at, attempts,
+                    (expires_at <= NOW()) AS is_expired
              FROM citizen_password_resets
              WHERE reset_id = ? AND user_id = ? AND consumed_at IS NULL AND verified_at IS NULL
              LIMIT 1 FOR UPDATE`,
@@ -293,7 +333,7 @@ router.post("/password-reset/verify", async (req, res) => {
         }
 
         const reset = rows[0];
-        if (new Date(reset.expires_at).getTime() <= Date.now()) {
+        if (Number(reset.is_expired) === 1) {
             await connection.execute("UPDATE citizen_password_resets SET consumed_at = NOW() WHERE reset_id = ?", [reset.reset_id]);
             await connection.commit();
             return res.status(400).json({ success: false, message: "That reset code has expired. Request a new code." });
@@ -307,8 +347,8 @@ router.post("/password-reset/verify", async (req, res) => {
         if (!await bcrypt.compare(otp, reset.otp_hash)) {
             const attempts = Number(reset.attempts) + 1;
             await connection.execute(
-                "UPDATE citizen_password_resets SET attempts = ?, consumed_at = ? WHERE reset_id = ?",
-                [attempts, attempts >= MAX_OTP_ATTEMPTS ? new Date() : null, reset.reset_id]
+                "UPDATE citizen_password_resets SET attempts = ?, consumed_at = IF(?, NOW(), NULL) WHERE reset_id = ?",
+                [attempts, attempts >= MAX_OTP_ATTEMPTS, reset.reset_id]
             );
             await connection.commit();
             return res.status(attempts >= MAX_OTP_ATTEMPTS ? 429 : 400).json({
