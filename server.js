@@ -147,25 +147,29 @@ app.get("/api/notifications", requireRole("citizen", "admin", "authority", "inst
     try {
         const id = getLoggedInUserId(req);
         const role = String(req.session.user.role || "").toLowerCase();
-        const [notifications] = await db.query(
-            `SELECT a.announcement_id, a.title, a.message, a.audience, a.report_id, a.created_at,
-                    u.full_name AS sender_name, r.title AS report_title,
-                    (rd.announcement_id IS NOT NULL) AS is_read
-             FROM admin_announcements a
-             LEFT JOIN users u ON u.user_id = a.created_by_user_id
-             LEFT JOIN reports r ON r.report_id = a.report_id
-             LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
-             WHERE a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?)
-             ORDER BY a.created_at DESC LIMIT 100`, [id, role, id]
-        );
-        const [[countRow]] = await db.query(
-            `SELECT COUNT(*) AS unread_count
-             FROM admin_announcements a
-             LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
-             WHERE rd.announcement_id IS NULL
-               AND (a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?))`,
-            [id, role, id]
-        );
+        const [notificationResult, countResult] = await Promise.all([
+            db.query(
+                `SELECT a.announcement_id, a.title, a.message, a.audience, a.report_id, a.created_at,
+                        u.full_name AS sender_name, r.title AS report_title,
+                        (rd.announcement_id IS NOT NULL) AS is_read
+                 FROM admin_announcements a
+                 LEFT JOIN users u ON u.user_id = a.created_by_user_id
+                 LEFT JOIN reports r ON r.report_id = a.report_id
+                 LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
+                 WHERE a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?)
+                 ORDER BY a.created_at DESC LIMIT 100`, [id, role, id]
+            ),
+            db.query(
+                `SELECT COUNT(*) AS unread_count
+                 FROM admin_announcements a
+                 LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
+                 WHERE rd.announcement_id IS NULL
+                   AND (a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?))`,
+                [id, role, id]
+            )
+        ]);
+        const notifications = notificationResult[0];
+        const countRow = countResult[0][0];
         return res.json({ success: true, notifications, unreadCount: Number(countRow?.unread_count || 0) });
     } catch (error) {
         console.error("Notifications load error:", error.message);
@@ -198,9 +202,21 @@ app.post("/api/notifications/:announcementId/read", requireRole("citizen", "admi
     try {
         const id = getLoggedInUserId(req);
         const role = String(req.session.user.role || "").toLowerCase();
-        const [visible] = await db.query("SELECT announcement_id FROM admin_announcements WHERE announcement_id = ? AND (audience = 'all' OR audience = ? OR (audience = 'user' AND recipient_user_id = ?)) LIMIT 1", [announcementId, role, id]);
-        if (!visible.length) return res.status(404).json({ success: false, message: "Notification not found." });
-        await db.query("INSERT IGNORE INTO admin_announcement_reads (announcement_id, user_id) VALUES (?, ?)", [announcementId, id]);
+        const [result] = await db.query(
+            `INSERT IGNORE INTO admin_announcement_reads (announcement_id, user_id)
+             SELECT a.announcement_id, ?
+             FROM admin_announcements a
+             WHERE a.announcement_id = ?
+               AND (a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?))`,
+            [id, announcementId, role, id]
+        );
+        if (!result.affectedRows) {
+            const [visible] = await db.query(
+                "SELECT announcement_id FROM admin_announcements WHERE announcement_id = ? AND (audience = 'all' OR audience = ? OR (audience = 'user' AND recipient_user_id = ?)) LIMIT 1",
+                [announcementId, role, id]
+            );
+            if (!visible.length) return res.status(404).json({ success: false, message: "Notification not found." });
+        }
         return res.json({ success: true });
     } catch (error) {
         console.error("Notification read error:", error.message);
