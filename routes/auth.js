@@ -85,10 +85,66 @@ async function sendGoogleLoginEmail(email, otp) {
     });
 }
 
+async function sendGmailApiEmail({ to, subject, text, html }) {
+    const sender = String(process.env.EMAIL_USER || "").trim();
+    const recipient = String(to || "").trim();
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const refreshToken = process.env.GMAIL_REFRESH_TOKEN;
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(sender) || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipient) || !clientId || !clientSecret || !refreshToken) {
+        const error = new Error("Gmail API OAuth settings are missing or invalid.");
+        error.code = "GMAIL_API_CONFIG_MISSING";
+        throw error;
+    }
+
+    const oauthClient = new OAuth2Client(clientId, clientSecret);
+    oauthClient.setCredentials({ refresh_token: refreshToken });
+    const tokenResult = await oauthClient.getAccessToken();
+    const accessToken = typeof tokenResult === "string" ? tokenResult : tokenResult?.token;
+    if (!accessToken) {
+        const error = new Error("Could not obtain a Gmail API access token.");
+        error.code = "GMAIL_API_TOKEN_UNAVAILABLE";
+        throw error;
+    }
+
+    const boundary = `civicfix_${crypto.randomBytes(12).toString("hex")}`;
+    const encodeMimePart = value => (Buffer.from(value, "utf8").toString("base64").match(/.{1,76}/g) || []).join("\r\n");
+    const mimeMessage = [
+        `From: Civic Fix <${sender}>`,
+        `To: ${recipient}`,
+        `Subject: ${subject}`,
+        "MIME-Version: 1.0",
+        `Content-Type: multipart/alternative; boundary=\"${boundary}\"`,
+        "",
+        `--${boundary}`,
+        'Content-Type: text/plain; charset="UTF-8"',
+        "Content-Transfer-Encoding: base64",
+        "",
+        encodeMimePart(text),
+        `--${boundary}`,
+        'Content-Type: text/html; charset="UTF-8"',
+        "Content-Transfer-Encoding: base64",
+        "",
+        encodeMimePart(html),
+        `--${boundary}--`,
+        ""
+    ].join("\r\n");
+    const raw = Buffer.from(mimeMessage, "utf8").toString("base64url");
+    const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ raw }),
+        signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) {
+        const error = new Error(`Gmail API rejected the message (HTTP ${response.status}).`);
+        error.code = `GMAIL_API_HTTP_${response.status}`;
+        throw error;
+    }
+}
+
 async function sendPasswordResetEmail(email, otp) {
-    const transporter = createEmailTransporter();
-    await transporter.sendMail({
-        from: `"Civic Fix" <${process.env.EMAIL_USER}>`,
+    await sendGmailApiEmail({
         to: email,
         subject: "Reset your Civic Fix password",
         text: `Your Civic Fix password reset code is ${otp}. It expires in ${OTP_EXPIRY_MINUTES} minutes. Enter it on the password recovery page to choose a new password. Never share this code with anyone. If you did not request a password reset, ignore this email.`,
