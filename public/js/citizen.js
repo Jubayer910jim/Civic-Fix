@@ -59,6 +59,8 @@ let inboxRefreshTimer = null;
 let notificationPollTimer = null;
 let previousUnreadNotificationCount = null;
 let notificationCountRequestActive = false;
+let citizenNotificationLoadActive = false;
+let hasLoadedCitizenNotifications = false;
 
 
 /* =========================================================
@@ -1597,10 +1599,12 @@ function navigate(sectionName) {
 
 async function loadCitizenNotifications() {
     const target = $("notificationList");
-    if (!target || !isCitizenAuthenticated) return;
-    target.innerHTML = `<div class="notification-empty"><h3>${escapeHTML(getCurrentText("Loading notifications…", "নোটিফিকেশন লোড হচ্ছে…"))}</h3></div>`;
+    if (!target || !isCitizenAuthenticated || citizenNotificationLoadActive) return;
+    citizenNotificationLoadActive = true;
+    if (!hasLoadedCitizenNotifications) target.innerHTML = `<div class="notification-empty" data-notification-state="loading"><h3>${escapeHTML(getCurrentText("Loading notifications…", "নোটিফিকেশন লোড হচ্ছে…"))}</h3></div>`;
     try {
         const data = await apiRequest("/api/notifications");
+        hasLoadedCitizenNotifications = true;
         const notifications = data.notifications || [];
         const unread = Number.isFinite(Number(data.unreadCount))
             ? Number(data.unreadCount)
@@ -1609,14 +1613,92 @@ async function loadCitizenNotifications() {
         const markAllButton = $("markAllNotificationsRead");
         if (markAllButton) markAllButton.hidden = unread === 0;
         if (!notifications.length) {
-            target.innerHTML = `<div class="notification-empty"><span>♧</span><h3>${escapeHTML(getCurrentText("You're all caught up", "আপনি সব আপডেট দেখে ফেলেছেন"))}</h3><p>${escapeHTML(getCurrentText("New updates will appear here.", "নতুন আপডেট এখানে দেখা যাবে।"))}</p></div>`;
+            target.innerHTML = `<div class="notification-empty" data-notification-state="empty"><span>♧</span><h3>${escapeHTML(getCurrentText("You're all caught up", "আপনি সব আপডেট দেখে ফেলেছেন"))}</h3><p>${escapeHTML(getCurrentText("New updates will appear here.", "নতুন আপডেট এখানে দেখা যাবে।"))}</p></div>`;
             return;
         }
         target.classList.add("citizen-announcement-list");
-        target.innerHTML = notifications.map(item => `<article class="citizen-announcement ${item.is_read ? "read" : "unread"}"><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time class="citizen-notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>${item.is_read ? "" : `<button type="button" class="small-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(getCurrentText("Mark read", "পড়া হয়েছে"))}</button>`}</article>`).join("");
+        target.innerHTML = notifications.map(item => {
+            const originalTitle = item.title || "Civic Fix update";
+            return `<article class="citizen-announcement ${item.is_read ? "read" : "unread"}"><div><strong class="citizen-notification-title" data-original-title="${escapeHTML(originalTitle)}">${escapeHTML(translateCitizenNotificationTitle(originalTitle))}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time class="citizen-notification-timestamp" data-created-at="${escapeHTML(item.created_at || "")}">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>${item.is_read ? `<span class="citizen-notification-read-label">${escapeHTML(getCurrentText("Read", "পঠিত"))}</span>` : `<button type="button" class="small-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(getCurrentText("Mark read", "পড়া হিসেবে চিহ্নিত করুন"))}</button>`}</article>`;
+        }).join("");
     } catch (error) {
-        target.innerHTML = `<div class="notification-empty"><p>${escapeHTML(error.message || "Unable to load notifications.")}</p></div>`;
+        if (!hasLoadedCitizenNotifications) target.innerHTML = `<div class="notification-empty" data-notification-state="error"><p>${escapeHTML(getCurrentText("Unable to load notifications. Please try again.", "নোটিফিকেশন লোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"))}</p></div>`;
+    } finally {
+        citizenNotificationLoadActive = false;
     }
+}
+
+function translateCitizenNotificationTitle(title) {
+    if (currentLanguage !== "bn") return title;
+    const translations = {
+        "Your report is in progress": "আপনার অভিযোগের কাজ চলছে",
+        "Institution work schedule": "প্রতিষ্ঠানের কাজের সময়সূচি",
+        "Your report was approved": "আপনার অভিযোগ অনুমোদিত হয়েছে",
+        "Your report status changed": "আপনার অভিযোগের অবস্থা পরিবর্তিত হয়েছে",
+        "Your report was resolved": "আপনার অভিযোগ সমাধান করা হয়েছে",
+        "Update on your report": "আপনার অভিযোগের আপডেট",
+        "Evidence requested": "প্রমাণ চাওয়া হয়েছে",
+        "Civic Fix update": "সিভিক ফিক্স আপডেট"
+    };
+    return translations[String(title || "").trim()] || title;
+}
+
+function markCitizenNotificationCardRead(article) {
+    if (!article) return;
+    article.classList.remove("unread");
+    article.classList.add("read");
+    const button = article.querySelector("[data-read-announcement]");
+    if (!button) return;
+    const readLabel = document.createElement("span");
+    readLabel.className = "citizen-notification-read-label";
+    readLabel.textContent = getCurrentText("Read", "পঠিত");
+    button.replaceWith(readLabel);
+}
+
+function restoreCitizenNotificationCardUnread(article, announcementId) {
+    if (!article) return;
+    article.classList.remove("read");
+    article.classList.add("unread");
+    if (article.querySelector("[data-read-announcement]")) return;
+    const readLabel = article.querySelector(".citizen-notification-read-label");
+    if (!readLabel) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "small-button";
+    button.dataset.readAnnouncement = String(announcementId);
+    button.textContent = getCurrentText("Mark read", "পড়া হিসেবে চিহ্নিত করুন");
+    readLabel.replaceWith(button);
+}
+
+function updateCitizenNotificationLanguage() {
+    const target = $("notificationList");
+    if (!target) return;
+    target.querySelectorAll(".citizen-notification-title[data-original-title]").forEach(title => {
+        title.textContent = translateCitizenNotificationTitle(title.dataset.originalTitle);
+    });
+    const state = target.querySelector("[data-notification-state]")?.dataset.notificationState;
+    if (state === "loading") {
+        const heading = target.querySelector("h3");
+        if (heading) heading.textContent = getCurrentText("Loading notifications…", "নোটিফিকেশন লোড হচ্ছে…");
+    } else if (state === "empty") {
+        const heading = target.querySelector("h3");
+        const description = target.querySelector("p");
+        if (heading) heading.textContent = getCurrentText("You're all caught up", "আপনি সব আপডেট দেখে ফেলেছেন");
+        if (description) description.textContent = getCurrentText("New updates will appear here.", "নতুন আপডেট এখানে দেখা যাবে।");
+    } else if (state === "error") {
+        const message = target.querySelector("p");
+        if (message) message.textContent = getCurrentText("Unable to load notifications. Please try again.", "নোটিফিকেশন লোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।");
+    }
+    target.querySelectorAll(".citizen-notification-timestamp[data-created-at]").forEach(time => {
+        time.textContent = formatNotificationDateTime(time.dataset.createdAt);
+    });
+    target.querySelectorAll("[data-read-announcement]").forEach(button => {
+        button.textContent = getCurrentText("Mark read", "পড়া হিসেবে চিহ্নিত করুন");
+    });
+    target.querySelectorAll(".citizen-notification-read-label").forEach(label => {
+        label.textContent = getCurrentText("Read", "পঠিত");
+    });
+    if (previousUnreadNotificationCount !== null) setCitizenUnreadNotificationCount(previousUnreadNotificationCount);
 }
 
 function setCitizenUnreadNotificationCount(value) {
@@ -1624,10 +1706,14 @@ function setCitizenUnreadNotificationCount(value) {
     const increased = previousUnreadNotificationCount !== null && count > previousUnreadNotificationCount;
     const badges = [$("topNotificationBadge"), $("sidebarNotificationBadge")].filter(Boolean);
     badges.forEach(badge => {
-        badge.textContent = count > 99 ? "99+" : String(count);
+    const numberLocale = currentLanguage === "bn" ? "bn-BD" : "en";
+    badge.textContent = count > 99
+        ? `${new Intl.NumberFormat(numberLocale).format(99)}+`
+        : new Intl.NumberFormat(numberLocale).format(count);
         badge.hidden = count === 0;
         badge.setAttribute("aria-hidden", count === 0 ? "true" : "false");
-        badge.title = count ? `${count} unread notification${count === 1 ? "" : "s"}` : "";
+        const formattedCount = new Intl.NumberFormat(numberLocale).format(count);
+        badge.title = count ? (currentLanguage === "bn" ? `${formattedCount}টি অপঠিত নোটিফিকেশন` : `${formattedCount} unread notification${count === 1 ? "" : "s"}`) : "";
         if (increased && count > 0) {
             badge.classList.remove("notification-pop");
             void badge.offsetWidth;
@@ -1635,7 +1721,11 @@ function setCitizenUnreadNotificationCount(value) {
         }
     });
     const topButton = document.querySelector(".top-notification");
-    if (topButton) topButton.setAttribute("aria-label", count ? `Notifications, ${count} unread` : "Notifications");
+    if (topButton) topButton.setAttribute("aria-label", currentLanguage === "bn"
+        ? (count ? `নোটিফিকেশন, ${new Intl.NumberFormat("bn-BD").format(count)}টি অপঠিত` : "নোটিফিকেশন")
+        : (count ? `Notifications, ${count} unread` : "Notifications"));
+    const markAllButton = $("markAllNotificationsRead");
+    if (markAllButton) markAllButton.hidden = count === 0;
     previousUnreadNotificationCount = count;
 }
 
@@ -1655,7 +1745,7 @@ async function refreshCitizenUnreadNotificationCount() {
 function startCitizenNotificationPolling() {
     window.clearInterval(notificationPollTimer);
     if (!isCitizenAuthenticated) return;
-    refreshCitizenUnreadNotificationCount();
+    loadCitizenNotifications();
     notificationPollTimer = window.setInterval(() => {
         if (document.visibilityState === "visible") refreshCitizenUnreadNotificationCount();
     }, 30000);
@@ -1667,13 +1757,23 @@ document.addEventListener("visibilitychange", () => {
 
 $("markAllNotificationsRead")?.addEventListener("click", async event => {
     const button = event.currentTarget;
+    if (button.disabled) return;
+    const unreadCards = [...$("notificationList").querySelectorAll(".citizen-announcement.unread")]
+        .map(article => ({
+            article,
+            announcementId: Number(article.querySelector("[data-read-announcement]")?.dataset.readAnnouncement)
+        }))
+        .filter(item => Number.isSafeInteger(item.announcementId) && item.announcementId > 0);
+    const oldCount = previousUnreadNotificationCount || unreadCards.length;
     button.disabled = true;
+    unreadCards.forEach(({ article }) => markCitizenNotificationCardRead(article));
+    setCitizenUnreadNotificationCount(0);
     try {
         await apiRequest("/api/notifications/read-all", { method: "POST", body: "{}" });
-        setCitizenUnreadNotificationCount(0);
-        await loadCitizenNotifications();
     } catch (error) {
-        showToast(error.message || "Unable to mark notifications as read.");
+        showToast(getCurrentText("Unable to mark notifications as read.", "নোটিফিকেশনগুলো পড়া হিসেবে চিহ্নিত করা যায়নি।"));
+        unreadCards.forEach(({ article, announcementId }) => restoreCitizenNotificationCardUnread(article, announcementId));
+        setCitizenUnreadNotificationCount(oldCount);
     } finally {
         button.disabled = false;
     }
@@ -1682,12 +1782,20 @@ $("markAllNotificationsRead")?.addEventListener("click", async event => {
 $("notificationList")?.addEventListener("click", async event => {
     const button = event.target.closest("[data-read-announcement]");
     if (!button) return;
+    const announcementId = Number(button.dataset.readAnnouncement);
+    const article = button.closest(".citizen-announcement");
+    const oldCount = previousUnreadNotificationCount || 0;
+    if (button.disabled || !article || !Number.isSafeInteger(announcementId) || announcementId < 1) return;
     button.disabled = true;
+    markCitizenNotificationCardRead(article);
+    setCitizenUnreadNotificationCount(Math.max(0, oldCount - 1));
     try {
-        await apiRequest(`/api/notifications/${Number(button.dataset.readAnnouncement)}/read`, { method: "POST", body: "{}" });
-        setCitizenUnreadNotificationCount(Math.max(0, (previousUnreadNotificationCount || 0) - 1));
-        await loadCitizenNotifications();
-    } catch (error) { showToast(error.message || "Unable to update notification."); button.disabled = false; }
+        await apiRequest("/api/notifications/" + announcementId + "/read", { method: "POST", body: "{}" });
+    } catch (error) {
+        showToast(getCurrentText("Unable to update notification.", "নোটিফিকেশন আপডেট করা যায়নি।"));
+        restoreCitizenNotificationCardUnread(article, announcementId);
+        setCitizenUnreadNotificationCount(oldCount);
+    }
 });
 
 // Buttons and links with data-section are handled in one place.
@@ -1750,6 +1858,7 @@ function setLanguage(language) {
         $("accountDropdownLogout").textContent = getCurrentText("Log out", "লগ আউট");
     }
 
+    updateCitizenNotificationLanguage();
     updateGreeting();
     updateUploadLanguage();
     renderRecentReports();
