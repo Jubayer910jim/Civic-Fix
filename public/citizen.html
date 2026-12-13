@@ -61,6 +61,11 @@
                     <span data-en="Overview" data-bn="ওভারভিউ">Overview</span>
                 </button>
 
+                <button class="nav-item" data-section="my-analytics">
+                    <span class="nav-icon" aria-hidden="true">▥</span>
+                    <span data-en="My Analytics" data-bn="আমার বিশ্লেষণ">My Analytics</span>
+                </button>
+
                 <button class="nav-item" data-section="inbox">
                     <span class="nav-icon" aria-hidden="true">✉</span>
                     <span data-en="Inbox" data-bn="ইনবক্স">Inbox</span>
@@ -332,7 +337,7 @@
 
                     <div class="stats-grid">
 
-                        <article class="stat-card">
+                        <article class="stat-card stat-card-clickable" data-citizen-report-filter="all" role="link" tabindex="0" aria-label="View all reports">
 
                             <div class="stat-top">
                                 <span data-en="Total reports" data-bn="মোট অভিযোগ">Total reports</span>
@@ -347,7 +352,7 @@
 
                         </article>
 
-                        <article class="stat-card">
+                        <article class="stat-card stat-card-clickable" data-citizen-report-filter="In progress" role="link" tabindex="0" aria-label="View reports in progress">
 
                             <div class="stat-top">
                                 <span data-en="In progress" data-bn="চলমান">In progress</span>
@@ -363,7 +368,7 @@
 
                         </article>
 
-                        <article class="stat-card">
+                        <article class="stat-card stat-card-clickable" data-citizen-report-filter="Resolved" role="link" tabindex="0" aria-label="View resolved reports">
 
                             <div class="stat-top">
                                 <span data-en="Resolved" data-bn="সমাধান হয়েছে">Resolved</span>
@@ -383,30 +388,75 @@
 
                 </section>
 
+                <!-- PERSONAL CITIZEN ANALYTICS -->
+                <section class="page-section" id="section-my-analytics" hidden>
+                    <div class="page-title-row citizen-analytics-heading">
+                        <div>
+                            <div class="eyebrow"><span class="eyebrow-line"></span><span data-en="YOUR CIVIC ACTIVITY" data-bn="আপনার নাগরিক কার্যক্রম">YOUR CIVIC ACTIVITY</span></div>
+                            <h1 data-en="My Analytics" data-bn="আমার বিশ্লেষণ">My Analytics</h1>
+                            <p data-en="A private view of the reports you have submitted and their progress." data-bn="আপনার জমা দেওয়া প্রতিবেদন ও অগ্রগতির ব্যক্তিগত সারসংক্ষেপ।">A private view of the reports you have submitted and their progress.</p>
+                        </div>
+                        <label class="citizen-analytics-period-label"><span data-en="Activity period" data-bn="কার্যক্রমের সময়কাল">Activity period</span>
+                            <select id="citizenAnalyticsPeriod" aria-label="Activity period">
+                                <option value="7d">Last 7 days</option><option value="30d" selected>Last 30 days</option><option value="90d">Last 90 days</option><option value="12m">Last 12 months</option><option value="all">All time</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="citizenAnalyticsStats" class="citizen-analytics-stats" aria-live="polite"></div>
+                    <div class="citizen-analytics-grid">
+                        <article class="panel citizen-analytics-card citizen-analytics-activity-card">
+                            <div class="citizen-analytics-card-heading"><div><h2 data-en="My reporting activity" data-bn="আমার প্রতিবেদন কার্যক্রম">My reporting activity</h2><p data-en="Reports submitted over time" data-bn="সময়ের সঙ্গে জমা দেওয়া প্রতিবেদন">Reports submitted over time</p></div></div>
+                            <div id="citizenAnalyticsActivity" class="citizen-analytics-chart" role="img" aria-label="My report submissions over time"></div>
+                        </article>
+                        <article class="panel citizen-analytics-card">
+                            <div class="citizen-analytics-card-heading"><div><h2 data-en="My report statuses" data-bn="আমার প্রতিবেদনের অবস্থা">My report statuses</h2><p data-en="Current status mix for your reports" data-bn="আপনার প্রতিবেদনের বর্তমান অবস্থা">Current status mix for your reports</p></div></div>
+                            <div id="citizenAnalyticsStatuses" class="citizen-analytics-statuses"></div>
+                        </article>
+                        <article class="panel citizen-analytics-card">
+                            <div class="citizen-analytics-card-heading"><div><h2 data-en="My complaint categories" data-bn="আমার অভিযোগের ধরন">My complaint categories</h2><p data-en="What you have reported most often" data-bn="আপনি যেসব সমস্যা বেশি জানিয়েছেন">What you have reported most often</p></div></div>
+                            <div id="citizenAnalyticsCategories" class="citizen-analytics-categories"></div>
+                        </article>
+                        <article class="panel citizen-analytics-card citizen-analytics-resolution">
+                            <div class="citizen-analytics-card-heading"><div><h2 data-en="My resolution performance" data-bn="আমার সমস্যা সমাধানের অগ্রগতি">My resolution performance</h2><p data-en="Resolution based on your report history" data-bn="আপনার প্রতিবেদন ইতিহাসের ভিত্তিতে সমাধান">Resolution based on your report history</p></div></div>
+                            <div id="citizenAnalyticsResolution" class="citizen-analytics-resolution-content"></div>
+                        </article>
+                    </div>
+                    <article class="panel citizen-analytics-impact">
+                        <div class="citizen-analytics-impact-mark" aria-hidden="true">✦</div>
+                        <div><span class="eyebrow" data-en="COMMUNITY IMPACT" data-bn="কমিউনিটিতে অবদান">COMMUNITY IMPACT</span><h2 data-en="Your Voice Is Making a Difference" data-bn="আপনার কণ্ঠস্বর পরিবর্তন আনছে">Your Voice Is Making a Difference</h2><p id="citizenAnalyticsImpactCopy"></p><div id="citizenAnalyticsMilestones" class="citizen-analytics-milestones"></div></div>
+                    </article>
+                    <article class="panel citizen-analytics-recent">
+                        <div class="citizen-analytics-card-heading"><div><h2 data-en="Recent analytics activity" data-bn="সাম্প্রতিক প্রতিবেদন কার্যক্রম">Recent analytics activity</h2><p data-en="Your latest submissions and current status" data-bn="আপনার সর্বশেষ প্রতিবেদন ও বর্তমান অবস্থা">Your latest submissions and current status</p></div><button type="button" class="subtle-link" data-section="my-reports" data-en="All my reports →" data-bn="আমার সব প্রতিবেদন →">All my reports →</button></div>
+                        <div class="citizen-analytics-table-wrap"><table class="citizen-analytics-table"><thead><tr><th data-en="Report" data-bn="প্রতিবেদন">Report</th><th data-en="Category" data-bn="ধরন">Category</th><th data-en="Submitted" data-bn="জমা দেওয়া হয়েছে">Submitted</th><th data-en="Status" data-bn="অবস্থা">Status</th></tr></thead><tbody id="citizenAnalyticsRecent"></tbody></table></div>
+                    </article>
+                    <p class="citizen-analytics-data-note" id="citizenAnalyticsResolutionNote"></p>
+                </section>
+
                 <section class="page-section" id="section-inbox" hidden>
                     <div class="page-title-row">
-                        <div><div class="eyebrow"><span class="eyebrow-line"></span><span>DIRECT MESSAGES</span></div>
+                        <div><div class="eyebrow"><span class="eyebrow-line"></span><span data-en="DIRECT MESSAGES" data-bn="সরাসরি বার্তা">DIRECT MESSAGES</span></div>
                             <h1 data-en="Inbox" data-bn="ইনবক্স">Inbox</h1>
                             <p data-en="Message citizens, administrators and institutions." data-bn="নাগরিক, প্রশাসক ও প্রতিষ্ঠানের সঙ্গে বার্তা আদান-প্রদান করুন।">Message citizens, administrators and institutions.</p>
                         </div>
                     </div>
-                    <div class="inbox-layout panel">
+                    <div class="inbox-layout panel" id="citizenInboxGrid">
                         <aside class="inbox-sidebar">
+                            <div class="citizen-inbox-directory-heading"><div><span class="eyebrow" data-en="DIRECT MESSAGES" data-bn="সরাসরি বার্তা">DIRECT MESSAGES</span><h2 data-en="Conversations" data-bn="কথোপকথন">Conversations</h2></div><button type="button" id="refreshCitizenConversations" class="citizen-inbox-refresh" aria-label="Refresh conversations" title="Refresh conversations">↻</button></div>
                             <label class="inbox-search-label" for="inboxUserSearch" data-en="Find people" data-bn="ব্যবহারকারী খুঁজুন">Find people</label>
                             <input id="inboxUserSearch" type="search" maxlength="80" autocomplete="off" placeholder="Search name or username…">
-                            <div id="inboxSearchResults" class="inbox-people-list" aria-live="polite"></div>
-                            <h2 data-en="Conversations" data-bn="কথোপকথন">Conversations</h2>
+                            <div id="inboxSearchResults" class="inbox-people-list inbox-search-results" aria-live="polite"></div>
+                            <div class="citizen-inbox-conversations-heading"><h3 data-en="Recent messages" data-bn="সাম্প্রতিক বার্তা">Recent messages</h3><label class="visually-hidden" for="inboxConversationSearch">Search conversations</label><input id="inboxConversationSearch" type="search" placeholder="Search conversations" autocomplete="off"></div>
                             <div id="inboxConversationList" class="inbox-people-list" aria-live="polite"></div>
                         </aside>
                         <section class="inbox-chat" aria-label="Message conversation">
-                            <div id="inboxEmpty" class="inbox-empty" data-en="Choose someone to start a conversation." data-bn="কথোপকথন শুরু করতে কাউকে বেছে নিন।">Choose someone to start a conversation.</div>
+                            <div id="inboxEmpty" class="inbox-empty"><span class="citizen-inbox-empty-icon" aria-hidden="true">✉</span><span class="eyebrow" data-en="CIVIC FIX MESSAGES" data-bn="সিভিক ফিক্স বার্তা">CIVIC FIX MESSAGES</span><h3 data-en="Your Message Center" data-bn="আপনার বার্তা কেন্দ্র">Your Message Center</h3><p data-en="Select a registered account to view or start a conversation." data-bn="কথোপকথন দেখতে বা শুরু করতে একটি নিবন্ধিত অ্যাকাউন্ট বেছে নিন।">Select a registered account to view or start a conversation.</p></div>
                             <div id="inboxActiveChat" hidden>
-                                <header id="inboxChatHeader" class="inbox-chat-header"></header>
+                                <div class="citizen-inbox-chat-header-wrap"><button type="button" id="inboxChatBack" class="citizen-inbox-chat-back"><span aria-hidden="true">←</span><span data-en="Conversations" data-bn="কথোপকথন">Conversations</span></button><header id="inboxChatHeader" class="inbox-chat-header"></header></div>
                                 <div id="inboxMessages" class="inbox-messages" aria-live="polite"></div>
                                 <form id="inboxCompose" class="inbox-compose">
                                     <label class="visually-hidden" for="inboxMessageInput">Write a message</label>
                                     <textarea id="inboxMessageInput" maxlength="2000" required placeholder="Write a message…"></textarea>
-                                    <button type="submit" class="submit-button">Send</button>
+                                    <button type="submit" class="submit-button"><span aria-hidden="true">➤</span><span data-en="Send" data-bn="পাঠান">Send</span></button>
                                 </form>
                             </div>
                         </section>

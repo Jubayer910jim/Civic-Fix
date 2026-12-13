@@ -54,6 +54,7 @@ let profileFocusReturn = null;
 let isSubmittingReport = false;
 let complaintSubmissionKey = "";
 let activeMessageUser = null;
+let inboxConversationRows = [];
 let inboxSearchTimer = null;
 let inboxRefreshTimer = null;
 let notificationPollTimer = null;
@@ -1274,6 +1275,171 @@ function calculateStatisticsFromReports() {
     updateStatisticsOnScreen();
 }
 
+/* =========================================================
+   PERSONAL CITIZEN ANALYTICS (uses the authenticated user's report list)
+========================================================= */
+
+function citizenAnalyticsStatusKey(status) {
+    return String(status || "unknown").trim().toLowerCase().replace(/[\s-]+/g, "_");
+}
+
+function citizenAnalyticsDateLabel(value, options = {}) {
+    const date = value instanceof Date ? value : new Date(value);
+    if (!Number.isFinite(date.getTime())) return "—";
+    return date.toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-US", options);
+}
+
+function renderCitizenAnalyticsActivity(reports) {
+    const host = $("citizenAnalyticsActivity");
+    if (!host) return;
+    const period = $("citizenAnalyticsPeriod")?.value || "30d";
+    const now = new Date();
+    const start = new Date(now);
+    const monthly = period === "12m" || period === "all";
+    const days = period === "7d" ? 7 : period === "90d" ? 90 : 30;
+    if (period === "12m") start.setMonth(start.getMonth() - 11, 1);
+    else if (period === "all") {
+        const oldest = reports.reduce((min, report) => {
+            const date = new Date(report.created_at);
+            return Number.isFinite(date.getTime()) && date < min ? date : min;
+        }, new Date(now.getFullYear(), now.getMonth(), 1));
+        start.setFullYear(oldest.getFullYear(), oldest.getMonth(), 1);
+    } else start.setDate(start.getDate() - (days - 1));
+    start.setHours(0, 0, 0, 0);
+
+    const buckets = new Map();
+    const cursor = new Date(start);
+    if (monthly) {
+        cursor.setDate(1);
+        const monthCount = period === "12m" ? 12 : Math.min(36, Math.max(1, (now.getFullYear() - cursor.getFullYear()) * 12 + now.getMonth() - cursor.getMonth() + 1));
+        for (let index = 0; index < monthCount; index++) {
+            const date = new Date(cursor.getFullYear(), cursor.getMonth() + index, 1);
+            buckets.set(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`, { date, count: 0 });
+        }
+    } else {
+        for (let index = 0; index < days; index++) {
+            const date = new Date(cursor);
+            date.setDate(cursor.getDate() + index);
+            buckets.set(date.toISOString().slice(0, 10), { date, count: 0 });
+        }
+    }
+    for (const report of reports) {
+        const date = new Date(report.created_at);
+        if (!Number.isFinite(date.getTime()) || date < start || date > now) continue;
+        const key = monthly ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}` : date.toISOString().slice(0, 10);
+        const bucket = buckets.get(key);
+        if (bucket) bucket.count++;
+    }
+    const points = [...buckets.values()];
+    if (!reports.length) {
+        host.innerHTML = `<div class="citizen-analytics-empty">${escapeHTML(getCurrentText("Your reporting activity will appear here after you submit a report.", "আপনি প্রতিবেদন জমা দিলে আপনার কার্যক্রম এখানে দেখা যাবে।"))}</div>`;
+        return;
+    }
+    const width = 720, height = 230, pad = { left: 34, right: 18, top: 18, bottom: 42 };
+    const maximum = Math.max(1, ...points.map(point => point.count));
+    const x = index => pad.left + (points.length <= 1 ? 0 : index * (width - pad.left - pad.right) / (points.length - 1));
+    const y = count => height - pad.bottom - count / maximum * (height - pad.top - pad.bottom);
+    const path = points.map((point, index) => `${index ? "L" : "M"}${x(index).toFixed(1)},${y(point.count).toFixed(1)}`).join(" ");
+    const labelIndexes = points.length <= 7 ? points.map((_, index) => index) : [0, ...Array.from({ length: 4 }, (_, index) => Math.round((points.length - 1) * (index + 1) / 5)), points.length - 1];
+    const labels = [...new Set(labelIndexes)].map(index => {
+        const point = points[index];
+        const label = monthly ? citizenAnalyticsDateLabel(point.date, { month: "short", year: period === "all" }) : citizenAnalyticsDateLabel(point.date, { month: "short", day: "numeric" });
+        return `<text x="${x(index)}" y="${height - 14}" text-anchor="middle" class="citizen-analytics-axis-label">${escapeHTML(label)}</text>`;
+    }).join("");
+    const grid = [0, .5, 1].map(fraction => {
+        const gy = height - pad.bottom - fraction * (height - pad.top - pad.bottom);
+        return `<line x1="${pad.left}" y1="${gy}" x2="${width - pad.right}" y2="${gy}" class="citizen-analytics-grid-line"/><text x="${pad.left - 9}" y="${gy + 4}" text-anchor="end" class="citizen-analytics-axis-label">${Math.round(maximum * fraction)}</text>`;
+    }).join("");
+    host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHTML(getCurrentText("Your report submissions over time", "সময়ের সঙ্গে আপনার জমা দেওয়া প্রতিবেদন"))}" preserveAspectRatio="none">${grid}<path d="${path}" class="citizen-analytics-activity-line"/>${points.map((point, index) => `<circle cx="${x(index)}" cy="${y(point.count)}" r="3.5" class="citizen-analytics-activity-point"><title>${escapeHTML(citizenAnalyticsDateLabel(point.date, monthly ? { month: "long", year: "numeric" } : { dateStyle: "medium" }))}: ${point.count}</title></circle>`).join("")}${labels}</svg>`;
+}
+
+function renderCitizenAnalytics() {
+    const statsHost = $("citizenAnalyticsStats");
+    if (!statsHost) return;
+    const periodSelect = $("citizenAnalyticsPeriod");
+    if (periodSelect) {
+        const labels = currentLanguage === "bn"
+            ? ["গত ৭ দিন", "গত ৩০ দিন", "গত ৯০ দিন", "গত ১২ মাস", "সর্বকাল"]
+            : ["Last 7 days", "Last 30 days", "Last 90 days", "Last 12 months", "All time"];
+        [...periodSelect.options].forEach((option, index) => { option.textContent = labels[index]; });
+        periodSelect.setAttribute("aria-label", getCurrentText("Activity period", "কার্যক্রমের সময়কাল"));
+    }
+    const reports = [...citizenReports].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    const counts = new Map();
+    const categories = new Map();
+    let resolved = 0, rejected = 0, underReview = 0, inProgress = 0, pending = 0;
+    for (const report of reports) {
+        const status = citizenAnalyticsStatusKey(report.status);
+        counts.set(status, (counts.get(status) || 0) + 1);
+        if (["resolved", "closed"].includes(status)) resolved++;
+        else if (status === "rejected") rejected++;
+        else if (status === "under_review") underReview++;
+        else if (["in_progress", "forwarded", "reopened"].includes(status)) inProgress++;
+        else if (["pending", "submitted"].includes(status)) pending++;
+        const category = String(report.category || getCurrentText("Other", "অন্যান্য")).trim() || getCurrentText("Other", "অন্যান্য");
+        categories.set(category, (categories.get(category) || 0) + 1);
+    }
+    const metrics = [
+        ["▤", getCurrentText("Reports submitted", "জমা দেওয়া প্রতিবেদন"), reports.length, getCurrentText("Your reports to date", "এ পর্যন্ত আপনার প্রতিবেদন"), "teal"],
+        ["✓", getCurrentText("Successfully resolved", "সফলভাবে সমাধান"), resolved, getCurrentText("Marked resolved or closed", "সমাধান বা বন্ধ হিসেবে চিহ্নিত"), "green"],
+        ["◷", getCurrentText("Pending reports", "অপেক্ষমাণ প্রতিবেদন"), pending, getCurrentText("Waiting for review or assignment", "পর্যালোচনা বা বরাদ্দের অপেক্ষায়"), "amber"],
+        ["◎", getCurrentText("Under review", "পর্যালোচনাধীন"), underReview, getCurrentText("Being reviewed by the admin", "প্রশাসক পর্যালোচনা করছেন"), "purple"],
+        ["↗", getCurrentText("In progress", "চলমান"), inProgress, getCurrentText("Forwarded or being handled", "পাঠানো হয়েছে বা কাজ চলছে"), "blue"],
+        ["!", getCurrentText("Rejected reports", "বাতিল প্রতিবেদন"), rejected, getCurrentText("Closed as not approved", "অনুমোদিত হয়নি"), "red"]
+    ];
+    statsHost.innerHTML = metrics.map(([icon, label, value, note, tone]) => `<article class="citizen-analytics-stat ${tone}"><span class="citizen-analytics-stat-icon" aria-hidden="true">${icon}</span><div><span>${escapeHTML(label)}</span><strong>${new Intl.NumberFormat(currentLanguage === "bn" ? "bn-BD" : "en-US").format(value)}</strong><small>${escapeHTML(note)}</small></div></article>`).join("");
+
+    renderCitizenAnalyticsActivity(reports);
+    const statusHost = $("citizenAnalyticsStatuses");
+    const statusNames = { pending: ["Pending", "অপেক্ষমাণ"], submitted: ["Submitted", "জমা দেওয়া হয়েছে"], under_review: ["Under review", "পর্যালোচনাধীন"], forwarded: ["Forwarded", "পাঠানো হয়েছে"], in_progress: ["In progress", "চলমান"], resolved: ["Resolved", "সমাধান হয়েছে"], reopened: ["Reopened", "পুনরায় খোলা"], on_hold: ["On hold", "স্থগিত"], rejected: ["Rejected", "বাতিল"], closed: ["Closed", "বন্ধ"] };
+    const statusRows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    if (statusHost) statusHost.innerHTML = statusRows.length ? statusRows.map(([key, count]) => {
+        const name = statusNames[key] || [key.replaceAll("_", " "), key.replaceAll("_", " ")];
+        const percent = Math.round(count / reports.length * 100);
+        return `<div class="citizen-analytics-status-row"><span class="citizen-analytics-status-dot status-${escapeHTML(key)}"></span><span>${escapeHTML(getCurrentText(name[0], name[1]))}</span><b>${count} <small>${percent}%</small></b><i><em style="width:${percent}%"></em></i></div>`;
+    }).join("") : `<div class="citizen-analytics-empty">${escapeHTML(getCurrentText("No reports yet.", "এখনও কোনো প্রতিবেদন নেই।"))}</div>`;
+
+    const categoryHost = $("citizenAnalyticsCategories");
+    const categoryRows = [...categories.entries()].sort((a, b) => b[1] - a[1]);
+    if (categoryHost) categoryHost.innerHTML = categoryRows.length ? categoryRows.map(([name, count]) => {
+        const percent = reports.length ? Math.round(count / reports.length * 100) : 0;
+        return `<div class="citizen-analytics-category-row"><div><strong>${escapeHTML(name)}</strong><span>${new Intl.NumberFormat(currentLanguage === "bn" ? "bn-BD" : "en-US").format(count)} ${escapeHTML(getCurrentText("reports", "টি প্রতিবেদন"))}<b>${percent}%</b></span></div><i><em style="width:${percent}%"></em></i></div>`;
+    }).join("") : `<div class="citizen-analytics-empty">${escapeHTML(getCurrentText("Your report categories will appear here.", "আপনার প্রতিবেদনের ধরন এখানে দেখা যাবে।"))}</div>`;
+
+    const openCount = Math.max(0, reports.length - resolved - rejected);
+    const resolutionRate = reports.length ? Math.round(resolved / reports.length * 100) : 0;
+    const resolutionHost = $("citizenAnalyticsResolution");
+    if (resolutionHost) resolutionHost.innerHTML = `<div class="citizen-resolution-rate"><strong>${resolutionRate}%</strong><span>${escapeHTML(getCurrentText("personal resolution rate", "ব্যক্তিগত সমাধানের হার"))}</span></div><div class="citizen-resolution-facts"><span><b>${resolved}</b>${escapeHTML(getCurrentText("Resolved reports", "সমাধান হওয়া প্রতিবেদন"))}</span><span><b>${openCount}</b>${escapeHTML(getCurrentText("Currently unresolved", "বর্তমানে অমীমাংসিত"))}</span><span><b>—</b>${escapeHTML(getCurrentText("Average resolution time", "গড় সমাধানের সময়"))}</span></div><p>${escapeHTML(getCurrentText("Resolution timing is not available because report history stores the latest update time, not a dedicated resolution timestamp.", "সমাধানের সময় পাওয়া যাচ্ছে না, কারণ প্রতিবেদনে আলাদা সমাধানের সময় নয়, সর্বশেষ হালনাগাদের সময় সংরক্ষিত আছে।"))}</p>`;
+    const resolutionNote = $("citizenAnalyticsResolutionNote");
+    if (resolutionNote) resolutionNote.textContent = getCurrentText("Resolution dates and resolution-over-time trends are omitted because the current report data has no dedicated resolution timestamp.", "বর্তমান প্রতিবেদনের তথ্যে নির্দিষ্ট সমাধানের সময় নেই, তাই সমাধানের তারিখ ও সময়ভিত্তিক সমাধান প্রবণতা দেখানো হচ্ছে না।");
+
+    const impact = $("citizenAnalyticsImpactCopy");
+    if (impact) impact.textContent = reports.length
+        ? getCurrentText(`You have helped make ${reports.length} community issue${reports.length === 1 ? "" : "s"} visible. ${resolved ? `${resolved} ${resolved === 1 ? "report has" : "reports have"} reached a resolved status.` : "Your reports help responsible teams understand local needs."}`, `আপনি কমিউনিটির ${reports.length}টি সমস্যা সামনে এনেছেন। ${resolved ? `${resolved}টি প্রতিবেদন সমাধান হয়েছে।` : "আপনার প্রতিবেদন সংশ্লিষ্ট দলকে এলাকার প্রয়োজন বুঝতে সাহায্য করে।"}`)
+        : getCurrentText("When you submit a report, you will be able to follow your contribution here.", "আপনি প্রতিবেদন জমা দিলে এখানে আপনার অবদান দেখতে পারবেন।");
+    const milestones = $("citizenAnalyticsMilestones");
+    if (milestones) {
+        const achieved = [];
+        if (reports.length >= 1) achieved.push(getCurrentText("First report submitted", "প্রথম প্রতিবেদন জমা"));
+        if (reports.length >= 5) achieved.push(getCurrentText("5 reports submitted", "৫টি প্রতিবেদন জমা"));
+        if (resolved >= 1) achieved.push(getCurrentText("First issue resolved", "প্রথম সমস্যা সমাধান"));
+        milestones.innerHTML = achieved.map(item => `<span>✓ ${escapeHTML(item)}</span>`).join("");
+    }
+    const recent = $("citizenAnalyticsRecent");
+    if (recent) recent.innerHTML = reports.length ? reports.slice(0, 8).map(report => `<tr><td><button type="button" class="citizen-analytics-report-link" data-open-personal-report="${Number(report.report_id) || 0}">${escapeHTML(report.id)}</button><strong>${escapeHTML(report.title)}</strong></td><td>${escapeHTML(report.category)}</td><td>${escapeHTML(citizenAnalyticsDateLabel(report.created_at, { dateStyle: "medium" }))}</td><td><span class="status-pill ${getStatusClass(report.status)}">${escapeHTML(getTranslatedStatus(report.status))}</span></td></tr>`).join("") : `<tr><td colspan="4" class="citizen-analytics-empty">${escapeHTML(getCurrentText("No report activity to show yet.", "দেখানোর মতো প্রতিবেদন কার্যক্রম নেই।"))}</td></tr>`;
+}
+
+$("citizenAnalyticsPeriod")?.addEventListener("change", renderCitizenAnalytics);
+$("citizenAnalyticsRecent")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-open-personal-report]");
+    if (!button) return;
+    navigate("my-reports");
+    const report = document.querySelector(`.full-report[data-report-id="${Number(button.dataset.openPersonalReport)}"]`);
+    report?.scrollIntoView({ behavior: "smooth", block: "center" });
+    report?.classList.add("analytics-report-focus");
+    window.setTimeout(() => report?.classList.remove("analytics-report-focus"), 1800);
+});
+
 
 /* =========================================================
    7. REPORT IMAGE DISPLAY HELPERS
@@ -1414,9 +1580,14 @@ function renderAllReports() {
         ].join(" ").toLowerCase();
 
         const matchesSearch = searchableText.includes(searchText);
-        const matchesStatus =
-            selectedStatus === "all" ||
-            getFriendlyStatus(report.status).toLowerCase() === selectedStatus.toLowerCase();
+        const reportStatus = getFriendlyStatus(report.status).toLowerCase();
+        const matchesStatus = selectedStatus === "all" || (
+            selectedStatus.toLowerCase() === "in progress"
+                ? ["in progress", "forwarded", "reopened"].includes(reportStatus)
+                : selectedStatus.toLowerCase() === "resolved"
+                    ? ["resolved", "closed"].includes(reportStatus)
+                    : reportStatus === selectedStatus.toLowerCase()
+        );
 
         return matchesSearch && matchesStatus;
     });
@@ -1431,7 +1602,7 @@ function renderAllReports() {
     }
 
     container.innerHTML = filteredReports.map(report => `
-        <article class="full-report">
+        <article class="full-report" data-report-id="${Number(report.report_id) || 0}">
             <div class="issue-icon">⌖</div>
 
             <div class="full-report-main">
@@ -1474,6 +1645,7 @@ async function loadCitizenReports() {
 
         renderRecentReports();
         renderAllReports();
+        renderCitizenAnalytics();
 
         // Keep the dashboard consistent if the separate stats request fails.
         if (!Number.isFinite(citizenStats.total_reports)) {
@@ -1504,6 +1676,21 @@ async function deleteCitizenReport(reportId) {
 $("allReportsList")?.addEventListener("click", event => {
     const remove = event.target.closest("[data-delete-report]");
     if (remove) deleteCitizenReport(remove.dataset.deleteReport);
+});
+
+document.querySelectorAll("[data-citizen-report-filter]").forEach(card => {
+    const openFilteredReports = () => {
+        const statusFilter = $("reportStatusFilter");
+        const searchInput = $("reportSearch");
+        if (statusFilter) statusFilter.value = card.dataset.citizenReportFilter || "all";
+        if (searchInput) searchInput.value = "";
+        navigate("my-reports");
+        renderAllReports();
+    };
+    card.addEventListener("click", openFilteredReports);
+    card.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openFilteredReports(); }
+    });
 });
 
 
@@ -1567,6 +1754,7 @@ function navigate(sectionName) {
             overview: ["Overview", "ওভারভিউ"],
             "new-report": ["Submit a complaint", "অভিযোগ জমা দিন"],
             "my-reports": ["My reports", "আমার অভিযোগ"],
+            "my-analytics": ["My Analytics", "আমার বিশ্লেষণ"],
             notifications: ["Notifications", "নোটিফিকেশন"],
             leaderboard: ["Leaderboard", "লিডারবোর্ড"],
             inbox: ["Inbox", "ইনবক্স"]
@@ -1589,6 +1777,7 @@ function navigate(sectionName) {
     if (sectionName === "my-reports") {
         renderAllReports();
     }
+    if (sectionName === "my-analytics") renderCitizenAnalytics();
     if (sectionName === "leaderboard") {
         loadCitizenLeaderboard();
     }
@@ -1854,6 +2043,10 @@ function setLanguage(language) {
         );
     }
 
+    if ($("inboxUserSearch")) $("inboxUserSearch").placeholder = getCurrentText("Search name or username…", "নাম বা ব্যবহারকারীর নাম খুঁজুন…");
+    if ($("inboxConversationSearch")) $("inboxConversationSearch").placeholder = getCurrentText("Search conversations", "কথোপকথন খুঁজুন");
+    if ($("inboxMessageInput")) $("inboxMessageInput").placeholder = getCurrentText("Write a message…", "বার্তা লিখুন…");
+
     if ($("accountDropdownLogout")) {
         $("accountDropdownLogout").textContent = getCurrentText("Log out", "লগ আউট");
     }
@@ -1863,6 +2056,9 @@ function setLanguage(language) {
     updateUploadLanguage();
     renderRecentReports();
     renderAllReports();
+    renderCitizenAnalytics();
+    if (inboxConversationRows.length) renderPeople($("inboxConversationList"), inboxConversationRows, getCurrentText("No conversations yet.", "এখনও কোনো কথোপকথন নেই।"), true);
+    if ($("inboxChatHeader")?.querySelector(".inbox-chat-profile")) $("inboxChatHeader").querySelector(".inbox-chat-profile").textContent = getCurrentText("View profile", "প্রোফাইল দেখুন");
     if (hasLoadedLeaderboard) renderCitizenLeaderboard();
     if (hasLoadedNewsfeed) renderNewsfeed();
 }
@@ -2744,17 +2940,28 @@ function closePublicProfile() {
 
 function renderPeople(container, users, emptyText, withDelete = false) {
     if (!container) return;
-    if (!users.length) {
-        container.innerHTML = `<p class="inbox-list-empty">${escapeHTML(emptyText)}</p>`;
+    const isConversationList = container.id === "inboxConversationList";
+    const query = isConversationList ? ($("inboxConversationSearch")?.value.trim().toLocaleLowerCase() || "") : "";
+    const filteredUsers = isConversationList ? users.filter(user =>
+        (user.full_name + " " + user.username + " " + user.role + " " + user.message_text).toLocaleLowerCase().includes(query)
+    ) : users;
+    if (!filteredUsers.length) {
+        container.innerHTML = '<div class="citizen-inbox-list-empty"><span aria-hidden="true">✉</span><p>' + escapeHTML(query ? getCurrentText("No conversations match this search.", "এই অনুসন্ধানে কোনো কথোপকথন নেই।") : emptyText) + '</p></div>';
         return;
     }
-    container.innerHTML = users.map(user => `<article class="inbox-person">
-        <button type="button" class="inbox-person-main" data-open-conversation="${Number(user.user_id)}" data-user-name="${escapeHTML(user.full_name)}">
-            ${userAvatarMarkup(user)}<span><strong>${escapeHTML(user.full_name || "Citizen")}</strong><small>@${escapeHTML(user.username || "user")} · ${escapeHTML(user.role || "user")}</small></span>
-        </button>
-        <button type="button" class="inbox-person-profile" data-view-user="${Number(user.user_id)}" aria-label="View profile">Profile</button>
-        ${withDelete ? `<button type="button" class="inbox-delete-chat" data-delete-conversation="${Number(user.user_id)}" aria-label="Delete conversation">Delete</button>` : ""}
-    </article>`).join("");
+    container.innerHTML = filteredUsers.map(user => {
+        const id = Number(user.other_user_id || user.user_id);
+        const name = user.full_name || "Citizen";
+        const selected = isConversationList && id === Number(activeMessageUser);
+        const preview = String(user.message_text || getCurrentText("No messages yet", "এখনও কোনো বার্তা নেই"));
+        const time = user.created_at ? '<time>' + escapeHTML(formatNotificationDateTime(user.created_at)) + '</time>' : "";
+        const profileAction = withDelete
+            ? '<button type="button" class="inbox-delete-chat" data-delete-conversation="' + id + '" aria-label="' + escapeHTML(getCurrentText("Delete conversation", "কথোপকথন মুছুন")) + '" title="' + escapeHTML(getCurrentText("Delete conversation", "কথোপকথন মুছুন")) + '">×</button>'
+            : '<button type="button" class="inbox-person-profile" data-view-user="' + id + '">' + escapeHTML(getCurrentText("Profile", "প্রোফাইল")) + '</button>';
+        return '<article class="inbox-person' + (selected ? ' selected' : '') + '">' +
+            '<button type="button" class="inbox-person-main" data-open-conversation="' + id + '" data-user-name="' + escapeHTML(name) + '" data-user-username="' + escapeHTML(user.username || "") + '" data-user-role="' + escapeHTML(user.role || "user") + '" data-user-profile-image="' + escapeHTML(user.profile_image || "") + '" aria-current="' + (selected ? "true" : "false") + '">' +
+            userAvatarMarkup(user) + '<span class="inbox-person-copy"><span class="inbox-person-top"><strong>' + escapeHTML(name) + '</strong>' + time + '</span><span class="inbox-person-subline"><small class="inbox-role-badge role-' + escapeHTML(String(user.role || "user").toLowerCase()) + '">' + escapeHTML(user.role || "user") + '</small><small class="inbox-person-preview">' + escapeHTML(preview.length > 62 ? preview.slice(0, 62) + "…" : preview) + '</small></span></span></button>' + profileAction + '</article>';
+    }).join("");
 }
 
 async function searchInboxUsers(query) {
@@ -2774,19 +2981,26 @@ async function searchInboxUsers(query) {
 async function loadInboxConversations() {
     try {
         const data = await apiRequest("/api/messages/conversations");
-        renderPeople($("inboxConversationList"), data.conversations || [], getCurrentText("No conversations yet.", "এখনও কোনো কথোপকথন নেই।"), true);
+        inboxConversationRows = data.conversations || [];
+        renderPeople($("inboxConversationList"), inboxConversationRows, getCurrentText("No conversations yet.", "এখনও কোনো কথোপকথন নেই।"), true);
     } catch (error) {
-        $("inboxConversationList").innerHTML = `<p class="inbox-list-empty">${escapeHTML(error.message)}</p>`;
+        $("inboxConversationList").innerHTML = '<div class="citizen-inbox-list-empty"><p>' + escapeHTML(error.message) + '</p></div>';
     }
 }
 
-async function openMessageConversation(userId, name = "") {
+async function openMessageConversation(userId, name = "", username = "", role = "", profileImage = "") {
     activeMessageUser = Number(userId);
-    const knownUser = [...document.querySelectorAll(`[data-open-conversation="${activeMessageUser}"]`)].map(button => button.dataset.userName).find(Boolean);
-    const displayName = name || knownUser || "Conversation";
+    const knownButton = [...document.querySelectorAll('[data-open-conversation="' + activeMessageUser + '"]')].find(button => button.dataset.userName);
+    const knownUser = inboxConversationRows.find(user => Number(user.other_user_id || user.user_id) === activeMessageUser);
+    const displayName = name || knownButton?.dataset.userName || knownUser?.full_name || "Conversation";
+    username = username || knownButton?.dataset.userUsername || knownUser?.username || "";
+    role = role || knownButton?.dataset.userRole || knownUser?.role || "user";
+    profileImage = profileImage || knownButton?.dataset.userProfileImage || knownUser?.profile_image || "";
+    $("citizenInboxGrid")?.classList.add("is-chat-open");
     $("inboxEmpty").hidden = true;
     $("inboxActiveChat").hidden = false;
-    $("inboxChatHeader").innerHTML = `<button type="button" class="inbox-chat-profile" data-view-user="${activeMessageUser}">${escapeHTML(displayName)} <small>View profile</small></button>`;
+    renderPeople($("inboxConversationList"), inboxConversationRows, getCurrentText("No conversations yet.", "এখনও কোনো কথোপকথন নেই।"), true);
+    $("inboxChatHeader").innerHTML = '<div class="inbox-chat-person">' + userAvatarMarkup({ full_name: displayName, profile_image: profileImage }) + '<span><strong>' + escapeHTML(displayName) + '</strong><small>' + (username ? '@' + escapeHTML(username) + ' · ' : '') + escapeHTML(role) + '</small></span></div><button type="button" class="inbox-chat-profile" data-view-user="' + activeMessageUser + '">' + escapeHTML(getCurrentText("View profile", "প্রোফাইল দেখুন")) + '</button>';
     await refreshMessageHistory();
     if (inboxRefreshTimer) clearInterval(inboxRefreshTimer);
     inboxRefreshTimer = setInterval(() => {
@@ -2806,6 +3020,20 @@ async function refreshMessageHistory() {
     }
 }
 
+$("inboxConversationSearch")?.addEventListener("input", () => renderPeople($("inboxConversationList"), inboxConversationRows, getCurrentText("No conversations yet.", "এখনও কোনো কথোপকথন নেই।"), true));
+$("refreshCitizenConversations")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.classList.add("is-refreshing");
+    await loadInboxConversations();
+    button.disabled = false;
+    button.classList.remove("is-refreshing");
+});
+$("inboxChatBack")?.addEventListener("click", () => {
+    $("citizenInboxGrid")?.classList.remove("is-chat-open");
+    if (inboxRefreshTimer) clearInterval(inboxRefreshTimer);
+});
+
 $("inboxUserSearch")?.addEventListener("input", event => {
     clearTimeout(inboxSearchTimer);
     const query = event.target.value.trim();
@@ -2813,7 +3041,7 @@ $("inboxUserSearch")?.addEventListener("input", event => {
 });
 $("inboxSearchResults")?.addEventListener("click", event => {
     const button = event.target.closest("[data-open-conversation]");
-    if (button) openMessageConversation(button.dataset.openConversation, button.dataset.userName);
+    if (button) openMessageConversation(button.dataset.openConversation, button.dataset.userName, button.dataset.userUsername, button.dataset.userRole, button.dataset.userProfileImage);
 });
 $("inboxConversationList")?.addEventListener("click", event => {
     const remove = event.target.closest("[data-delete-conversation]");
@@ -2826,6 +3054,7 @@ $("inboxConversationList")?.addEventListener("click", event => {
                     activeMessageUser = null;
                     $("inboxActiveChat").hidden = true;
                     $("inboxEmpty").hidden = false;
+                    $("citizenInboxGrid")?.classList.remove("is-chat-open");
                     if (inboxRefreshTimer) clearInterval(inboxRefreshTimer);
                 }
                 await loadInboxConversations();
@@ -2835,7 +3064,7 @@ $("inboxConversationList")?.addEventListener("click", event => {
         return;
     }
     const button = event.target.closest("[data-open-conversation]");
-    if (button) openMessageConversation(button.dataset.openConversation, button.dataset.userName);
+    if (button) openMessageConversation(button.dataset.openConversation, button.dataset.userName, button.dataset.userUsername, button.dataset.userRole, button.dataset.userProfileImage);
 });
 $("inboxCompose")?.addEventListener("submit", async event => {
     event.preventDefault();
