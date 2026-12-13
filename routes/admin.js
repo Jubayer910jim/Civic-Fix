@@ -14,6 +14,533 @@ const router = express.Router();
 const priorities = ["low", "medium", "high"];
 const userId = req => Number(req.session.user.user_id);
 const duplicateStopWords = new Set(["the", "and", "for", "with", "from", "near", "this", "that", "there", "here", "issue", "problem", "report", "road", "area", "nearby", "এবং", "এই", "সেই", "সমস্যা", "এলাকা"]);
+const analyticsStatuses = new Set(["pending", "submitted", "under_review", "forwarded", "in_progress", "resolved", "reopened", "on_hold", "rejected", "closed"]);
+const analyticsRanges = new Set(["today", "7d", "30d", "90d", "year", "all", "custom"]);
+
+function validAnalyticsDate(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + "T00:00:00.000Z");
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function shiftAnalyticsDate(value, days) {
+    const date = new Date(value + "T00:00:00.000Z");
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+}
+
+async function resolveAnalyticsWindow(range, startInput, endInput) {
+    const [[clock]] = await db.query("SELECT DATE_FORMAT(CURRENT_DATE, '%Y-%m-%d') AS today");
+    const today = String(clock.today);
+    let startDate = null, endDate = today;
+    if (range === "today") startDate = today;
+    else if (range === "7d") startDate = shiftAnalyticsDate(today, -6);
+    else if (range === "30d") startDate = shiftAnalyticsDate(today, -29);
+    else if (range === "90d") startDate = shiftAnalyticsDate(today, -89);
+    else if (range === "year") startDate = today.slice(0, 4) + "-01-01";
+    else if (range === "custom") {
+        if (!validAnalyticsDate(startInput) || !validAnalyticsDate(endInput) || startInput > endInput || endInput > today) {
+            const error = new Error("Choose a valid custom date range that does not end in the future.");
+            error.statusCode = 400;
+            throw error;
+        }
+        const length = Math.round((Date.parse(endInput + "T00:00:00.000Z") - Date.parse(startInput + "T00:00:00.000Z")) / 86400000) + 1;
+        if (length > 3660) {
+            const error = new Error("Custom date ranges cannot exceed 10 years.");
+            error.statusCode = 400;
+            throw error;
+        }
+        startDate = startInput;
+        endDate = endInput;
+    } else if (range !== "all") {
+        const error = new Error("Choose a valid analytics date range.");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    if (!startDate) return { range, startDate: null, endDate: null, previousStart: null, previousEnd: null, today };
+    const dayCount = Math.round((Date.parse(endDate + "T00:00:00.000Z") - Date.parse(startDate + "T00:00:00.000Z")) / 86400000) + 1;
+    return {
+        range, startDate, endDate,
+        previousStart: shiftAnalyticsDate(startDate, -dayCount),
+        previousEnd: shiftAnalyticsDate(startDate, -1),
+        today
+    };
+}
+
+function normalizeAnalyticsFilters(query = {}) {
+    const range = String(query.range || "30d").toLowerCase();
+    const category = String(query.category || "").trim().slice(0, 100);
+    const locationSearch = String(query.locationSearch || "").trim().slice(0, 80);
+    const locationValue = String(query.location || "");
+    let locationBucket = null;
+    if (locationValue) {
+        const coordinateParts = locationValue.split("|");
+        const latitude = Number(coordinateParts[0]);
+        const longitude = Number(coordinateParts[1]);
+        if (coordinateParts.length !== 2 || !Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+            throw Object.assign(new Error("Choose a valid approximate area."), { statusCode: 400 });
+        }
+        locationBucket = [Math.round(latitude * 100) / 100, Math.round(longitude * 100) / 100];
+    }
+    const institutionValue = String(query.institution || "");
+    const status = String(query.status || "").toLowerCase();
+    const priority = String(query.priority || "").toLowerCase();
+    const granularity = String(query.granularity || "daily").toLowerCase();
+    const search = String(query.search || "").trim().slice(0, 80);
+    const sort = String(query.sort || "newest").toLowerCase();
+    const pageValue = Number.parseInt(query.page, 10);
+    const page = Number.isSafeInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 100000) : 1;
+    const institutionId = institutionValue ? Number(institutionValue) : null;
+
+    if (!analyticsRanges.has(range)) throw Object.assign(new Error("Choose a valid analytics date range."), { statusCode: 400 });
+    if (status && !analyticsStatuses.has(status)) throw Object.assign(new Error("Choose a valid report status."), { statusCode: 400 });
+    if (priority && !priorities.includes(priority)) throw Object.assign(new Error("Choose a valid report priority."), { statusCode: 400 });
+    if (institutionValue && (!Number.isSafeInteger(institutionId) || institutionId < 1)) throw Object.assign(new Error("Choose a valid institution."), { statusCode: 400 });
+    if (!["daily", "weekly", "monthly"].includes(granularity)) throw Object.assign(new Error("Choose a valid chart interval."), { statusCode: 400 });
+    if (!["newest", "oldest", "resolution", "priority", "status"].includes(sort)) throw Object.assign(new Error("Choose a valid report table sort."), { statusCode: 400 });
+
+    return { range, category, locationSearch, locationBucket, institutionId, status, priority, granularity, search, sort, page, startInput: query.startDate, endInput: query.endDate };
+}
+
+function analyticsReportScope(filters, window, { includeDate = true, includeSearch = true, dateColumn = "r.created_at" } = {}) {
+    const clauses = [];
+    const params = [];
+    if (includeDate && window.startDate) {
+        clauses.push(dateColumn + " >= ? AND " + dateColumn + " < DATE_ADD(?, INTERVAL 1 DAY)");
+        params.push(window.startDate, window.endDate);
+    }
+    if (filters.category) { clauses.push("r.category = ?"); params.push(filters.category); }
+    if (filters.institutionId) { clauses.push("a.institution_id = ?"); params.push(filters.institutionId); }
+    if (filters.status) { clauses.push("LOWER(r.status) = ?"); params.push(filters.status); }
+    if (filters.priority) { clauses.push("LOWER(a.priority) = ?"); params.push(filters.priority); }
+    if (filters.locationBucket) {
+        clauses.push("ROUND(r.latitude, 2) = ? AND ROUND(r.longitude, 2) = ? AND r.latitude IS NOT NULL AND r.longitude IS NOT NULL");
+        params.push(...filters.locationBucket);
+    }
+    if (filters.locationSearch) {
+        const pattern = "%" + filters.locationSearch.replace(/[\\%_]/g, "\\$&") + "%";
+        clauses.push("(r.location LIKE ? OR CONCAT(ROUND(r.latitude, 2), '|', ROUND(r.longitude, 2)) LIKE ?)");
+        params.push(pattern, pattern);
+    }
+    if (includeSearch && filters.search) {
+        const pattern = "%" + filters.search.replace(/[\\%_]/g, "\\$&") + "%";
+        clauses.push("(CAST(r.report_id AS CHAR) LIKE ? OR r.title LIKE ? OR r.category LIKE ?)");
+        params.push(pattern, pattern, pattern);
+    }
+    return { sql: clauses.length ? "WHERE " + clauses.join(" AND ") : "", clauses, params };
+}
+
+function analyticsPercentChange(currentValue, previousValue) {
+    const current = Number(currentValue || 0), previous = Number(previousValue || 0);
+    if (!previous) return null;
+    return Math.round(((current - previous) / previous) * 1000) / 10;
+}
+
+function csvCell(value) {
+    let text = String(value ?? "");
+    if (/^[=+@-]/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+}
+
+async function buildAnalyticsData(filters, window, options = {}) {
+    const errors = {};
+    const scope = analyticsReportScope(filters, window);
+    const allRangeScope = analyticsReportScope(filters, window, { includeDate: false });
+    const assignmentJoin = " FROM reports r LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id ";
+    const tableExists = async name => {
+        const [[row]] = await db.query(
+            "SELECT COUNT(*) AS found FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?",
+            [name]
+        );
+        return Number(row?.found || 0) > 0;
+    };
+    const hasSchedules = await tableExists("institution_report_schedules").catch(() => false);
+    const safe = async (key, query, fallback) => {
+        try {
+            const [rows] = await query();
+            return rows;
+        } catch (error) {
+            console.error("Admin analytics component error:", key, error.message);
+            errors[key] = "This analytics component could not be loaded.";
+            return fallback;
+        }
+    };
+    const summarySql = "SELECT COUNT(*) AS total_complaints, " +
+        "SUM(LOWER(r.status) IN ('pending','submitted')) AS pending_complaints, " +
+        "SUM(LOWER(r.status) = 'under_review') AS under_review_complaints, " +
+        "SUM(LOWER(r.status) IN ('resolved','closed')) AS resolved_complaints, " +
+        "SUM(LOWER(r.status) = 'rejected') AS rejected_complaints, " +
+        "SUM(LOWER(r.status) = 'in_progress') AS in_progress_complaints, " +
+        "SUM(LOWER(r.status) = 'forwarded') AS forwarded_complaints, " +
+        "SUM(LOWER(a.priority) = 'high' AND LOWER(r.status) NOT IN ('resolved','closed','rejected')) AS high_priority_unresolved, " +
+        "COUNT(DISTINCT r.user_id) AS participating_citizens, " +
+        "SUM(r.latitude IS NULL OR r.longitude IS NULL) AS reports_without_coordinates, " +
+        "AVG(CASE WHEN LOWER(r.status) IN ('resolved','closed') THEN TIMESTAMPDIFF(SECOND, r.created_at, r.updated_at) END) AS avg_resolution_seconds, " +
+        "MIN(CASE WHEN LOWER(r.status) IN ('resolved','closed') THEN TIMESTAMPDIFF(SECOND, r.created_at, r.updated_at) END) AS fastest_resolution_seconds, " +
+        "MAX(CASE WHEN LOWER(r.status) NOT IN ('resolved','closed','rejected') THEN TIMESTAMPDIFF(SECOND, r.created_at, CURRENT_TIMESTAMP) END) AS longest_unresolved_seconds, " +
+        "SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved','closed','rejected') AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) < 24 THEN 1 ELSE 0 END) AS age_lt_24h, " +
+        "SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved','closed','rejected') AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) >= 24 AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) < 72 THEN 1 ELSE 0 END) AS age_1_3d, " +
+        "SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved','closed','rejected') AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) >= 72 AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) < 168 THEN 1 ELSE 0 END) AS age_4_7d, " +
+        "SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved','closed','rejected') AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) >= 168 AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) < 336 THEN 1 ELSE 0 END) AS age_8_14d, " +
+        "SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved','closed','rejected') AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) >= 336 THEN 1 ELSE 0 END) AS age_gt_14d" +
+        (hasSchedules ? ", SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved','closed','rejected') AND EXISTS (SELECT 1 FROM institution_report_schedules s WHERE s.report_id = r.report_id AND s.end_date < CURRENT_DATE) THEN 1 ELSE 0 END) AS overdue_complaints, " +
+            "SUM(CASE WHEN LOWER(r.status) IN ('resolved','closed') AND EXISTS (SELECT 1 FROM institution_report_schedules s WHERE s.report_id = r.report_id AND DATE(r.updated_at) <= s.end_date) THEN 1 ELSE 0 END) AS resolved_within_target" : "") +
+        assignmentJoin + scope.sql;
+    const summaryRows = await safe("summary", () => db.query(summarySql, scope.params), []);
+    if (errors.summary) throw Object.assign(new Error("Unable to calculate core analytics. Check the Admin analytics database schema."), { statusCode: 500 });
+    const summary = summaryRows[0] || {};
+
+    const previousWindow = window.previousStart
+        ? { ...window, startDate: window.previousStart, endDate: window.previousEnd }
+        : null;
+    let previousSummary = null;
+    if (previousWindow) {
+        const previousScope = analyticsReportScope(filters, previousWindow);
+        const previousRows = await safe("comparison", () => db.query(summarySql.replace(scope.sql, previousScope.sql), previousScope.params), []);
+        previousSummary = previousRows[0] || null;
+    }
+
+    const userRangeClause = (targetWindow, column) => targetWindow?.startDate
+        ? { sql: " AND " + column + " >= ? AND " + column + " < DATE_ADD(?, INTERVAL 1 DAY)", params: [targetWindow.startDate, targetWindow.endDate] }
+        : { sql: "", params: [] };
+    const registrationRange = userRangeClause(window, "u.created_at");
+    const registrationRows = await safe("citizens", () => db.query(
+        "SELECT COUNT(*) AS registered_citizens FROM users u WHERE LOWER(u.role) = 'citizen'" + registrationRange.sql,
+        registrationRange.params
+    ), [{ registered_citizens: 0 }]);
+    const previousRegistrationRange = userRangeClause(previousWindow, "u.created_at");
+    const previousRegistrationRows = previousWindow
+        ? await safe("citizenComparison", () => db.query(
+            "SELECT COUNT(*) AS registered_citizens FROM users u WHERE LOWER(u.role) = 'citizen'" + previousRegistrationRange.sql,
+            previousRegistrationRange.params
+        ), [{ registered_citizens: 0 }])
+        : [];
+
+    const repeatSql = "SELECT COUNT(*) AS repeat_citizens FROM (SELECT r.user_id" + assignmentJoin +
+        scope.sql + (scope.sql ? " AND " : " WHERE ") + "r.user_id IS NOT NULL GROUP BY r.user_id HAVING COUNT(*) > 1) repeated";
+    const repeatRows = await safe("citizenEngagement", () => db.query(repeatSql, scope.params), [{ repeat_citizens: 0 }]);
+
+    const durationScope = analyticsReportScope(filters, window);
+    const medianRows = await safe("resolutionMedian", () => db.query(
+        "SELECT AVG(ranked.duration_seconds) AS median_resolution_seconds FROM (" +
+        "SELECT duration_rows.duration_seconds, ROW_NUMBER() OVER (ORDER BY duration_rows.duration_seconds) AS row_number_value, " +
+        "COUNT(*) OVER () AS row_count FROM (SELECT TIMESTAMPDIFF(SECOND, r.created_at, r.updated_at) AS duration_seconds " +
+        assignmentJoin + durationScope.sql + (durationScope.sql ? " AND " : " WHERE ") + "LOWER(r.status) IN ('resolved','closed')) duration_rows) ranked " +
+        "WHERE ranked.row_number_value IN (FLOOR((ranked.row_count + 1) / 2), FLOOR((ranked.row_count + 2) / 2))",
+        durationScope.params
+    ), [{ median_resolution_seconds: null }]);
+
+    const statuses = await safe("statuses", () => db.query(
+        "SELECT LOWER(r.status) AS status, COUNT(*) AS total" + assignmentJoin + scope.sql +
+        (scope.sql ? " AND " : " WHERE ") + "r.status IS NOT NULL GROUP BY LOWER(r.status) ORDER BY total DESC",
+        scope.params
+    ), []);
+    const categories = await safe("categories", () => db.query(
+        "SELECT COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') AS category, COUNT(*) AS total, " +
+        "SUM(LOWER(r.status) IN ('resolved','closed')) AS resolved, " +
+        "SUM(LOWER(r.status) IN ('pending','submitted')) AS pending, " +
+        "SUM(LOWER(r.status) = 'in_progress') AS in_progress, " +
+        "SUM(LOWER(r.status) NOT IN ('resolved','closed','rejected')) AS unresolved, " +
+        "ROUND(100 * SUM(LOWER(r.status) IN ('resolved','closed')) / NULLIF(COUNT(*), 0), 1) AS resolution_rate" +
+        assignmentJoin + scope.sql + " GROUP BY COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') ORDER BY total DESC LIMIT 500",
+        scope.params
+    ), []);
+    const previousCategoryRows = window.previousStart ? await safe("previousCategories", () => {
+        const previousScope = analyticsReportScope(filters, { ...window, startDate: window.previousStart, endDate: window.previousEnd });
+        return db.query(
+            "SELECT COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') AS category, COUNT(*) AS total " +
+            assignmentJoin + previousScope.sql + " GROUP BY COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized')",
+            previousScope.params
+        );
+    }, []) : [];
+    const prioritiesByCount = await safe("priorities", () => db.query(
+        "SELECT LOWER(a.priority) AS priority, COUNT(*) AS total, " +
+        "SUM(LOWER(r.status) NOT IN ('resolved','closed','rejected')) AS unresolved" +
+        assignmentJoin + scope.sql + (scope.sql ? " AND " : " WHERE ") + "a.priority IS NOT NULL GROUP BY LOWER(a.priority) ORDER BY total DESC",
+        scope.params
+    ), []);
+
+    let effectiveGranularity = filters.granularity;
+    if (window.range === "all" && effectiveGranularity === "daily") effectiveGranularity = "monthly";
+    if (window.startDate && effectiveGranularity === "daily") {
+        const spanDays = Math.round((Date.parse(window.endDate + "T00:00:00Z") - Date.parse(window.startDate + "T00:00:00Z")) / 86400000);
+        if (spanDays > 730) effectiveGranularity = "monthly";
+    }
+    const bucket = effectiveGranularity === "weekly"
+        ? "DATE_SUB(DATE(r.created_at), INTERVAL WEEKDAY(r.created_at) DAY)"
+        : effectiveGranularity === "monthly"
+            ? "DATE_FORMAT(r.created_at, '%Y-%m-01')"
+            : "DATE(r.created_at)";
+    const resolvedBucket = effectiveGranularity === "weekly"
+        ? "DATE_SUB(DATE(r.updated_at), INTERVAL WEEKDAY(r.updated_at) DAY)"
+        : effectiveGranularity === "monthly"
+            ? "DATE_FORMAT(r.updated_at, '%Y-%m-01')"
+            : "DATE(r.updated_at)";
+    const noDateScope = analyticsReportScope(filters, window, { includeDate: false });
+    let submittedEventSql = noDateScope.sql;
+    let submittedParams = [...noDateScope.params];
+    if (window.startDate) {
+        submittedEventSql += (submittedEventSql ? " AND " : " WHERE ") + "r.created_at >= ? AND r.created_at < DATE_ADD(?, INTERVAL 1 DAY)";
+        submittedParams.push(window.startDate, window.endDate);
+    }
+    let resolvedEventSql = noDateScope.sql;
+    let resolvedParams = [...noDateScope.params];
+    resolvedEventSql += (resolvedEventSql ? " AND " : " WHERE ") + "LOWER(r.status) IN ('resolved','closed')";
+    if (window.startDate) {
+        resolvedEventSql += " AND r.updated_at >= ? AND r.updated_at < DATE_ADD(?, INTERVAL 1 DAY)";
+        resolvedParams.push(window.startDate, window.endDate);
+    }
+    const seriesRows = await safe("complaintTrend", () => db.query(
+        "SELECT event_period AS period, SUM(submitted) AS submitted, SUM(resolved) AS resolved FROM (" +
+        "SELECT " + bucket + " AS event_period, 1 AS submitted, 0 AS resolved" + assignmentJoin + submittedEventSql +
+        " UNION ALL SELECT " + resolvedBucket + " AS event_period, 0 AS submitted, 1 AS resolved" + assignmentJoin + resolvedEventSql +
+        ") events GROUP BY event_period ORDER BY event_period ASC LIMIT 1200",
+        [...submittedParams, ...resolvedParams]
+    ), []);
+    const registrationTrendSql = window.startDate
+        ? "SELECT DATE_FORMAT(u.created_at, '%Y-%m-01') AS period, COUNT(*) AS total FROM users u WHERE LOWER(u.role) = 'citizen' AND u.created_at >= ? AND u.created_at < DATE_ADD(?, INTERVAL 1 DAY) GROUP BY period ORDER BY period LIMIT 1200"
+        : "SELECT DATE_FORMAT(u.created_at, '%Y-%m-01') AS period, COUNT(*) AS total FROM users u WHERE LOWER(u.role) = 'citizen' GROUP BY period ORDER BY period LIMIT 1200";
+    const citizenTrendRows = await safe("citizenTrend", () => db.query(registrationTrendSql, window.startDate ? [window.startDate, window.endDate] : []), []);
+
+    const institutionScope = analyticsReportScope(filters, window);
+    const scheduleExpr = hasSchedules
+        ? ", SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved','closed','rejected') AND EXISTS (SELECT 1 FROM institution_report_schedules s WHERE s.report_id = r.report_id AND s.end_date < CURRENT_DATE) THEN 1 ELSE 0 END) AS overdue"
+        : ", NULL AS overdue";
+    const institutionRows = await safe("institutionPerformance", () => db.query(
+        "SELECT i.institution_id, i.institution_name, COALESCE(performance.total,0) AS total, " +
+        "COALESCE(performance.resolved,0) AS resolved, COALESCE(performance.pending,0) AS pending, " +
+        "COALESCE(performance.in_progress,0) AS in_progress, COALESCE(performance.rejected,0) AS rejected, " +
+        "COALESCE(performance.forwarded,0) AS forwarded, performance.average_resolution_hours, " +
+        "ROUND(100 * performance.resolved / NULLIF(performance.total,0),1) AS resolution_rate, COALESCE(performance.overdue,0) AS overdue " +
+        "FROM institutions i LEFT JOIN (SELECT a.institution_id, COUNT(*) AS total, " +
+        "SUM(LOWER(r.status) IN ('resolved','closed')) AS resolved, " +
+        "SUM(LOWER(r.status) IN ('pending','submitted','under_review')) AS pending, " +
+        "SUM(LOWER(r.status) = 'in_progress') AS in_progress, SUM(LOWER(r.status) = 'rejected') AS rejected, " +
+        "SUM(LOWER(r.status) = 'forwarded') AS forwarded, " +
+        "AVG(CASE WHEN LOWER(r.status) IN ('resolved','closed') THEN TIMESTAMPDIFF(SECOND,r.created_at,r.updated_at)/3600 END) AS average_resolution_hours" +
+        scheduleExpr + " FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id " +
+        institutionScope.sql + " GROUP BY a.institution_id) performance ON performance.institution_id = i.institution_id " +
+        "WHERE (? IS NULL OR i.institution_id = ?) ORDER BY i.institution_name LIMIT 100",
+        [...institutionScope.params, filters.institutionId, filters.institutionId]
+    ), []);
+
+    const locationRows = await safe("locations", () => db.query(
+        "SELECT ROUND(r.latitude,2) AS latitude_approx, ROUND(r.longitude,2) AS longitude_approx, COUNT(*) AS total, " +
+        "SUM(LOWER(r.status) IN ('resolved','closed')) AS resolved, " +
+        "SUM(LOWER(r.status) IN ('pending','submitted')) AS pending, " +
+        "SUM(LOWER(r.status) = 'in_progress') AS in_progress, " +
+        "SUM(LOWER(r.status) NOT IN ('resolved','closed','rejected')) AS unresolved " +
+        assignmentJoin + scope.sql + (scope.sql ? " AND " : " WHERE ") +
+        "r.latitude IS NOT NULL AND r.longitude IS NOT NULL GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2) HAVING COUNT(*) >= 2 ORDER BY total DESC",
+        scope.params
+    ), []);
+    const topLocationConditions = locationRows.slice(0, 10).map(() => "(ROUND(r.latitude,2) = ? AND ROUND(r.longitude,2) = ?)").join(" OR ");
+    const topLocationParams = locationRows.slice(0, 10).flatMap(row => [Number(row.latitude_approx), Number(row.longitude_approx)]);
+    const locationCategoryRows = topLocationConditions ? await safe("locationCategories", () => db.query(
+        "SELECT ROUND(r.latitude,2) AS latitude_approx, ROUND(r.longitude,2) AS longitude_approx, " +
+        "COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') AS category, COUNT(*) AS total " +
+        assignmentJoin + scope.sql + (scope.sql ? " AND " : " WHERE ") +
+        "r.latitude IS NOT NULL AND r.longitude IS NOT NULL AND (" + topLocationConditions + ") " +
+        "GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2), COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') ORDER BY total DESC",
+        [...scope.params, ...topLocationParams]
+    ), []) : [];
+    const previousLocationRows = window.previousStart ? await safe("previousLocations", () => {
+        const previousScope = analyticsReportScope(filters, { ...window, startDate: window.previousStart, endDate: window.previousEnd });
+        return db.query(
+            "SELECT ROUND(r.latitude,2) AS latitude_approx, ROUND(r.longitude,2) AS longitude_approx, COUNT(*) AS total " +
+            assignmentJoin + previousScope.sql + (previousScope.sql ? " AND " : " WHERE ") +
+            "r.latitude IS NOT NULL AND r.longitude IS NOT NULL GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2) HAVING COUNT(*) >= 2",
+            previousScope.params
+        );
+    }, []) : [];
+
+    const reviewScope = analyticsReportScope(filters, window);
+    const latestAiRows = await safe("reviewPatterns", () => db.query(
+        "SELECT COUNT(DISTINCT CASE WHEN ai.is_suspicious = 1 THEN r.report_id END) AS suspicious_flagged, " +
+        "COUNT(DISTINCT CASE WHEN ai.is_possible_duplicate = 1 THEN r.report_id END) AS duplicate_pending " +
+        "FROM reports r LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id " +
+        "LEFT JOIN admin_ai_suggestions ai ON ai.suggestion_id = (SELECT MAX(latest.suggestion_id) FROM admin_ai_suggestions latest WHERE latest.report_id = r.report_id) " +
+        reviewScope.sql,
+        reviewScope.params
+    ), [{ suspicious_flagged: 0, duplicate_pending: 0 }]);
+    const confirmedDuplicateRows = await safe("confirmedDuplicates", () => db.query(
+        "SELECT COUNT(*) AS total FROM admin_report_duplicates d JOIN reports r ON r.report_id = d.report_id " +
+        "LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id " + reviewScope.sql,
+        reviewScope.params
+    ), [{ total: 0 }]);
+    const dismissedDuplicateRows = await safe("dismissedDuplicates", () => db.query(
+        "SELECT COUNT(*) AS total FROM admin_report_actions act JOIN reports r ON r.report_id = act.report_id " +
+        "LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id " +
+        (reviewScope.sql ? reviewScope.sql + " AND " : "WHERE ") + "act.action_type = 'dismiss_duplicate'",
+        reviewScope.params
+    ), [{ total: 0 }]);
+
+    const reportTotal = Number(summary.total_complaints || 0);
+    const resolvedTotal = Number(summary.resolved_complaints || 0);
+    const registeredCitizens = Number(registrationRows[0]?.registered_citizens || 0);
+    const activeCitizens = Number(summary.participating_citizens || 0);
+    const repeatCitizens = Number(repeatRows[0]?.repeat_citizens || 0);
+    let activeInstitutionCount = 0;
+    try {
+        const [[row]] = await db.query(
+            "SELECT COUNT(DISTINCT i.institution_id) AS total FROM institutions i " +
+            "JOIN institution_user_accounts ua ON ua.institution_id = i.institution_id " +
+            "JOIN users u ON u.user_id = ua.user_id AND u.account_status = 'active' AND LOWER(u.role) = 'institution' " +
+            (filters.institutionId ? "WHERE i.institution_id = ?" : ""),
+            filters.institutionId ? [filters.institutionId] : []
+        );
+        activeInstitutionCount = Number(row?.total || 0);
+    } catch (error) {
+        errors.activeInstitutions = "Active institution data is unavailable.";
+    }
+    const total = value => Number(value || 0);
+    const metrics = {
+        total_registered_citizens: registeredCitizens,
+        total_complaints: reportTotal,
+        resolved_complaints: total(summary.resolved_complaints),
+        pending_complaints: total(summary.pending_complaints),
+        under_review_complaints: total(summary.under_review_complaints),
+        rejected_complaints: total(summary.rejected_complaints),
+        in_progress_complaints: total(summary.in_progress_complaints),
+        forwarded_complaints: total(summary.forwarded_complaints),
+        resolution_rate: reportTotal ? Math.round(resolvedTotal / reportTotal * 1000) / 10 : 0,
+        average_resolution_hours: summary.avg_resolution_seconds == null ? null : Math.round(Number(summary.avg_resolution_seconds) / 3600 * 10) / 10,
+        median_resolution_hours: medianRows[0]?.median_resolution_seconds == null ? null : Math.round(Number(medianRows[0].median_resolution_seconds) / 3600 * 10) / 10,
+        fastest_resolution_hours: summary.fastest_resolution_seconds == null ? null : Math.round(Number(summary.fastest_resolution_seconds) / 3600 * 10) / 10,
+        longest_unresolved_days: summary.longest_unresolved_seconds == null ? null : Math.round(Number(summary.longest_unresolved_seconds) / 86400 * 10) / 10,
+        participating_citizens: activeCitizens,
+        repeat_citizens: repeatCitizens,
+        average_complaints_per_active_citizen: activeCitizens ? Math.round(reportTotal / activeCitizens * 100) / 100 : 0,
+        active_institutions: activeInstitutionCount,
+        reports_without_coordinates: total(summary.reports_without_coordinates),
+        high_priority_unresolved: total(summary.high_priority_unresolved),
+        overdue_complaints: hasSchedules ? total(summary.overdue_complaints) : null,
+        resolved_within_target: hasSchedules ? total(summary.resolved_within_target) : null
+    };
+    const previousMetrics = previousSummary ? {
+        total_registered_citizens: Number(previousRegistrationRows[0]?.registered_citizens || 0),
+        total_complaints: total(previousSummary.total_complaints),
+        resolved_complaints: total(previousSummary.resolved_complaints),
+        pending_complaints: total(previousSummary.pending_complaints),
+        resolution_rate: Number(previousSummary.total_complaints) ? Math.round(Number(previousSummary.resolved_complaints) / Number(previousSummary.total_complaints) * 1000) / 10 : 0,
+        average_resolution_hours: previousSummary.avg_resolution_seconds == null ? null : Math.round(Number(previousSummary.avg_resolution_seconds) / 3600 * 10) / 10
+    } : null;
+    const comparisons = {};
+    if (previousMetrics) for (const key of Object.keys(previousMetrics)) {
+        comparisons[key] = analyticsPercentChange(metrics[key], previousMetrics[key]);
+    }
+
+    const pageSize = options.pageSize || 25;
+    const previousCategoryCounts = new Map(previousCategoryRows.map(row => [String(row.category), Number(row.total || 0)]));
+    const locationCategoryTotals = new Map();
+    for (const row of locationCategoryRows) {
+        const key = `${Number(row.latitude_approx).toFixed(2)}|${Number(row.longitude_approx).toFixed(2)}`;
+        if (!locationCategoryTotals.has(key)) locationCategoryTotals.set(key, []);
+        locationCategoryTotals.get(key).push({ category: row.category, total: Number(row.total || 0) });
+    }
+    const previousLocationCounts = new Map(previousLocationRows.map(row => [
+        `${Number(row.latitude_approx).toFixed(2)}|${Number(row.longitude_approx).toFixed(2)}`,
+        Number(row.total || 0)
+    ]));
+    const locationInsights = locationRows.map(row => {
+        const latitude = Number(row.latitude_approx), longitude = Number(row.longitude_approx);
+        const key = `${latitude.toFixed(2)}|${longitude.toFixed(2)}`;
+        const previous = previousLocationCounts.get(key) || 0;
+        const common = locationCategoryTotals.get(key)?.[0] || null;
+        const count = total(row.total);
+        return {
+            key, latitude, longitude, label: `Approx. area ${latitude.toFixed(2)}, ${longitude.toFixed(2)}`,
+            total: count, percentage: reportTotal ? Math.round(count / reportTotal * 1000) / 10 : 0,
+            resolved: total(row.resolved), pending: total(row.pending), in_progress: total(row.in_progress),
+            unresolved: total(row.unresolved),
+            resolution_rate: count ? Math.round(total(row.resolved) / count * 1000) / 10 : 0,
+            common_category: common?.category || "Uncategorized", common_category_total: common?.total || 0,
+            previous_total: previous, trend_percent: previous ? analyticsPercentChange(count, previous) : null,
+            new_in_period: Boolean(window.previousStart && count > 0 && previous === 0),
+            has_comparison: Boolean(window.previousStart)
+        };
+    });
+    const categoryInsights = categories.map(row => {
+        const current = total(row.total), previous = previousCategoryCounts.get(String(row.category)) || 0;
+        return {
+            category: row.category, total: current,
+            percentage: reportTotal ? Math.round(current / reportTotal * 1000) / 10 : 0,
+            resolved: total(row.resolved), pending: total(row.pending), in_progress: total(row.in_progress),
+            unresolved: total(row.unresolved), resolution_rate: Number(row.resolution_rate || 0),
+            previous_total: previous, trend_percent: previous ? analyticsPercentChange(current, previous) : null,
+            new_in_period: Boolean(window.previousStart && current > 0 && previous === 0),
+            has_comparison: Boolean(window.previousStart)
+        };
+    });
+    const reportOrder = {
+        newest: "r.created_at DESC, r.report_id DESC",
+        oldest: "r.created_at ASC, r.report_id ASC",
+        resolution: "CASE WHEN LOWER(r.status) IN ('resolved','closed') THEN TIMESTAMPDIFF(SECOND,r.created_at,r.updated_at) ELSE NULL END DESC, r.created_at DESC",
+        priority: "FIELD(LOWER(a.priority),'high','medium','low'), r.created_at DESC",
+        status: "LOWER(r.status) ASC, r.created_at DESC"
+    }[filters.sort];
+    const reports = await safe("complaintTable", () => db.query(
+        "SELECT r.report_id, CONCAT('CF-',r.report_id) AS tracking_code, r.title, r.category, r.status, " +
+        "r.created_at, r.updated_at, a.priority, i.institution_name, " +
+        "CASE WHEN LOWER(r.status) IN ('resolved','closed') THEN ROUND(TIMESTAMPDIFF(SECOND,r.created_at,r.updated_at)/3600,1) ELSE NULL END AS resolution_hours " +
+        "FROM reports r LEFT JOIN admin_report_assignments a ON a.report_id=r.report_id " +
+        "LEFT JOIN institutions i ON i.institution_id=a.institution_id " + scope.sql +
+        " ORDER BY " + reportOrder + " LIMIT ? OFFSET ?",
+        [...scope.params, pageSize, (filters.page - 1) * pageSize]
+    ), []);
+
+    return {
+        success: true,
+        range: { key: window.range, start_date: window.startDate, end_date: window.endDate, previous_start_date: window.previousStart, previous_end_date: window.previousEnd },
+        metrics, previous_metrics: previousMetrics, comparisons,
+        statuses: statuses.map(row => ({ status: row.status, total: total(row.total) })),
+        categories: categoryInsights,
+        priorities: prioritiesByCount.map(row => ({ priority: row.priority, total: total(row.total), unresolved: total(row.unresolved) })),
+        series: seriesRows.map(row => ({ period: String(row.period).slice(0, 10), submitted: total(row.submitted), resolved: total(row.resolved) })),
+        series_granularity: effectiveGranularity,
+        citizen_registration_series: citizenTrendRows.map(row => ({ period: String(row.period).slice(0, 10), total: total(row.total) })),
+        institutions: institutionRows.map(row => ({
+            institution_id: Number(row.institution_id), institution_name: row.institution_name,
+            total: total(row.total), resolved: total(row.resolved), pending: total(row.pending),
+            in_progress: total(row.in_progress), rejected: total(row.rejected), forwarded: total(row.forwarded),
+            resolution_rate: Number(row.resolution_rate || 0),
+            average_resolution_hours: row.average_resolution_hours == null ? null : Math.round(Number(row.average_resolution_hours) * 10) / 10,
+            overdue: hasSchedules ? total(row.overdue) : null
+        })),
+        locations: locationInsights,
+        map_locations: locationInsights.slice(0, 1000),
+        location_categories: locationCategoryRows.map(row => ({
+            location_key: `${Number(row.latitude_approx).toFixed(2)}|${Number(row.longitude_approx).toFixed(2)}`,
+            category: row.category, total: total(row.total)
+        })),
+        aging: [
+            { key: "lt_24h", total: total(summary.age_lt_24h) },
+            { key: "1_3d", total: total(summary.age_1_3d) },
+            { key: "4_7d", total: total(summary.age_4_7d) },
+            { key: "8_14d", total: total(summary.age_8_14d) },
+            { key: "gt_14d", total: total(summary.age_gt_14d) }
+        ],
+        integrity: {
+            suspicious_flagged_unconfirmed: total(latestAiRows[0]?.suspicious_flagged),
+            duplicate_suggestions_pending: total(latestAiRows[0]?.duplicate_pending),
+            duplicate_links_confirmed: total(confirmedDuplicateRows[0]?.total),
+            duplicate_suggestions_dismissed: total(dismissedDuplicateRows[0]?.total),
+            suspicious_decisions_tracked: false
+        },
+        reports: reports.map(row => ({
+            ...row, report_id: Number(row.report_id), priority: row.priority || null,
+            resolution_hours: row.resolution_hours == null ? null : Number(row.resolution_hours)
+        })),
+        pagination: { page: filters.page, page_size: pageSize, total: reportTotal, pages: Math.max(1, Math.ceil(reportTotal / pageSize)) },
+        options: { categories: (await safe("categoryOptions", () => db.query("SELECT DISTINCT TRIM(category) AS category FROM reports WHERE category IS NOT NULL AND TRIM(category) <> '' ORDER BY category LIMIT 200"), [])).map(row => row.category),
+            institutions: (await safe("institutionOptions", () => db.query("SELECT institution_id, institution_name FROM institutions ORDER BY institution_name"), [])).map(row => ({ institution_id: Number(row.institution_id), institution_name: row.institution_name })),
+            locations: locationInsights.slice(0, 100).map(item => ({ key: item.key, label: item.label, total: item.total })) },
+        has_schedules: hasSchedules,
+        updated_at: new Date().toISOString(),
+        component_errors: errors
+    };
+}
 
 function reportTokens(value) {
     return new Set(String(value || "").toLowerCase().normalize("NFKC")
@@ -142,6 +669,21 @@ router.get("/reports", async (req, res) => {
     }
 });
 
+router.get("/reports/:reportId", async (req, res) => {
+    const reportId = Number.parseInt(req.params.reportId, 10);
+    if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report ID." });
+    try {
+        const report = await getReport(reportId);
+        if (!report) return res.status(404).json({ success: false, message: "Report not found." });
+        const [images] = await db.query("SELECT report_id, image_path AS image_url FROM report_images WHERE report_id = ? ORDER BY image_order", [reportId]);
+        report.images = images;
+        return res.json({ success: true, report });
+    } catch (error) {
+        console.error("Admin report detail error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load report details." });
+    }
+});
+
 router.get("/stats", async (_req, res) => {
     try {
         const [[stats]] = await db.query(
@@ -171,7 +713,7 @@ router.get("/institutions", async (_req, res) => {
              LEFT JOIN users u ON u.user_id = ua.user_id
              LEFT JOIN (
                  SELECT a.institution_id,
-                        SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved', 'closed', 'rejected') THEN 1 ELSE 0 END) AS reports_forwarded,
+                        SUM(CASE WHEN LOWER(r.status) <> 'rejected' THEN 1 ELSE 0 END) AS reports_forwarded,
                         SUM(CASE WHEN LOWER(r.status) IN ('resolved', 'closed') THEN 1 ELSE 0 END) AS reports_completed
                  FROM admin_report_assignments a JOIN reports r ON r.report_id = a.report_id
                  GROUP BY a.institution_id
@@ -210,35 +752,267 @@ router.get("/institutions", async (_req, res) => {
     }
 });
 
+router.get("/analytics", async (req, res) => {
+    try {
+        const filters = normalizeAnalyticsFilters(req.query);
+        const window = await resolveAnalyticsWindow(filters.range, filters.startInput, filters.endInput);
+        const data = await buildAnalyticsData(filters, window);
+        return res.json(data);
+    } catch (error) {
+        console.error("Admin analytics endpoint error:", error.message);
+        return res.status(error.statusCode || 500).json({ success: false, message: error.message || "Unable to load analytics." });
+    }
+});
+
+router.get("/analytics/export", async (req, res) => {
+    try {
+        const filters = normalizeAnalyticsFilters(req.query);
+        const window = await resolveAnalyticsWindow(filters.range, filters.startInput, filters.endInput);
+        const type = String(req.query.type || "complaints").toLowerCase();
+        if (!["complaints", "institutions", "categories", "statuses", "issues", "locations", "matrix", "hotspots"].includes(type)) {
+            return res.status(400).json({ success: false, message: "Choose a supported CSV report type." });
+        }
+        const scope = analyticsReportScope(filters, window);
+        let headers = [];
+        let rows = [];
+        if (type === "complaints") {
+            headers = ["Report ID", "Issue", "Category", "Institution", "Submitted", "Status", "Priority", "Resolution hours"];
+            const order = filters.sort === "oldest" ? "r.created_at ASC, r.report_id ASC" : "r.created_at DESC, r.report_id DESC";
+            const [records] = await db.query(
+                "SELECT CONCAT('CF-',r.report_id) AS report_id, r.title, r.category, i.institution_name, r.created_at, r.status, a.priority, " +
+                "CASE WHEN LOWER(r.status) IN ('resolved','closed') THEN ROUND(TIMESTAMPDIFF(SECOND,r.created_at,r.updated_at)/3600,1) ELSE NULL END AS resolution_hours " +
+                "FROM reports r LEFT JOIN admin_report_assignments a ON a.report_id=r.report_id " +
+                "LEFT JOIN institutions i ON i.institution_id=a.institution_id " + scope.sql +
+                " ORDER BY " + order + " LIMIT 20000", scope.params
+            );
+            rows = records.map(row => [row.report_id, row.title, row.category, row.institution_name, row.created_at, row.status, row.priority, row.resolution_hours]);
+        } else if (type === "institutions") {
+            const data = await buildAnalyticsData(filters, window, { pageSize: 1 });
+            headers = ["Institution", "Assigned", "Resolved", "Pending", "In progress", "Rejected", "Resolution rate percent", "Average resolution hours", "Overdue"];
+            rows = data.institutions.map(row => [row.institution_name, row.total, row.resolved, row.pending, row.in_progress, row.rejected, row.resolution_rate, row.average_resolution_hours, row.overdue]);
+        } else if (type === "categories") {
+            headers = ["Category", "Complaints", "Resolved", "Unresolved", "Resolution rate percent"];
+            const [records] = await db.query(
+                "SELECT COALESCE(NULLIF(TRIM(r.category),''),'Uncategorized') AS category, COUNT(*) AS total, " +
+                "SUM(LOWER(r.status) IN ('resolved','closed')) AS resolved, " +
+                "SUM(LOWER(r.status) NOT IN ('resolved','closed','rejected')) AS unresolved, " +
+                "ROUND(100*SUM(LOWER(r.status) IN ('resolved','closed'))/NULLIF(COUNT(*),0),1) AS resolution_rate " +
+                "FROM reports r LEFT JOIN admin_report_assignments a ON a.report_id=r.report_id " +
+                scope.sql + " GROUP BY COALESCE(NULLIF(TRIM(r.category),''),'Uncategorized') ORDER BY total DESC LIMIT 500",
+                scope.params
+            );
+            rows = records.map(row => [row.category, row.total, row.resolved, row.unresolved, row.resolution_rate]);
+        } else if (["issues", "locations", "matrix", "hotspots"].includes(type)) {
+            const data = await buildAnalyticsData(filters, window, { pageSize: 1 });
+            if (type === "issues") {
+                headers = ["Category", "Complaints", "Percent of filtered complaints", "Resolved", "Pending", "In progress", "Previous period", "Change percent"];
+                rows = data.categories.map(row => [row.category, row.total, row.percentage, row.resolved, row.pending, row.in_progress, row.previous_total, row.trend_percent ?? (row.new_in_period ? "New" : "Unavailable")]);
+            } else if (type === "locations" || type === "hotspots") {
+                headers = ["Approximate area", "Complaints", "Most common issue", "Resolved", "Pending", "In progress", "Unresolved", "Resolution rate percent", "Previous period", "Change percent"];
+                rows = data.locations.map(row => [row.label, row.total, row.common_category, row.resolved, row.pending, row.in_progress, row.unresolved, row.resolution_rate, row.previous_total, row.trend_percent ?? (row.new_in_period ? "New" : "Unavailable")]);
+            } else {
+                headers = ["Issue category", "Approximate area", "Complaints"];
+                const names = new Map(data.locations.map(location => [location.key, location.label]));
+                rows = data.location_categories.map(row => [row.category, names.get(row.location_key) || row.location_key, row.total]);
+            }
+        } else {
+            headers = ["Status", "Complaints"];
+            const [records] = await db.query(
+                "SELECT LOWER(r.status) AS status, COUNT(*) AS total FROM reports r " +
+                "LEFT JOIN admin_report_assignments a ON a.report_id=r.report_id " + scope.sql +
+                " GROUP BY LOWER(r.status) ORDER BY total DESC", scope.params
+            );
+            rows = records.map(row => [row.status, row.total]);
+        }
+        const period = window.startDate ? window.startDate + " to " + window.endDate : "All time";
+        const definitions = "Resolution rate = resolved/closed complaints divided by filtered complaint total. Resolution time uses reports.updated_at as the available status-change timestamp.";
+        const csv = [
+            ["Civic Fix Analytics Report"],
+            ["Report", type],
+            ["Date range", period],
+            ["Generated at", new Date().toISOString()],
+            ["Metric definitions", definitions],
+            [],
+            headers,
+            ...rows
+        ].map(row => row.map(csvCell).join(",")).join("\r\n");
+        const filePeriod = (window.startDate ? window.startDate + "-" + window.endDate : "all-time").replace(/[^\dA-Za-z-]/g, "");
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", "attachment; filename=civic-fix-" + type + "-" + filePeriod + ".csv");
+        return res.send("\uFEFF" + csv);
+    } catch (error) {
+        console.error("Admin analytics export error:", error.message);
+        return res.status(error.statusCode || 500).json({ success: false, message: error.message || "Unable to export analytics." });
+    }
+});
+
+router.post("/analytics/insights", async (req, res) => {
+    if (!process.env.GROQ_API_KEY) return res.status(503).json({ success: false, message: "AI analytics insights are unavailable because GROQ_API_KEY is not configured." });
+    try {
+        const filters = normalizeAnalyticsFilters(req.body || {});
+        const window = await resolveAnalyticsWindow(filters.range, filters.startInput, filters.endInput);
+        const data = await buildAnalyticsData(filters, window, { pageSize: 1 });
+        const previousCategories = window.previousStart ? await db.query(
+            "SELECT COALESCE(NULLIF(TRIM(r.category),''),'Uncategorized') AS category, COUNT(*) AS total " +
+            "FROM reports r LEFT JOIN admin_report_assignments a ON a.report_id=r.report_id " +
+            analyticsReportScope(filters, { ...window, startDate: window.previousStart, endDate: window.previousEnd }).sql +
+            " GROUP BY COALESCE(NULLIF(TRIM(r.category),''),'Uncategorized') ORDER BY total DESC LIMIT 12",
+            analyticsReportScope(filters, { ...window, startDate: window.previousStart, endDate: window.previousEnd }).params
+        ) : [[]];
+        const safeSummary = {
+            range: data.range,
+            metrics: data.metrics,
+            previousMetrics: data.previous_metrics,
+            categoryCounts: data.categories.slice(0, 12).map(item => ({
+                category: item.category, total: item.total, percentOfFilteredComplaints: item.percentage,
+                resolved: item.resolved, pending: item.pending, inProgress: item.in_progress,
+                previousPeriodTotal: item.previous_total, changePercent: item.trend_percent, newInPeriod: item.new_in_period
+            })),
+            previousCategoryCounts: (previousCategories[0] || []).map(item => ({ category: item.category, total: Number(item.total || 0) })),
+            institutionPerformance: data.institutions.slice(0, 12).map(item => ({
+                institution: item.institution_name, assigned: item.total, resolved: item.resolved,
+                unresolved: item.pending + item.in_progress + item.forwarded, overdue: item.overdue,
+                resolutionRate: item.resolution_rate, averageResolutionHours: item.average_resolution_hours
+            })),
+            weeklyOrMonthlyTrend: data.series.slice(-18).map(item => item),
+            locationHotspots: data.locations.slice(0, 12).map(item => ({
+                approximateArea: item.label, complaints: item.total, topIssue: item.common_category,
+                resolved: item.resolved, pending: item.pending, unresolved: item.unresolved,
+                resolutionRate: item.resolution_rate, previousPeriodTotal: item.previous_total,
+                changePercent: item.trend_percent, newInPeriod: item.new_in_period
+            })),
+            reportsWithoutCoordinates: data.metrics.reports_without_coordinates,
+            aging: data.aging,
+            aiReviewCounts: data.integrity
+        };
+        const model = process.env.GROQ_MODEL || "qwen/qwen3.8-27b";
+        const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + process.env.GROQ_API_KEY, "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(25000),
+            body: JSON.stringify({
+                model,
+                messages: [
+                    { role: "system", content: "You are an analytical assistant for a civic complaints platform. Interpret only the aggregated JSON supplied by the server. Separate direct statistical facts from cautious interpretations. Never invent a percentage, location, trend, deadline, cause, or allegation. Do not identify or blame citizens or institutions. If a comparison is unavailable or the data is too small, say so. Return 3 to 6 concise bullets with evidence and practical administrative follow-up." },
+                    { role: "user", content: JSON.stringify(safeSummary) }
+                ],
+                temperature: 0.2,
+                max_completion_tokens: 700
+            })
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) return res.status(502).json({ success: false, message: body.error?.message || "AI analytics service could not analyze the aggregate data." });
+        const insights = String(body.choices?.[0]?.message?.content || "").trim();
+        if (!insights) return res.status(502).json({ success: false, message: "AI analytics returned no insights." });
+        return res.json({ success: true, model, generated_at: new Date().toISOString(), insights });
+    } catch (error) {
+        console.error("Admin analytics insights error:", error.message);
+        return res.status(error.statusCode || 502).json({ success: false, message: error.message || "Unable to generate AI analytics insights." });
+    }
+});
+
 router.get("/users", async (req, res) => {
     const query = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 80) : "";
     const role = String(req.query.role || "").toLowerCase();
+    const status = String(req.query.status || "").toLowerCase();
+    const institutionValue = String(req.query.institution || "");
+    const sort = String(req.query.sort || "newest").toLowerCase();
+    const offsetValue = Number.parseInt(req.query.offset, 10);
+    const offset = Number.isSafeInteger(offsetValue) && offsetValue > 0 ? Math.min(offsetValue, 1000000) : 0;
+    const limit = 50;
+    const numericIdSearch = /^\d+$/.test(query);
     const allowedRoles = ["citizen", "institution", "authority", "admin"];
+    const allowedStatuses = ["active", "blocked", "inactive", "pending"];
     if (role && !allowedRoles.includes(role)) return res.status(400).json({ success: false, message: "Choose a valid user role." });
-    if (query.length < 2) return res.json({ success: true, users: [] });
+    if (status && !allowedStatuses.includes(status)) return res.status(400).json({ success: false, message: "Choose a valid account status." });
+    if (sort !== "newest" && sort !== "oldest") return res.status(400).json({ success: false, message: "Choose a valid registration-date order." });
+    const institutionId = institutionValue ? Number(institutionValue) : null;
+    if (institutionValue && (!Number.isSafeInteger(institutionId) || institutionId < 1)) return res.status(400).json({ success: false, message: "Choose a valid institution." });
     try {
-        const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
-        const params = [pattern, pattern];
-        let roleClause = "";
-        if (role) { roleClause = "AND u.role = ?"; params.push(role); }
-        params.push(Number(req.session.user.user_id));
+        const currentAdminId = Number(req.session.user.user_id);
+        // Keep the base scope keyed and non-empty even when no optional filters were supplied.
+        // Without this, an empty search/filter request generated `WHERE ORDER BY`.
+        const clauses = ["u.user_id > 0"];
+        const params = [currentAdminId, currentAdminId];
+        if (query) {
+            const pattern = "%" + query.replace(/[\\%_]/g, "\\$&") + "%";
+            clauses.push("(u.full_name LIKE ? OR u.username LIKE ? OR u.email LIKE ? OR CAST(u.user_id AS CHAR) " + (numericIdSearch ? "= ?" : "LIKE ?") + ")");
+            params.push(pattern, pattern, pattern, numericIdSearch ? query : pattern);
+        }
+        if (role) { clauses.push("u.role = ?"); params.push(role); }
+        if (status) { clauses.push("u.account_status = ?"); params.push(status); }
+        if (institutionId) { clauses.push("ua.institution_id = ?"); params.push(institutionId); }
+        params.push(limit + 1, offset);
         const [users] = await db.query(
-            `SELECT u.user_id, u.full_name, u.username, u.email, u.role, u.account_status,
-                    b.blocked_at, b.block_reason,
-                    (u.account_status = 'active') AS can_message
-             FROM users u LEFT JOIN admin_blocked_accounts b ON b.user_id = u.user_id
-             WHERE (u.full_name LIKE ? OR u.username LIKE ?) ${roleClause}
-               AND u.user_id <> ? ORDER BY u.full_name ASC LIMIT 50`, params
+            "SELECT u.user_id, u.full_name, u.username, u.email, u.phone, u.role, u.account_status, u.profile_image, u.created_at, " +
+            "i.institution_name, b.blocked_at, b.block_reason, " +
+            "(u.account_status = 'active' AND u.user_id <> ?) AS can_message, " +
+            "(u.user_id <> ? AND (LOWER(u.role) <> 'admin' OR u.account_status = 'blocked')) AS can_manage_account " +
+            "FROM users u LEFT JOIN admin_blocked_accounts b ON b.user_id = u.user_id " +
+            "LEFT JOIN institution_user_accounts ua ON ua.user_id = u.user_id " +
+            "LEFT JOIN institutions i ON i.institution_id = ua.institution_id " +
+            "WHERE " + clauses.join(" AND ") +
+            " ORDER BY u.created_at " + (sort === "oldest" ? "ASC" : "DESC") + ", u.user_id DESC LIMIT ? OFFSET ?",
+            params
         );
-        res.json({ success: true, users });
+        const hasMore = users.length > limit;
+        if (hasMore) users.pop();
+        res.json({ success: true, users, hasMore, nextOffset: hasMore ? offset + users.length : null });
     } catch (error) {
         console.error("Admin user search error:", error.message);
         res.status(500).json({ success: false, message: "Unable to search registered accounts." });
     }
 });
 
+router.get("/users/institutions", async (_req, res) => {
+    try {
+        const [institutions] = await db.query("SELECT institution_id, institution_name FROM institutions ORDER BY institution_name");
+        return res.json({ success: true, institutions });
+    } catch (error) {
+        console.error("Admin user institution filters error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load institution filters." });
+    }
+});
+
+router.get("/users/:userId", async (req, res) => {
+    const targetId = Number(req.params.userId);
+    if (!Number.isSafeInteger(targetId) || targetId < 1) return res.status(400).json({ success: false, message: "Choose a valid account." });
+    try {
+        const [users] = await db.query(
+            `SELECT u.user_id, u.full_name, u.username, u.email, u.phone, u.role, u.account_status, u.created_at, u.profile_image, u.city, i.institution_name
+             FROM users u
+             LEFT JOIN institution_user_accounts ua ON ua.user_id = u.user_id
+             LEFT JOIN institutions i ON i.institution_id = ua.institution_id
+             WHERE u.user_id = ? LIMIT 1`, [targetId]
+        );
+        if (!users.length) return res.status(404).json({ success: false, message: "Account not found." });
+        const [counts] = await db.query("SELECT COUNT(*) AS report_count FROM reports WHERE user_id = ?", [targetId]);
+        const [reports] = await db.query(
+            `SELECT report_id, CONCAT('CF-', report_id) AS tracking_code, title, category, status, created_at
+             FROM reports WHERE user_id = ? ORDER BY created_at DESC, report_id DESC LIMIT 20`, [targetId]
+        );
+        const [accountActions] = await db.query(
+            `SELECT a.action_type, a.reason, a.created_at, admin.full_name AS admin_name
+             FROM admin_user_account_actions a LEFT JOIN users admin ON admin.user_id = a.admin_user_id
+             WHERE a.target_user_id = ? ORDER BY a.created_at DESC, a.action_id DESC LIMIT 20`, [targetId]
+        );
+        const self = targetId === Number(req.session.user.user_id);
+        const protectedRole = String(users[0].role || "").toLowerCase() === "admin";
+        const canManage = !self && (!protectedRole || users[0].account_status === "blocked");
+        return res.json({ success: true, profile: {
+            ...users[0], report_count: Number(counts[0]?.report_count || 0), reports, account_actions: accountActions,
+            can_manage_account: canManage, can_deactivate_account: !self && !protectedRole,
+            can_message: users[0].account_status === "active" && !self
+        } });
+    } catch (error) {
+        console.error("Admin user profile error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load this account profile." });
+    }
+});
+
 router.patch("/users/:userId/block", async (req, res) => {
     const targetId = Number(req.params.userId);
+    if (typeof req.body?.blocked !== "boolean") return res.status(400).json({ success: false, message: "Choose whether this account should be blocked or unblocked." });
     const shouldBlock = req.body?.blocked === true;
     const reason = String(req.body?.reason || "").trim().slice(0, 1000);
     if (!Number.isSafeInteger(targetId) || targetId < 1 || targetId === Number(req.session.user.user_id)) return res.status(400).json({ success: false, message: "Choose another valid account. You cannot block your own admin account." });
@@ -249,13 +1023,16 @@ router.patch("/users/:userId/block", async (req, res) => {
         const [rows] = await connection.query("SELECT user_id, role, account_status FROM users WHERE user_id = ? FOR UPDATE", [targetId]);
         if (!rows.length) { await connection.rollback(); return res.status(404).json({ success: false, message: "Account not found." }); }
         if (shouldBlock) {
+            if (String(rows[0].role || "").toLowerCase() === "admin") { await connection.rollback(); return res.status(403).json({ success: false, message: "Administrator accounts are protected from blocking." }); }
             if (rows[0].account_status !== "active") { await connection.rollback(); return res.status(409).json({ success: false, message: "Only active accounts can be blocked." }); }
             await connection.query("INSERT INTO admin_blocked_accounts (user_id, blocked_by_user_id, block_reason) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE blocked_by_user_id = VALUES(blocked_by_user_id), block_reason = VALUES(block_reason), blocked_at = CURRENT_TIMESTAMP", [targetId, Number(req.session.user.user_id), reason]);
             await connection.query("UPDATE users SET account_status = 'blocked' WHERE user_id = ?", [targetId]);
+            await connection.query("INSERT INTO admin_user_account_actions (admin_user_id, target_user_id, action_type, reason) VALUES (?, ?, 'block', ?)", [Number(req.session.user.user_id), targetId, reason]);
         } else {
             if (rows[0].account_status !== "blocked") { await connection.rollback(); return res.status(409).json({ success: false, message: "This account is not blocked." }); }
             await connection.query("UPDATE users SET account_status = 'active' WHERE user_id = ?", [targetId]);
             await connection.query("DELETE FROM admin_blocked_accounts WHERE user_id = ?", [targetId]);
+            await connection.query("INSERT INTO admin_user_account_actions (admin_user_id, target_user_id, action_type, reason) VALUES (?, ?, 'unblock', ?)", [Number(req.session.user.user_id), targetId, reason || null]);
         }
         await connection.commit();
         res.json({ success: true, message: shouldBlock ? "Account blocked. Active sessions will be rejected on their next request." : "Account unblocked and reactivated." });
@@ -263,6 +1040,31 @@ router.patch("/users/:userId/block", async (req, res) => {
         await connection.rollback().catch(() => {});
         console.error("Admin account block error:", error.message);
         res.status(500).json({ success: false, message: "Unable to update this account." });
+    } finally { connection.release(); }
+});
+
+router.delete("/users/:userId", async (req, res) => {
+    const targetId = Number(req.params.userId);
+    const reason = String(req.body?.reason || "").trim().slice(0, 1000);
+    if (!Number.isSafeInteger(targetId) || targetId < 1 || targetId === Number(req.session.user.user_id)) {
+        return res.status(400).json({ success: false, message: "Choose another valid account. You cannot deactivate your own admin account." });
+    }
+    if (!reason) return res.status(400).json({ success: false, message: "Provide a reason before deactivating this account." });
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const [rows] = await connection.query("SELECT user_id, role, account_status FROM users WHERE user_id = ? FOR UPDATE", [targetId]);
+        if (!rows.length) { await connection.rollback(); return res.status(404).json({ success: false, message: "Account not found." }); }
+        if (String(rows[0].role || "").toLowerCase() === "admin") { await connection.rollback(); return res.status(403).json({ success: false, message: "Administrator accounts are protected from deactivation." }); }
+        if (rows[0].account_status === "inactive") { await connection.rollback(); return res.status(409).json({ success: false, message: "This account is already inactive." }); }
+        await connection.query("UPDATE users SET account_status = 'inactive' WHERE user_id = ?", [targetId]);
+        await connection.query("INSERT INTO admin_user_account_actions (admin_user_id, target_user_id, action_type, reason) VALUES (?, ?, 'deactivate', ?)", [Number(req.session.user.user_id), targetId, reason]);
+        await connection.commit();
+        return res.json({ success: true, message: "Account deactivated. Reports and message history were retained." });
+    } catch (error) {
+        await connection.rollback().catch(() => {});
+        console.error("Admin account deactivation error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to deactivate this account." });
     } finally { connection.release(); }
 });
 
@@ -477,9 +1279,10 @@ router.get("/duplicate-suggestions", async (_req, res) => {
     try {
         const [suggestions] = await db.query(
             `SELECT s.report_id, s.possible_duplicate_report_id AS candidate_report_id,
-                    s.confidence_score, s.explanation, CONCAT('CF-', r.report_id) AS tracking_code, r.title, r.category, r.location, r.description,
+                    s.confidence_score, s.explanation, CONCAT('CF-', r.report_id) AS tracking_code, r.title, r.category, r.location, r.description, r.status, r.created_at,
                     CONCAT('CF-', d.report_id) AS candidate_tracking_code, d.title AS candidate_title,
-                    d.category AS candidate_category, d.location AS candidate_location, d.description AS candidate_description
+                    d.category AS candidate_category, d.location AS candidate_location, d.description AS candidate_description,
+                    d.status AS candidate_status, d.created_at AS candidate_created_at
              FROM admin_ai_suggestions s JOIN reports r ON r.report_id = s.report_id
              JOIN reports d ON d.report_id = s.possible_duplicate_report_id
              WHERE s.is_possible_duplicate = 1 AND s.suggestion_id = (SELECT MAX(latest.suggestion_id) FROM admin_ai_suggestions latest WHERE latest.report_id = s.report_id)
@@ -487,7 +1290,7 @@ router.get("/duplicate-suggestions", async (_req, res) => {
         );
         const [links] = await db.query("SELECT report_id, duplicate_report_id FROM admin_report_duplicates ORDER BY created_at DESC LIMIT 200");
         const groups = await Promise.all(links.map(async link => {
-            const [pair] = await db.query("SELECT report_id, CONCAT('CF-', report_id) AS tracking_code, title, category, location, description FROM reports WHERE report_id IN (?, ?)", [link.report_id, link.duplicate_report_id]);
+            const [pair] = await db.query("SELECT report_id, CONCAT('CF-', report_id) AS tracking_code, title, category, location, description, status, created_at FROM reports WHERE report_id IN (?, ?)", [link.report_id, link.duplicate_report_id]);
             return { reports: pair };
         }));
         res.json({ success: true, suggestions, groups });
@@ -528,7 +1331,7 @@ router.get("/activity", async (_req, res) => {
 
 router.get("/announcements", async (_req, res) => {
     try {
-        const [announcements] = await db.query("SELECT a.announcement_id, a.title, a.message, a.audience, a.recipient_user_id, a.created_at, u.full_name AS recipient_name, u.username AS recipient_username FROM admin_announcements a LEFT JOIN users u ON u.user_id = a.recipient_user_id ORDER BY a.created_at DESC LIMIT 100");
+        const [announcements] = await db.query("SELECT a.announcement_id, a.title, a.message, a.audience, a.recipient_user_id, a.created_at, recipient.full_name AS recipient_name, recipient.username AS recipient_username, publisher.full_name AS publisher_name, publisher.username AS publisher_username FROM admin_announcements a LEFT JOIN users recipient ON recipient.user_id = a.recipient_user_id LEFT JOIN users publisher ON publisher.user_id = a.created_by_user_id ORDER BY a.created_at DESC LIMIT 100");
         res.json({ success: true, announcements });
     } catch (error) { console.error("Announcements load error:", error.message); res.status(500).json({ success: false, message: "Unable to load announcements." }); }
 });

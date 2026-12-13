@@ -7,13 +7,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Civic Fix | Admin Dashboard</title>
+    <script>try{if(localStorage.getItem("civicFixTheme")==="dark"||(!localStorage.getItem("civicFixTheme")&&localStorage.getItem("civicfix-admin-theme")==="dark")||(!localStorage.getItem("civicFixTheme")&&!localStorage.getItem("civicfix-admin-theme")&&window.matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.civicfixTheme="dark"}catch(_){}</script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="css/admin.css?v=admin-ai-validation-20261210">
+    <link rel="stylesheet" href="css/admin.css?v=admin-issue-hotspots-20261214">
+    <link rel="stylesheet" href="css/design-tokens.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 </head>
 
 <body>
@@ -52,8 +55,8 @@
                     <span>▤</span> All Reports
                 </a>
 
-                <a href="#ai-review" class="nav-link">
-                    <span>✧</span> AI Review
+                <a href="#analytics" class="nav-link">
+                    <span>▥</span> Analytics &amp; Insights
                 </a>
 
                 <a href="#suspicious" class="nav-link">
@@ -125,29 +128,19 @@
 
                 <div class="topbar-left">
 
-                    <button class="menu-toggle" id="menuToggle">☰</button>
-
-                    <div>
-                        <h2>Admin Dashboard</h2>
-                        <p>Manage and review community reports</p>
-                    </div>
+                    <button type="button" class="menu-toggle" id="menuToggle" aria-label="Open navigation" title="Open navigation">☰</button>
 
                 </div>
 
                 <div class="topbar-right">
-
-                    <button type="button" class="admin-ui-toggle" id="adminLanguageToggle" aria-label="Switch to Bangla" title="Switch language">বাংলা</button>
-                    <button type="button" class="admin-ui-toggle theme-toggle" id="adminThemeToggle" aria-label="Switch to dark theme" title="Change color theme">☾</button>
-
-                    <button type="button" class="admin-refresh-btn" id="refreshAdmin" aria-label="Refresh dashboard">↻ <span>Refresh</span></button>
-
-                    <button type="button" class="admin-refresh-btn admin-logout-btn" id="adminLogout">↪ <span>Log out</span></button>
-
-                    <div class="system-status">
-                        <span class="online-dot"></span>
-                        System Online
+                    <div class="system-status" id="adminSystemStatus" data-status="checking" role="status" aria-live="polite" title="Checking backend health">
+                        <span class="online-dot" aria-hidden="true"></span>
+                        <span id="adminSystemStatusText">Checking status…</span>
                     </div>
-
+                    <button type="button" class="admin-ui-toggle language-toggle" id="adminLanguageToggle" aria-label="Switch to Bangla" aria-pressed="false" title="Switch to Bangla"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path></svg><span id="adminLanguageLabel">বাংলা</span></button>
+                    <button type="button" class="admin-ui-toggle theme-toggle" id="adminThemeToggle" aria-label="Switch to dark theme" aria-pressed="false" title="Switch to dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8 8.7 8.7 0 1 0 20.2 15.2Z"></path></svg></button>
+                    <button type="button" class="admin-refresh-btn header-refresh-button" id="refreshAdmin" aria-label="Refresh Dashboard" title="Refresh Dashboard"><svg class="header-control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.6 9A7 7 0 0 1 17.4 6L20 12M4 12l2.6 6a7 7 0 0 0 11.8-3"></path></svg><span>Refresh</span></button>
+                    <button type="button" class="admin-refresh-btn admin-logout-btn header-logout-button" id="adminLogout" aria-label="Log out" title="Log out"><svg class="header-control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"></path><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"></path></svg><span>Log out</span></button>
                 </div>
 
             </header>
@@ -257,35 +250,14 @@
 
                         </div>
 
-                        <div class="table-wrapper">
-
-                            <table>
-
-                                <thead>
-                                    <tr>
-                                        <th>Report ID</th>
-                                        <th>Issue</th>
-                                        <th>AI Priority</th>
-                                        <th>AI Confidence</th>
-                                        <th>AI Flag</th>
-                                        <th>AI Institution</th>
-                                        <th>Status</th>
-                                        <th>Action</th>
-                                    </tr>
-                                </thead>
-
-                                <tbody id="recentReportsBody"></tbody>
-
-                            </table>
-
-                        </div>
+                        <div class="recent-report-list" id="recentReportsList" role="list" aria-live="polite"></div>
 
                     </div>
 
 
                     <!-- AI SUMMARY -->
 
-                    <div class="panel ai-summary-panel" id="ai-review">
+                    <div class="panel ai-summary-panel" id="ai-review-summary">
 
                         <div class="panel-header">
 
@@ -334,28 +306,25 @@
                 </div>
 
 
-                <!-- INSTITUTION OVERVIEW -->
+            </section>
 
-                <div class="panel institution-panel" id="institutions">
 
-                    <div class="panel-header">
-
-                        <div>
-                            <h3>Institution Directory</h3>
-                            <p>Institutions available for report routing</p>
-                        </div>
-
+            <!-- INSTITUTION DIRECTORY -->
+            <section class="page-section institutions-section" id="institutions" hidden>
+                <div class="section-title institution-directory-heading">
+                    <div>
+                        <h1>Institution Directory</h1>
+                        <p>Institutions available for report routing</p>
                     </div>
+                </div>
 
+                <div class="panel institution-panel">
                     <div class="institution-directory-toolbar">
                         <label class="institution-directory-filter" for="institutionDirectoryFilter"><span aria-hidden="true">⌕</span><span>Show</span><select id="institutionDirectoryFilter" aria-label="Filter institution directory"><option value="">All institutions</option></select></label>
                         <small id="institutionDirectoryCount" class="institution-directory-count" aria-live="polite">Loading institutions…</small>
                     </div>
-
                     <div class="institution-grid" id="institutionGrid"></div>
-
                 </div>
-
             </section>
 
 
@@ -455,6 +424,51 @@
 
             </section>
 
+            <section class="page-section analytics-section" id="analytics" hidden>
+                <div class="section-title analytics-page-heading">
+                    <div><span class="analytics-eyebrow">CIVIC FIX · DATA INTELLIGENCE</span><h1>Analytics &amp; Insights</h1><p>Understand complaint demand, citizen participation, institutional delivery, and review quality.</p></div>
+                    <div class="analytics-header-actions"><span id="analyticsUpdatedAt" class="analytics-updated">Loading data…</span><button type="button" class="action-btn" id="analyticsRefresh">↻ Refresh</button></div>
+                </div>
+                <form class="analytics-filter-panel" id="analyticsFilters">
+                    <label>Date range<select name="range"><option value="30d">Last 30 days</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="90d">Last 90 days</option><option value="year">This year</option><option value="all">All time</option><option value="custom">Custom dates</option></select></label>
+                    <label class="analytics-custom-date" hidden>Start date<input name="startDate" type="date"></label>
+                    <label class="analytics-custom-date" hidden>End date<input name="endDate" type="date"></label>
+                    <label>Category<select name="category"><option value="">All categories</option></select></label>
+                    <label>Approximate area<select name="location"><option value="">All areas</option></select></label>
+                    <label>Institution<select name="institution"><option value="">All institutions</option></select></label>
+                    <label>Status<select name="status"><option value="">All statuses</option><option value="pending">Pending</option><option value="submitted">Submitted</option><option value="under_review">Under review</option><option value="forwarded">Forwarded</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option><option value="reopened">Reopened</option><option value="on_hold">On hold</option><option value="rejected">Rejected</option><option value="closed">Closed</option></select></label>
+                    <label>Priority<select name="priority"><option value="">All priorities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+                    <label>Chart interval<select name="granularity"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
+                    <label class="analytics-location-search">Search location text<input name="locationSearch" type="search" maxlength="80" placeholder="Find matching reports"></label>
+                    <div class="analytics-filter-actions"><button class="action-btn" type="submit">Apply filters</button><button class="analytics-reset-btn" type="reset">Reset</button></div>
+                </form>
+                <div class="analytics-error" id="analyticsError" role="alert" hidden></div>
+                <div class="analytics-metric-grid" id="analyticsMetrics" aria-live="polite"></div>
+                <div class="analytics-grid analytics-grid-primary">
+                    <article class="analytics-card analytics-chart-card"><div class="analytics-card-heading"><div><h2>Complaint demand &amp; resolution</h2><p>Submissions and resolutions by selected interval</p></div><span class="analytics-legend"><i></i> Submitted <i class="resolved-key"></i> Resolved</span></div><div id="analyticsTrend" class="analytics-chart" role="img" aria-label="Complaint trend"></div></article>
+                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Current status mix</h2><p>Filtered report status distribution</p></div></div><div id="analyticsStatuses" class="analytics-status-chart"></div></article>
+                </div>
+                <div class="analytics-grid analytics-grid-secondary">
+                    <article class="analytics-card analytics-issues-card"><div class="analytics-card-heading"><div><h2>Most Reported Issues</h2><p>Ranked actual categories with volume, outcomes, and prior-period change</p></div><div class="analytics-complaint-controls"><select id="analyticsIssueLimit" aria-label="Choose issue ranking length"><option value="5">Top 5</option><option value="10" selected>Top 10</option><option value="all">All categories</option></select><button type="button" class="analytics-export" data-export="issues">Export issues CSV</button></div></div><div id="analyticsCategories" class="analytics-issue-rankings"></div><div id="analyticsIssueDetail" class="analytics-issue-detail" hidden></div></article>
+                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Priority &amp; case age</h2><p>Unresolved workload and aging</p></div></div><div id="analyticsPriorities" class="analytics-priority-list"></div><div class="analytics-divider"></div><div id="analyticsAging" class="analytics-bars compact-bars"></div></article>
+                </div>
+                <article class="analytics-card analytics-institutions-card"><div class="analytics-card-heading"><div><h2>Institution service delivery</h2><p>Assigned workload, outcomes, average resolution, and schedule breaches where schedule data exists.</p></div><button type="button" class="analytics-export" data-export="institutions">Export CSV</button></div><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>Institution</th><th>Assigned</th><th>Resolved</th><th>Open</th><th>Resolution rate</th><th>Avg. hours</th><th>Overdue</th></tr></thead><tbody id="analyticsInstitutionRows"></tbody></table></div></article>
+                <div class="analytics-grid analytics-grid-secondary">
+                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Citizen participation</h2><p>Registration and repeat reporting in this period</p></div></div><div id="analyticsCitizens" class="analytics-insight-cards"></div><div id="analyticsCitizenTrend" class="analytics-mini-trend"></div></article>
+                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Resolution &amp; service levels</h2><p>Elapsed time is estimated from report submission to the current updated_at timestamp.</p></div></div><div id="analyticsResolution" class="analytics-insight-cards"></div><p class="analytics-note" id="analyticsScheduleNote"></p></article>
+                </div>
+                <div class="analytics-grid analytics-grid-secondary">
+                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Review integrity</h2><p>AI suggestions and recorded duplicate decisions</p></div></div><div id="analyticsIntegrity" class="analytics-insight-cards"></div><p class="analytics-note">AI flags are advisory and are not confirmed outcomes unless a human review decision is recorded.</p></article>
+                    <article class="analytics-card analytics-location-card"><div class="analytics-card-heading"><div><h2>Most Reported Locations</h2><p>GPS is rounded to a coarse area grid, and an area is listed only when at least two reports share it.</p></div><div class="analytics-complaint-controls"><select id="analyticsLocationLimit" aria-label="Choose location ranking length"><option value="5">Top 5</option><option value="10" selected>Top 10</option><option value="all">All locations</option></select><button type="button" class="analytics-export" data-export="locations">Export locations CSV</button></div></div><div id="analyticsLocationRankings" class="analytics-location-rankings"></div><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>Rank</th><th>Approximate area</th><th>Reports</th><th>Most common issue</th><th>Resolved</th><th>Pending</th><th>In progress</th><th>Resolution rate</th><th>Trend</th></tr></thead><tbody id="analyticsLocationRows"></tbody></table></div><p class="analytics-note">This project stores a free-text location and GPS coordinates, not structured division, district, upazila, thana, or ward fields. Search filters records by the stored location text, but the dashboard never displays that text or a citizen’s exact coordinates.</p></article>
+                </div>
+                <div class="analytics-grid analytics-grid-secondary">
+                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Issue vs Location</h2><p>Complaint counts for the leading categories across the leading approximate areas. Select a cell to filter the complaint list.</p></div><div class="analytics-complaint-controls"><button type="button" class="analytics-export" data-export="matrix">Export matrix CSV</button><button type="button" class="analytics-export" data-export="hotspots">Export hotspot CSV</button></div></div><div class="analytics-table-wrap"><table class="analytics-table analytics-matrix"><thead id="analyticsMatrixHead"></thead><tbody id="analyticsMatrixRows"></tbody></table></div><div class="analytics-map-wrap"><div class="analytics-map-heading"><strong>Complaint hotspot map</strong><span>Heat intensity and bubble size reflect report count · click a bubble for breakdown</span></div><div id="analyticsMap" class="analytics-map"></div><div id="analyticsLocationEmpty" class="analytics-empty" hidden>No repeated complaint clusters with coordinates are available for these filters.</div></div><p class="analytics-note" id="analyticsGeoNote"></p></article>
+                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Location trend vs previous period</h2><p>Volume change for each approximate hotspot, compared with the equivalent preceding dates</p></div></div><div id="analyticsLocationTrends" class="analytics-bars"></div><div class="analytics-empty" id="analyticsNoStructuredAreas">Division, district, and ward comparisons are unavailable because those fields are not stored in the current reports schema.</div></article>
+                </div>
+                <article class="analytics-card analytics-ai-card"><div class="analytics-card-heading"><div><h2>AI executive observations</h2><p>Optional summary of aggregate metrics only. No citizen names, report descriptions, or exact locations are sent.</p></div><button type="button" class="action-btn" id="analyticsAiButton">Generate observations</button></div><div id="analyticsAiOutput" class="analytics-ai-output" aria-live="polite">Use the button to request evidence-based observations for the current filters.</div></article>
+                <article class="analytics-card analytics-complaints-card"><div class="analytics-card-heading"><div><h2>Filtered complaints</h2><p id="analyticsComplaintCount">Current report records matching your filters</p></div><div class="analytics-complaint-controls"><input type="search" name="analyticsSearch" id="analyticsSearch" placeholder="Search ID, title, category" aria-label="Search analytics complaints"><select id="analyticsSort" aria-label="Sort complaints"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="priority">Priority</option><option value="resolution">Resolution time</option><option value="status">Status</option></select><button type="button" class="analytics-export" data-export="complaints">Export CSV</button></div></div><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>Report</th><th>Issue</th><th>Category</th><th>Institution</th><th>Submitted</th><th>Status</th><th>Priority</th><th>Resolution hours</th></tr></thead><tbody id="analyticsComplaintRows"></tbody></table></div><div class="analytics-pagination"><button type="button" id="analyticsPrevious">Previous</button><span id="analyticsPageLabel">Page 1</span><button type="button" id="analyticsNext">Next</button></div><p class="analytics-note">CSV exports include up to 20,000 filtered complaint rows. Resolution hours are approximate because the current schema does not record a dedicated resolution timestamp.</p></article>
+            </section>
+
 
             <!-- SUSPICIOUS REPORTS -->
 
@@ -465,6 +479,7 @@
                         <h1>Suspicious Reports</h1>
                         <p>Reports that AI has flagged for additional human review.</p>
                     </div>
+                    <span class="review-count-badge suspicious-count-badge"><span aria-hidden="true">⚠</span><strong id="suspiciousPageCount">0</strong> flagged</span>
                 </div>
 
                 <div class="panel">
@@ -491,10 +506,10 @@
 
                 <div class="section-title">
                     <div>
-                        <h1>Duplicate Dashboard</h1>
-                        <p>Review AI matches and confirm which reports belong together.</p>
+                        <h1>Duplicate Reports</h1>
+                        <p>Reports identified as possible duplicates.</p>
                     </div>
-                    <button type="button" class="admin-refresh-btn" id="refreshDuplicates">↻ Refresh</button>
+                    <div class="duplicate-header-actions"><span class="review-count-badge duplicate-count-badge"><span aria-hidden="true">⧉</span><strong id="duplicatePageCount">0</strong> flagged</span><button type="button" class="admin-refresh-btn" id="refreshDuplicates">↻ Refresh</button></div>
                 </div>
 
                 <div class="panel duplicate-panel">
@@ -544,8 +559,8 @@
             </section>
 
             <section class="page-section" id="announcements" hidden>
-                <div class="section-title"><div><h1>Announcements</h1><p>Send official updates to citizens, institution users, or everyone.</p></div></div>
-                <div class="panel admin-management-panel">
+                <div class="section-title announcement-page-heading"><div><span class="announcement-eyebrow">OFFICIAL COMMUNICATIONS</span><h1>Announcements</h1><p>Publish clear service updates for citizens, institutions and public authorities.</p></div><span class="announcement-heading-icon" aria-hidden="true">▤</span></div>
+                <div class="panel admin-management-panel announcement-composer-panel">
                     <div class="panel-header"><div><h3>Publish an announcement</h3><p>Announcements appear in citizen and institution notifications.</p></div></div>
                     <form id="announcementForm" class="admin-management-form">
                         <label>Title<input name="title" maxlength="200" required placeholder="Service update"></label>
@@ -559,10 +574,27 @@
                             <input type="hidden" id="announcementRecipientRoleValue" name="recipientRole" value="admin">
                             <p id="announcementRecipientChoice" class="recipient-choice">Choose an active recipient.</p>
                         </div>
-                        <button type="submit" class="action-btn forward-btn">Publish announcement</button>
+                        <button type="submit" class="action-btn forward-btn announcement-publish-button"><span aria-hidden="true">↗</span> Publish announcement</button>
                     </form>
                 </div>
-                <div class="panel admin-management-panel"><div class="panel-header"><div><h3>Recent announcements</h3></div></div><div id="adminAnnouncementList" class="admin-announcement-list"></div></div>
+                <div class="panel admin-management-panel announcement-feed-panel">
+                    <div class="announcement-feed-heading"><div><span class="announcement-eyebrow">COMMUNITY UPDATES</span><h2>Recent announcements</h2><p>Official messages published from the Civic Fix admin workspace.</p></div><span class="announcement-loaded-count"><strong id="announcementResultsCount">0</strong> shown</span></div>
+                    <div class="announcement-toolbar" role="search" aria-label="Search and filter announcements">
+                        <label class="announcement-search-field"><span aria-hidden="true">⌕</span><span class="sr-only">Search announcements</span><input type="search" id="announcementSearch" placeholder="Search by title or message" autocomplete="off"></label>
+                        <label class="announcement-filter-field"><span>Audience</span><select id="announcementAudienceFilter"><option value="all">All audiences</option><option value="citizen">Citizens</option><option value="institution">Institution users</option><option value="authority">Authorities</option><option value="admin">Admins</option><option value="user">Direct message</option></select></label>
+                        <label class="announcement-filter-field"><span>From</span><input type="date" id="announcementDateFrom"></label>
+                        <label class="announcement-filter-field"><span>To</span><input type="date" id="announcementDateTo"></label>
+                        <label class="announcement-filter-field announcement-sort-field"><span>Sort</span><select id="announcementSort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+                    </div>
+                    <div id="adminAnnouncementList" class="admin-announcement-list" aria-live="polite"></div>
+                </div>
+                <dialog class="announcement-detail-dialog" id="announcementDetailDialog" aria-labelledby="announcementDetailTitle">
+                    <div class="announcement-detail-header"><span class="announcement-eyebrow">OFFICIAL ANNOUNCEMENT</span><button type="button" class="announcement-dialog-close" id="closeAnnouncementDetails" aria-label="Close announcement details">×</button></div>
+                    <div class="announcement-detail-meta"><span id="announcementDetailAudience"></span><span id="announcementDetailStatus"></span></div>
+                    <h2 id="announcementDetailTitle"></h2>
+                    <div class="announcement-detail-byline"><span><span>Published by</span> <strong id="announcementDetailPublisher"></strong></span><time id="announcementDetailDate"></time></div>
+                    <div class="announcement-detail-content" id="announcementDetailContent"></div>
+                </dialog>
             </section>
 
             <section class="page-section" id="admin-notifications" hidden>
@@ -571,25 +603,45 @@
             </section>
 
             <section class="page-section" id="user-management" hidden>
-                <div class="section-title"><div><h1>Users & Messages</h1><p>Find registered citizens, admins, authority, and institution users. Block accounts or message them directly.</p></div></div>
+                <div class="section-title users-page-heading"><div><span class="users-page-eyebrow">CIVIC FIX COMMUNICATIONS</span><h1>Users & Messages</h1><p>Find registered citizens, admins, authority, and institution users. Block accounts or message them directly.</p></div><span class="users-page-heading-icon" aria-hidden="true">✉</span></div>
                 <div class="admin-user-grid">
                     <div class="panel admin-user-directory">
-                        <div class="panel-header"><div><h3>Find an account</h3><p>Search by name or username to block, unblock, or start a chat.</p></div></div>
-                        <input type="search" id="adminUserSearch" placeholder="Type at least 2 characters">
-                        <select id="adminUserRole"><option value="">All account types</option><option value="citizen">Citizens</option><option value="admin">Admins</option><option value="authority">Authority</option><option value="institution">Institution users</option></select>
-                        <div id="adminUserResults" class="admin-user-list"><p class="empty-state">Search for a registered account.</p></div>
-                        <div class="panel-header conversation-heading"><div><h3>Conversations</h3></div><button type="button" id="refreshAdminConversations" class="admin-refresh-btn">↻</button></div>
-                        <div id="adminConversationList" class="admin-user-list"></div>
+                        <div class="panel-header users-directory-heading"><div><span class="users-section-eyebrow">DIRECTORY</span><h3>Registered User Directory</h3><p>Search and manage all registered citizen, admin, authority and institution accounts.</p></div><button type="button" id="refreshAdminUsers" class="admin-refresh-btn users-refresh-button" aria-label="Refresh registered users" title="Refresh registered users"><span aria-hidden="true">↻</span></button></div>
+                        <label class="admin-user-search-field"><span aria-hidden="true">⌕</span><span class="sr-only">Search registered accounts</span><input type="search" id="adminUserSearch" placeholder="Search name, username, email or ID" autocomplete="off"></label>
+                        <div class="admin-user-filter-grid">
+                            <label class="admin-user-role-filter"><span>Account type</span><select id="adminUserRole"><option value="">All account types</option><option value="citizen">Citizens</option><option value="admin">Admins</option><option value="authority">Authority</option><option value="institution">Institution users</option></select></label>
+                            <label class="admin-user-role-filter"><span>Account status</span><select id="adminUserStatus"><option value="">All statuses</option><option value="active">Active</option><option value="blocked">Blocked</option><option value="inactive">Inactive</option><option value="pending">Pending</option></select></label>
+                            <label class="admin-user-role-filter"><span>Institution</span><select id="adminUserInstitution"><option value="">All institutions</option></select></label>
+                            <label class="admin-user-role-filter"><span>Registered</span><select id="adminUserSort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+                        </div>
+                        <div id="adminUserResults" class="admin-user-list" aria-live="polite"><div class="users-search-prompt"><span class="users-loading-spinner" aria-hidden="true"></span><p>Loading registered accounts…</p></div></div>
+                        <div class="users-conversation-heading"><div><span class="users-section-eyebrow">DIRECT MESSAGES</span><h3>Conversations</h3></div><button type="button" id="refreshAdminConversations" class="admin-refresh-btn users-refresh-button" aria-label="Refresh conversations" title="Refresh conversations"><span aria-hidden="true">↻</span></button></div>
+                        <label class="admin-conversation-search"><span aria-hidden="true">⌕</span><span class="sr-only">Search conversations</span><input type="search" id="adminConversationSearch" placeholder="Search conversations" autocomplete="off"></label>
+                        <div id="adminConversationList" class="admin-user-list" aria-live="polite"><div class="users-search-prompt"><p>Loading conversations…</p></div></div>
                     </div>
                     <div class="panel admin-chat-panel">
-                        <div id="adminChatEmpty" class="admin-chat-empty"><span>✉</span><h3>Select a user to chat</h3><p>Your direct conversations with registered Civic Fix accounts appear here.</p></div>
-                        <div id="adminChatActive" hidden>
-                            <div class="admin-chat-header" id="adminChatHeader">Choose a conversation</div>
+                        <div id="adminChatEmpty" class="admin-chat-empty"><span class="chat-empty-icon" aria-hidden="true">✉</span><span class="users-section-eyebrow">CIVIC FIX MESSAGES</span><h3>Your Message Center</h3><p>Select a registered Civic-Fix account to view or start a conversation.</p></div>
+                        <div id="adminChatActive" class="admin-chat-active" hidden>
+                            <div class="admin-chat-header-wrap"><button type="button" id="adminChatBack" class="admin-chat-back" aria-label="Back to conversations"><span aria-hidden="true">←</span><span>Conversations</span></button><div class="admin-chat-header" id="adminChatHeader">Choose a conversation</div></div>
                             <div class="admin-chat-messages" id="adminChatMessages" aria-live="polite"></div>
-                            <form id="adminChatForm" class="admin-chat-composer"><textarea id="adminChatInput" rows="2" maxlength="2000" required placeholder="Write a message..."></textarea><button class="action-btn forward-btn">Send</button></form>
+                            <form id="adminChatForm" class="admin-chat-composer"><label class="sr-only" for="adminChatInput">Write a message</label><textarea id="adminChatInput" rows="2" maxlength="2000" required placeholder="Write a message…"></textarea><button type="submit" class="action-btn forward-btn admin-chat-send"><span aria-hidden="true">➤</span><span>Send</span></button></form>
                         </div>
                     </div>
                 </div>
+                <dialog class="admin-user-profile-dialog" id="adminUserProfileDialog" aria-labelledby="adminUserProfileTitle">
+                    <div class="admin-user-profile-heading"><div><span class="users-section-eyebrow">REGISTERED ACCOUNT</span><h2 id="adminUserProfileTitle">User profile</h2></div><button type="button" id="closeAdminUserProfile" class="admin-user-profile-close" aria-label="Close profile">×</button></div>
+                    <div id="adminUserProfileContent" class="admin-user-profile-content" aria-live="polite"></div>
+                </dialog>
+                <dialog class="admin-user-delete-dialog" id="adminUserDeleteDialog" aria-labelledby="adminUserDeleteTitle">
+                    <form id="adminUserDeleteForm" class="admin-user-delete-form">
+                        <div class="admin-user-profile-heading"><div><span class="users-section-eyebrow">ACCOUNT ACTION</span><h2 id="adminUserDeleteTitle">Delete Account</h2></div><button type="button" id="closeAdminUserDelete" class="admin-user-profile-close" aria-label="Close confirmation">×</button></div>
+                        <p class="admin-delete-account-identity" id="adminDeleteAccountIdentity"></p>
+                        <p class="admin-delete-account-notice">This safely deactivates sign-in access. The user’s reports, civic history and messages will be retained.</p>
+                        <label class="admin-user-delete-reason">Reason for deactivation<textarea id="adminUserDeleteReason" rows="3" maxlength="1000" required></textarea></label>
+                        <label class="admin-user-delete-confirm"><input type="checkbox" id="adminUserDeleteConfirm" required><span>I understand this account will be deactivated and its records retained.</span></label>
+                        <div class="admin-user-delete-actions"><button type="button" id="cancelAdminUserDelete" class="action-btn">Cancel</button><button type="submit" class="action-btn user-block-btn" id="confirmAdminUserDelete">Deactivate Account</button></div>
+                    </form>
+                </dialog>
             </section>
 
 
@@ -789,8 +841,10 @@
     <div class="admin-toast" id="adminToast" role="status" aria-live="polite" hidden></div>
 
 
-    <script src="js/admin.js?v=admin-ai-validation-20261210"></script>
-    <script src="js/admin-ui.js?v=admin-bangla-sections-20261206"></script>
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+    <script src="js/admin.js?v=admin-analytics-20261214"></script>
+    <script src="js/admin-analytics.js?v=admin-issue-hotspots-20261214"></script>
+    <script src="js/admin-ui.js?v=admin-issue-hotspots-20261214"></script>
 
 </body>
 </html>
