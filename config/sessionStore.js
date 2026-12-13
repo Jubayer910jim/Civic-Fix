@@ -1,11 +1,26 @@
 const session = require("express-session");
 const db = require("./db");
 
+const retryableDatabaseErrors = new Set([
+    "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "PROTOCOL_CONNECTION_LOST", "PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR"
+]);
+
+async function queryWithTransientRetry(sql, params = []) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await db.query(sql, params);
+        } catch (error) {
+            if (attempt >= 1 || !retryableDatabaseErrors.has(error.code)) throw error;
+            await new Promise(resolve => setTimeout(resolve, 150));
+        }
+    }
+}
+
 class MySQLSessionStore extends session.Store {
     constructor({ cleanupIntervalMs = 15 * 60 * 1000 } = {}) {
         super();
 
-        this.ready = db.query(`
+        this.ready = queryWithTransientRetry(`
             CREATE TABLE IF NOT EXISTS civic_fix_sessions (
                 session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
                 expires_at BIGINT UNSIGNED NOT NULL,
@@ -24,7 +39,7 @@ class MySQLSessionStore extends session.Store {
         this.ready.catch(() => {});
 
         this.cleanupTimer = setInterval(() => {
-            db.query("DELETE FROM civic_fix_sessions WHERE expires_at <= ?", [Date.now()])
+            queryWithTransientRetry("DELETE FROM civic_fix_sessions WHERE expires_at <= ?", [Date.now()])
                 .catch(error => console.error("Expired session cleanup failed:", error.message));
         }, cleanupIntervalMs);
         this.cleanupTimer.unref();
@@ -36,7 +51,7 @@ class MySQLSessionStore extends session.Store {
 
     get(sessionId, callback) {
         this.ready.then(async () => {
-            const [rows] = await db.query(
+            const [rows] = await queryWithTransientRetry(
                 "SELECT expires_at, session_data FROM civic_fix_sessions WHERE session_id = ? LIMIT 1",
                 [sessionId]
             );
@@ -44,7 +59,7 @@ class MySQLSessionStore extends session.Store {
 
             const record = rows[0];
             if (Number(record.expires_at) <= Date.now()) {
-                await db.query("DELETE FROM civic_fix_sessions WHERE session_id = ?", [sessionId]);
+                await queryWithTransientRetry("DELETE FROM civic_fix_sessions WHERE session_id = ?", [sessionId]);
                 return callback(null, null);
             }
 
@@ -61,7 +76,7 @@ class MySQLSessionStore extends session.Store {
                 ? cookieExpiry
                 : Date.now() + Math.max(0, maxAge);
 
-            await db.query(
+            await queryWithTransientRetry(
                 `INSERT INTO civic_fix_sessions (session_id, expires_at, session_data)
                  VALUES (?, ?, ?)
                  ON DUPLICATE KEY UPDATE expires_at = VALUES(expires_at), session_data = VALUES(session_data)`,
@@ -80,7 +95,7 @@ class MySQLSessionStore extends session.Store {
                 ? cookieExpiry
                 : Date.now() + Math.max(0, maxAge);
 
-            await db.query(
+            await queryWithTransientRetry(
                 "UPDATE civic_fix_sessions SET expires_at = ? WHERE session_id = ?",
                 [expiresAt, sessionId]
             );
@@ -90,7 +105,7 @@ class MySQLSessionStore extends session.Store {
 
     destroy(sessionId, callback = () => {}) {
         this.ready.then(async () => {
-            await db.query("DELETE FROM civic_fix_sessions WHERE session_id = ?", [sessionId]);
+            await queryWithTransientRetry("DELETE FROM civic_fix_sessions WHERE session_id = ?", [sessionId]);
             callback(null);
         }).catch(callback);
     }

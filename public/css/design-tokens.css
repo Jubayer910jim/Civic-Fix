@@ -1,0 +1,452 @@
+/* Shared Civic Fix visual system, loaded after each page stylesheet. */
+:root {
+    color-scheme: light;
+    --cf-bg: #f8fafc;
+    --cf-surface: #fff;
+    --cf-surface-raised: #f9fbfa;
+    --cf-border: #e2e8f0;
+    --cf-text: #172033;
+    --cf-muted: #64748b;
+    --cf-brand: #2563eb;
+    --cf-brand-hover: #1d4ed8;
+    --cf-accent: #0d9488;
+    --cf-brand-soft: #eff6ff;
+    --cf-blue: #1d4ed8;
+    --cf-success: #15803d;
+    --cf-warning: #92400e;
+    --cf-danger: #b91c1c;
+    --cf-review: #6d28d9;
+    --cf-shadow: 0 8px 24px rgba(23, 32, 51, .06);
+    --cf-status-resolved-bg: #dcfce7;
+    --cf-status-resolved-fg: #166534;
+    --cf-status-pending-bg: #fef3c7;
+    --cf-status-pending-fg: #92400e;
+    --cf-status-rejected-bg: #fee2e2;
+    --cf-status-rejected-fg: #991b1b;
+    --cf-status-progress-bg: #dbeafe;
+    --cf-status-progress-fg: #1e40af;
+    --cf-status-review-bg: #ede9fe;
+    --cf-status-review-fg: #5b21b6;
+    --cf-hover: #f1f5f9;
+    --cf-input: #ffffff;
+    --cf-radius-sm: 9px;
+    --cf-radius-md: 13px;
+    --cf-radius-lg: 18px;
+    --cf-ease: cubic-bezier(.2, .75, .25, 1);
+    --cf-space-1: 4px;
+    --cf-space-2: 8px;
+    --cf-space-3: 12px;
+    --cf-space-4: 16px;
+    --cf-space-5: 20px;
+    --cf-space-6: 24px;
+    --cf-font-sans: "Inter", "Hind Siliguri", "Segoe UI", sans-serif;
+    --cf-font-bengali: "Hind Siliguri", "Noto Sans Bengali", sans-serif;
+
+    /* Compatibility aliases used by existing page styles. */
+    --primary: var(--cf-brand);
+    --primary-dark: var(--cf-brand-hover);
+    --navy: #183c49;
+    --text: var(--cf-muted);
+    --muted: var(--cf-muted);
+    --background: var(--cf-bg);
+    --light: var(--cf-surface-raised);
+    --card: var(--cf-surface);
+    --border: var(--cf-border);
+    --ink: var(--cf-text);
+    --canvas: var(--cf-bg);
+    --surface: var(--cf-surface);
+    --line: var(--cf-border);
+    --shadow: var(--cf-shadow);
+    --radius: var(--cf-radius-md);
+    --ease: var(--cf-ease);
+    --teal: var(--cf-accent);
+    --teal-dark: #0f766e;
+    --green-900: #075c56;
+    --green-800: var(--cf-brand);
+    --green-700: #0a8f79;
+    --green-100: var(--cf-brand-soft);
+    --green-50: #f3f8f6;
+    --green: var(--cf-brand);
+    --green-dark: var(--cf-brand-hover);
+    --mint: var(--cf-brand-soft);
+    --admin-ink: var(--cf-text);
+}
+
+html { color-scheme: light; }
+body {
+    background-color: var(--cf-bg);
+    color: var(--cf-text);
+    font-family: var(--cf-font-sans);
+    font-size: 15px;
+    font-weight: 450;
+    line-height: 1.6;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+}
+body :is(.header, .topbar, .sidebar, .institution-sidebar, .authority-sidebar,
+    .modal, .notification-panel, .dropdown, .citizen-account-dropdown,
+    .profile-modal, .nav-link, .nav-item, .authority-nav a, .institution-nav a) {
+    transition: background-color 180ms ease, color 180ms ease,
+        border-color 180ms ease, box-shadow 180ms ease;
+}
+html[lang="bn"] body,
+html[lang="bn"] body :is(button, input, select, textarea) {
+    font-family: var(--cf-font-bengali);
+    letter-spacing: normal;
+}
+h1, h2 { font-weight: 750; }
+h3, h4, h5, h6 { font-weight: 650; }
+p, li, dd { font-weight: 450; }
+strong, b { font-weight: 650; }
+button, input, select, textarea { font-family: var(--cf-font-sans); }
+button, .btn, .action-btn, .submit-button, .primary-cta { font-weight: 650; }
+label, th, .nav-link, .nav-item, .authority-nav a, .institution-nav a { font-weight: 600; }
+td { font-weight: 450; }
+:where(.badge, .status-pill, .status-badge, .signal-pill, .nav-count) { font-weight: 650; }
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--cf-brand) 55%, transparent);
+    outline-offset: 2px;
+}
+::selection { color: #fff; background: var(--cf-brand); }
+input::placeholder, textarea::placeholder { color: #586d72; opacity: 1; }
+
+body.dark, body.dark-admin, body.dark-mode,
+html[data-civicfix-theme="dark"] body {
+    color-scheme: dark;
+    --cf-bg: #0b1120;
+    --cf-surface: #111827;
+    --cf-surface-raised: #172033;
+    --cf-border: #293548;
+    --cf-text: #f1f5f9;
+    --cf-muted: #a7b3c5;
+    --cf-brand: #60a5fa;
+    --cf-brand-hover: #93c5fd;
+    --cf-accent: #2dd4bf;
+    --cf-brand-soft: #162c48;
+    --cf-blue: #93c5fd;
+    --cf-success: #86efac;
+    --cf-warning: #fcd34d;
+    --cf-danger: #fda4af;
+    --cf-review: #c4b5fd;
+    --cf-shadow: 0 12px 32px rgba(0, 0, 0, .24);
+    --cf-status-resolved-bg: #163522;
+    --cf-status-resolved-fg: #86efac;
+    --cf-status-pending-bg: #3b2d12;
+    --cf-status-pending-fg: #fcd34d;
+    --cf-status-rejected-bg: #3f1d25;
+    --cf-status-rejected-fg: #fda4af;
+    --cf-status-progress-bg: #162c48;
+    --cf-status-progress-fg: #93c5fd;
+    --cf-status-review-bg: #2a2046;
+    --cf-status-review-fg: #c4b5fd;
+    --cf-hover: #1e293b;
+    --cf-input: #111c2e;
+    --primary: var(--cf-brand);
+    --primary-dark: var(--cf-brand-hover);
+    --navy: var(--cf-text);
+    --text: var(--cf-muted);
+    --muted: var(--cf-muted);
+    --background: var(--cf-bg);
+    --light: var(--cf-surface-raised);
+    --card: var(--cf-surface);
+    --border: var(--cf-border);
+    --ink: var(--cf-text);
+    --canvas: var(--cf-bg);
+    --surface: var(--cf-surface);
+    --line: var(--cf-border);
+    --shadow: var(--cf-shadow);
+    --radius: var(--cf-radius-md);
+    --ease: var(--cf-ease);
+    --teal: var(--cf-accent);
+    --teal-dark: #5eead4;
+    --green-900: #c0eee2;
+    --green-800: var(--cf-brand);
+    --green-700: #73d9bb;
+    --green-100: #203b39;
+    --green-50: var(--cf-bg);
+    --green: var(--cf-brand);
+    --green-dark: var(--cf-brand-hover);
+    --mint: var(--cf-brand-soft);
+    --admin-ink: var(--cf-text);
+    background-color: var(--cf-bg);
+    color: var(--cf-text);
+}
+
+body:not(.dark):not(.dark-admin):not(.dark-mode) :where(
+    .login-page, .register-header, .register-container, .register-card,
+    .panel, .content-card, .stat-card, .metric-card, .report-card,
+    .complaint-form, .profile-modal, .modal, .institution-inbox-layout,
+    .admin-user-result, .admin-conversation-row
+) { border-color: var(--cf-border); }
+body:not(.dark):not(.dark-admin):not(.dark-mode) :where(
+    .login-page, .register-header, .register-card, .panel, .content-card,
+    .stat-card, .metric-card, .report-card, .complaint-form, .profile-modal,
+    .modal, .institution-inbox-layout, .admin-user-result, .admin-conversation-row
+) { background-color: var(--cf-surface); }
+
+body.dark :where(.sidebar, .topbar, .panel, .stat-card, .mini-report, .full-report,
+    .notification-panel, .citizen-account-dropdown, .success-modal, .location-permission-card,
+    .profile-modal, .complaint-form, .content-card, .metric-card, .report-card,
+    .institution-sidebar, .institution-topbar, .institution-inbox-layout, .institution-notification),
+body.dark-admin :where(.sidebar, .topbar, .panel, .stat-card, .modal, .admin-management-panel,
+    .admin-user-result, .admin-conversation-row, .admin-announcement-item),
+body.dark-mode :where(.header, .hero, .how-section, .portals-section, .portal-card,
+    .about-card, .faq-item, .contact-section, .contact-card) {
+    border-color: var(--cf-border);
+}
+body.dark :where(.panel, .content-card, .metric-card, .report-card, .stat-card,
+    .complaint-form, .institution-inbox-layout, .institution-notification),
+body.dark-admin :where(.panel, .stat-card, .modal, .admin-management-panel,
+    .admin-user-result, .admin-conversation-row, .admin-announcement-item) {
+    background-color: var(--cf-surface);
+    color: var(--cf-text);
+}
+body.dark input, body.dark select, body.dark textarea,
+body.dark-admin input, body.dark-admin select, body.dark-admin textarea,
+html[data-civicfix-theme="dark"] .login-page input,
+html[data-civicfix-theme="dark"] .register-container input,
+html[data-civicfix-theme="dark"] .register-container select,
+html[data-civicfix-theme="dark"] .register-container textarea {
+    border-color: var(--cf-border);
+    background-color: var(--cf-surface-raised);
+    color: var(--cf-text);
+}
+body.dark input::placeholder, body.dark textarea::placeholder,
+body.dark-admin input::placeholder, body.dark-admin textarea::placeholder,
+html[data-civicfix-theme="dark"] input::placeholder,
+html[data-civicfix-theme="dark"] textarea::placeholder { color: #b1c0bf; }
+body.dark td, body.dark-admin td { color: #e4edeb; }
+body.dark th, body.dark-admin th { color: #c3d0cf; }
+
+html[data-civicfix-theme="dark"] body:has(.login-page),
+html[data-civicfix-theme="dark"] body:has(.register-container) {
+    background: radial-gradient(circle at 8% 8%, rgba(80, 195, 179, .10), transparent 28rem), var(--cf-bg);
+    color: var(--cf-text);
+}
+html[data-civicfix-theme="dark"] .login-page,
+html[data-civicfix-theme="dark"] .register-header,
+html[data-civicfix-theme="dark"] .register-container,
+html[data-civicfix-theme="dark"] .register-card { background-color: var(--cf-surface); color: var(--cf-text); border-color: var(--cf-border); }
+html[data-civicfix-theme="dark"] .register-info,
+html[data-civicfix-theme="dark"] .login-aside { background-color: #17312f; color: var(--cf-text); }
+html[data-civicfix-theme="dark"] :where(.login-page, .register-container) :where(p, small, label, a) { color: var(--cf-muted); }
+
+.auth-theme-toggle {
+    display: inline-flex;
+    min-width: 38px;
+    min-height: 38px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--cf-border);
+    border-radius: 10px;
+    background: var(--cf-surface);
+    color: var(--cf-text);
+    font-size: 17px;
+    font-weight: 650;
+    cursor: pointer;
+}
+.auth-theme-toggle:hover { border-color: var(--cf-brand); color: var(--cf-brand); }
+body:has(.login-page) > .auth-theme-toggle { position: fixed; top: 18px; right: 18px; z-index: 50; }
+
+/* Shared component finish: restrained surfaces, clearer controls, and motion. */
+body {
+    transition: background-color 180ms ease, color 180ms ease;
+}
+body.citizen-page { font-family: var(--cf-font-sans); font-weight: 450; }
+body :is(.panel, .stat-card, .metric-card, .report-card, .mini-report, .full-report,
+    .content-card, .tips-card, .ai-card, .admin-management-panel,
+    .admin-user-result, .admin-conversation-row, .institution-notification,
+    .faq-item, .portal-card, .about-card) {
+    border-color: var(--cf-border);
+    border-radius: var(--cf-radius-md);
+    box-shadow: var(--cf-shadow);
+    transition: background-color 180ms ease, color 180ms ease,
+        border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+body:not(.dark):not(.dark-admin):not(.dark-mode) :is(.panel, .stat-card, .metric-card,
+    .report-card, .mini-report, .full-report, .content-card, .tips-card, .ai-card,
+    .admin-management-panel, .admin-user-result, .admin-conversation-row,
+    .institution-notification, .faq-item, .portal-card, .about-card) {
+    background-color: var(--cf-surface);
+    color: var(--cf-text);
+}
+body.dark :is(.panel, .stat-card, .metric-card, .report-card, .mini-report, .full-report,
+    .content-card, .tips-card, .ai-card, .admin-management-panel, .admin-user-result,
+    .admin-conversation-row, .institution-notification, .faq-item, .portal-card, .about-card),
+body.dark-admin :is(.panel, .stat-card, .metric-card, .report-card, .admin-management-panel,
+    .admin-user-result, .admin-conversation-row, .institution-notification) {
+    background-color: var(--cf-surface);
+    color: var(--cf-text);
+}
+body :is(button, .btn, .action-btn, .submit-button, .primary-cta, .nav-link, .nav-item,
+    .authority-nav a, .institution-nav a) {
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease,
+        box-shadow 160ms ease, transform 160ms ease;
+}
+body :is(input, select, textarea) {
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease,
+        box-shadow 160ms ease;
+}
+body :is(button, .btn, .action-btn, .submit-button, .primary-cta):not(:disabled):hover {
+    transform: translateY(-1px);
+}
+body :is(button, .btn, .action-btn, .submit-button, .primary-cta):not(:disabled):active {
+    transform: translateY(0) scale(.985);
+}
+body :is(button, .btn, .action-btn, .submit-button, .primary-cta):disabled {
+    cursor: not-allowed;
+}
+body :is(.nav-link.active, .nav-link[aria-current="page"], .nav-item.active,
+    .nav-item[aria-current="page"], .authority-nav a.active,
+    .institution-nav a.active) {
+    box-shadow: inset 3px 0 0 var(--cf-brand);
+}
+body :is(.stat-card strong, .metric-value, .stat-value, .stat-card h2) {
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+.welcome-row h1, .page-title-row h1, .welcome-panel h2, .hero-content h1,
+.welcome-area h1, .section-title h1 {
+    font-size: clamp(1.65rem, 2.3vw, 2.25rem);
+    line-height: 1.18;
+    letter-spacing: -.035em;
+}
+
+/* Status meaning is consistent across citizen, admin, institution, and authority views. */
+body :is(.status-pill, .status-badge, .status-pending, .status-forwarded,
+    .status-rejected, .status-resolved, .status-in-progress, .status-under-review) {
+    border: 1px solid transparent;
+    font-weight: 650;
+}
+body :is(.status-pill, .status-badge).pending,
+body :is(.status-pill, .status-badge).submitted,
+body .status-pending,
+body .status-pending-review {
+    background-color: var(--cf-status-pending-bg);
+    color: var(--cf-status-pending-fg);
+}
+body :is(.status-pill, .status-badge).in-progress,
+body :is(.status-pill, .status-badge).in_progress,
+body :is(.status-pill, .status-badge).forwarded,
+body .status-in-progress,
+body .status-forwarded {
+    background-color: var(--cf-status-progress-bg);
+    color: var(--cf-status-progress-fg);
+}
+body :is(.status-pill, .status-badge).under-review,
+body :is(.status-pill, .status-badge).under_review,
+body .status-under-review,
+body .status-under_review {
+    background-color: var(--cf-status-review-bg);
+    color: var(--cf-status-review-fg);
+}
+body :is(.status-pill, .status-badge).resolved,
+body :is(.status-pill, .status-badge).approved,
+body .status-resolved,
+body .status-approved {
+    background-color: var(--cf-status-resolved-bg);
+    color: var(--cf-status-resolved-fg);
+}
+body :is(.status-pill, .status-badge).rejected,
+body .status-rejected {
+    background-color: var(--cf-status-rejected-bg);
+    color: var(--cf-status-rejected-fg);
+}
+body .status-closed {
+    background-color: var(--cf-surface-raised);
+    color: var(--cf-muted);
+}
+body.dark :is(.status-pill, .status-badge).pending,
+body.dark :is(.status-pill, .status-badge).submitted,
+body.dark .status-pending,
+body.dark .status-pending-review {
+    background-color: var(--cf-status-pending-bg);
+    color: var(--cf-status-pending-fg);
+}
+body.dark :is(.status-pill, .status-badge).in-progress,
+body.dark :is(.status-pill, .status-badge).in_progress,
+body.dark :is(.status-pill, .status-badge).forwarded,
+body.dark .status-in-progress,
+body.dark .status-forwarded {
+    background-color: var(--cf-status-progress-bg);
+    color: var(--cf-status-progress-fg);
+}
+body.dark :is(.status-pill, .status-badge).under-review,
+body.dark :is(.status-pill, .status-badge).under_review,
+body.dark .status-under-review,
+body.dark .status-under_review {
+    background-color: var(--cf-status-review-bg);
+    color: var(--cf-status-review-fg);
+}
+body.dark :is(.status-pill, .status-badge).resolved,
+body.dark :is(.status-pill, .status-badge).approved,
+body.dark .status-resolved,
+body.dark .status-approved {
+    background-color: var(--cf-status-resolved-bg);
+    color: var(--cf-status-resolved-fg);
+}
+body.dark :is(.status-pill, .status-badge).rejected,
+body.dark .status-rejected {
+    background-color: var(--cf-status-rejected-bg);
+    color: var(--cf-status-rejected-fg);
+}
+body.dark .status-closed {
+    background-color: var(--cf-surface-raised);
+    color: var(--cf-muted);
+}
+
+body.dark-mode .header, body.dark .topbar, body.dark-admin .topbar,
+body.dark .institution-topbar, body.dark .authority-topbar {
+    background-color: color-mix(in srgb, var(--cf-surface) 92%, transparent);
+    border-color: var(--cf-border);
+}
+body.dark input, body.dark select, body.dark textarea,
+body.dark-admin input, body.dark-admin select, body.dark-admin textarea {
+    background-color: var(--cf-input);
+}
+body.dark :is(.sidebar, .institution-sidebar, .authority-sidebar),
+body.dark-admin .sidebar {
+    background-color: var(--cf-surface);
+    border-color: var(--cf-border);
+}
+body.dark .welcome-row, body.dark .welcome-panel {
+    background: var(--cf-surface-raised);
+    border-color: var(--cf-border);
+}
+body.dark :is(.welcome-row h1, .page-title-row h1, .welcome-panel h2,
+    .section-heading h2, .stat-card strong),
+body.dark-admin :is(.welcome-area h1, .section-title h1, .panel-header h3) {
+    color: var(--cf-text);
+}
+body.dark .stat-card:nth-child(n) { background: var(--cf-surface); }
+body.dark .mini-report, body.dark .full-report { background-color: var(--cf-surface); }
+body.dark .mini-report:hover, body.dark .full-report:hover { background-color: var(--cf-hover); }
+body.dark-mode :is(.hero-content h1, .section-heading h2, .benefits-heading h2,
+    .header .brand, .footer h2) { color: var(--cf-text); }
+body.dark-mode :is(.header, .portal-card, .about-card, .faq-item, .contact-card) {
+    background-color: var(--cf-surface);
+    color: var(--cf-text);
+}
+body.dark-admin .admin-layout :is(.panel, .stat-card, .admin-management-panel,
+    .admin-user-result, .admin-conversation-row, .admin-announcement-item) {
+    border-color: var(--cf-border);
+    box-shadow: var(--cf-shadow);
+}
+body.dark-admin .admin-layout :is(th, td, .panel-header p, .welcome-area p,
+    .section-title p, .admin-user-result-copy small, .admin-conversation-row small) {
+    color: var(--cf-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body, body * { scroll-behavior: auto !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+    }
+}

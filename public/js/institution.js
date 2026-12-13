@@ -5,7 +5,8 @@ let reports = [];
 let institutionProfile = null;
 let reportsLoaded = false;
 let currentLanguage = localStorage.getItem("civicFixLanguage") === "bn" ? "bn" : "en";
-let currentTheme = localStorage.getItem("civicFixTheme") === "dark" ? "dark" : "light";
+let currentTheme = localStorage.getItem("civicFixTheme") ||
+    (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 let activeConversationUser = null;
 let inboxSearchTimer = null;
 let inboxConversations = [];
@@ -83,11 +84,13 @@ function t(key) { return translations[currentLanguage][key] || translations.en[k
 
 function setTheme(theme) {
     currentTheme = theme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.civicfixTheme = currentTheme;
     document.body.classList.toggle("dark", currentTheme === "dark");
     localStorage.setItem("civicFixTheme", currentTheme);
     const button = $("themeToggle");
     button.textContent = currentTheme === "dark" ? "☀" : "☾";
     button.setAttribute("aria-label", t(currentTheme === "dark" ? "switchToLight" : "switchToDark"));
+    button.setAttribute("aria-pressed", currentTheme === "dark" ? "true" : "false");
     button.title = t(currentTheme === "dark" ? "switchToLight" : "switchToDark");
 }
 

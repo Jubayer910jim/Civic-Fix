@@ -2,7 +2,11 @@
 -- Run this against the civic_fix database before npm run seed:admin.
 
 -- Enable explicit suspended accounts and role-targeted admin announcements.
-UPDATE users SET account_status = 'pending' WHERE account_status IS NULL OR account_status = '';
+-- Include the users primary key in the predicate so MySQL Workbench safe-update mode allows this backfill.
+UPDATE users
+SET account_status = 'pending'
+WHERE user_id > 0
+  AND (account_status IS NULL OR account_status = '');
 ALTER TABLE users MODIFY COLUMN account_status VARCHAR(30) NOT NULL DEFAULT 'pending';
 
 CREATE TABLE IF NOT EXISTS admin_blocked_accounts (
@@ -12,6 +16,18 @@ CREATE TABLE IF NOT EXISTS admin_blocked_accounts (
     blocked_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id),
     KEY idx_admin_blocked_by (blocked_by_user_id, blocked_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS admin_user_account_actions (
+    action_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    admin_user_id INT UNSIGNED NOT NULL,
+    target_user_id INT UNSIGNED NOT NULL,
+    action_type ENUM('block', 'unblock', 'deactivate') NOT NULL,
+    reason VARCHAR(1000) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (action_id),
+    KEY idx_admin_user_actions_target (target_user_id, created_at),
+    KEY idx_admin_user_actions_admin (admin_user_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS admin_report_assignments (

@@ -35,7 +35,7 @@ function loadBanglaFont() {
 
     const fontStylesheet = document.createElement("link");
     fontStylesheet.rel = "stylesheet";
-    fontStylesheet.href = "https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700;800&display=swap";
+    fontStylesheet.href = "https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap";
     fontStylesheet.dataset.banglaFont = "true";
     document.head.appendChild(fontStylesheet);
 }
@@ -126,8 +126,8 @@ const themeButton =
     document.getElementById("themeToggle") ||
     document.getElementById("themeBtn");
 
-let currentTheme =
-    localStorage.getItem("civicFixTheme") || "light";
+let currentTheme = localStorage.getItem("civicFixTheme") ||
+    (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 
 
 function updateThemeButton() {
@@ -160,11 +160,14 @@ function updateThemeButton() {
             ? "Switch to light mode"
             : "Switch to dark mode"
     );
+    themeButton.setAttribute("aria-pressed", currentTheme === "dark" ? "true" : "false");
 
 }
 
 
 function applyTheme() {
+
+    document.documentElement.dataset.civicfixTheme = currentTheme;
 
     document.body.classList.toggle(
         "dark-mode",

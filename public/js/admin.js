@@ -20,7 +20,13 @@ let aiAnalysisPollAttempts = 0;
 let aiAnalysisPollReportId = null;
 let duplicateDashboard = { suggestions: [], groups: [] };
 let adminUserSearchTimer = null;
+let adminUserSearchRequestToken = 0;
+let adminUserSearchNextOffset = 0;
+let adminUserSearchHasMore = false;
+let adminConversationUsers = [];
+let pendingAdminDeleteUserId = null;
 let announcementSearchTimer = null;
+let adminAnnouncements = [];
 let adminCurrentUserId = null;
 let activeAdminConversationId = null;
 let adminNotificationPollTimer = null;
@@ -34,7 +40,7 @@ let adminNotificationCountRequestActive = false;
 
 const reportsTableBody = document.getElementById("reportsTableBody");
 
-const recentReportsBody = document.getElementById("recentReportsBody");
+const recentReportsBody = document.getElementById("recentReportsList");
 
 const searchInput = document.getElementById("searchInput");
 
@@ -413,18 +419,72 @@ async function loadInstitutions() {
             item.className = "institution-item";
             item.dataset.institutionId = String(institution.institution_id);
             const logoUrl = institutionLogo(institution.institution_name);
-            item.innerHTML = `<div class="institution-icon">${logoUrl ? `<img src="${logoUrl}" alt="${escapeHTML(institution.institution_name)} logo" loading="lazy" referrerpolicy="no-referrer">` : `<span aria-hidden="true">${fallbackIcons[index % fallbackIcons.length]}</span>`}</div><div class="institution-item-copy"><strong>${escapeHTML(institution.institution_name)}</strong><small>Available for report assignment</small></div>`;
-            const metrics = document.createElement("div");
-            metrics.className = "institution-report-counts";
-            const reportListMarkup = reports => reports.length
-                ? `<ul>${reports.slice(0, 30).map(report => `<li><strong>${escapeHTML(report.tracking_code)}</strong><span>${escapeHTML(report.title || "Untitled report")}</span><small>${escapeHTML(formatStatus(report.status))}${report.priority ? ` · ${escapeHTML(formatPriority(report.priority))}` : ""}</small></li>`).join("")}</ul>`
-                : `<p>No reports in this list.</p>`;
             const forwardedReports = Array.isArray(institution.forwarded_reports) ? institution.forwarded_reports : [];
             const completedReports = Array.isArray(institution.completed_reports) ? institution.completed_reports : [];
-            metrics.innerHTML = `<span><b>${Number(institution.reports_forwarded || 0).toLocaleString()}</b> Reports forwarded</span><details><summary>Forwarded reports (${Number(institution.reports_forwarded || 0).toLocaleString()})</summary>${reportListMarkup(forwardedReports)}</details><span><b>${Number(institution.reports_completed || 0).toLocaleString()}</b> Completed</span><details><summary>Completed reports (${Number(institution.reports_completed || 0).toLocaleString()})</summary>${reportListMarkup(completedReports)}</details>`;
-            item.querySelector(".institution-item-copy").appendChild(metrics);
-            const logo = item.querySelector(".institution-icon img");
-            logo?.addEventListener("error", () => { item.querySelector(".institution-icon").innerHTML = `<span aria-hidden="true">${fallbackIcons[index % fallbackIcons.length]}</span>`; }, { once: true });
+            const forwardedTotal = Math.max(0, Number(institution.reports_forwarded ?? forwardedReports.length) || 0);
+            const completedTotal = Math.max(0, Number(institution.reports_completed ?? completedReports.length) || 0);
+            const completionRate = forwardedTotal ? Math.min(100, Math.round(completedTotal / forwardedTotal * 100)) : 0;
+            const accountLabel = institution.account_username
+                ? `<p class="institution-card-subtitle">Institution account <strong>@${escapeHTML(institution.account_username)}</strong></p>`
+                : `<p class="institution-card-subtitle">Available for report routing</p>`;
+            const institutionType = institution.institution_type || institution.category;
+            const typeBadge = institutionType ? `<span class="institution-type-badge">${escapeHTML(institutionType)}</span>` : "";
+            const accountStatus = institution.status
+                ? `<span class="institution-status-badge ${String(institution.status).toLowerCase() === "active" ? "is-active" : "is-inactive"}">${escapeHTML(institution.status)}</span>`
+                : "";
+            const reportCards = list => list.length
+                ? list.map(report => {
+                    const reportId = report.tracking_code || `CF-${report.report_id}`;
+                    const priority = report.priority ? formatPriority(report.priority) : "Not analyzed";
+                    return `<article class="institution-report-mini"><div class="institution-report-mini-heading"><strong>${escapeHTML(reportId)}</strong><span class="institution-priority-badge ${getPriorityClass(priority)}">${escapeHTML(priority)}</span></div><h4>${escapeHTML(report.title || "Untitled report")}</h4><div class="institution-report-mini-footer"><span class="institution-mini-status ${getStatusClass(formatStatus(report.status))}">${escapeHTML(formatStatus(report.status))}</span>${report.created_at ? `<time datetime="${escapeHTML(report.created_at)}">${escapeHTML(formatDate(report.created_at))}</time>` : ""}</div></article>`;
+                }).join("")
+                : `<p class="institution-list-empty">No reports in this list.</p>`;
+            const forwardedPanelId = `institution-${institution.institution_id}-forwarded`;
+            const completedPanelId = `institution-${institution.institution_id}-completed`;
+
+            item.innerHTML = `
+                <div class="institution-card-header">
+                    <div class="institution-logo-wrap">
+                        ${logoUrl ? `<img src="${logoUrl}" alt="${escapeHTML(institution.institution_name)} logo" loading="lazy" referrerpolicy="no-referrer">` : `<span aria-hidden="true">${fallbackIcons[index % fallbackIcons.length]}</span>`}
+                    </div>
+                    <div class="institution-card-heading">
+                        <div class="institution-card-title-row"><h3>${escapeHTML(institution.institution_name)}</h3>${accountStatus}</div>
+                        ${typeBadge || accountLabel}
+                    </div>
+                </div>
+                <div class="institution-card-stats">
+                    <div class="institution-stat forwarded-stat"><span class="institution-stat-icon" aria-hidden="true">↗</span><div><strong>${forwardedTotal.toLocaleString()}</strong><small>Reports forwarded</small></div></div>
+                    <div class="institution-stat completed-stat"><span class="institution-stat-icon" aria-hidden="true">✓</span><div><strong>${completedTotal.toLocaleString()}</strong><small>Completed reports</small></div></div>
+                </div>
+                <div class="institution-completion">
+                    <div class="institution-completion-heading"><span>Completion rate</span><strong>${completionRate}%</strong></div>
+                    <div class="institution-progress-track" role="progressbar" aria-label="${escapeHTML(institution.institution_name)} completion rate" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${completionRate}"><span style="width:${completionRate}%"></span></div>
+                    <small>${completedTotal.toLocaleString()} of ${forwardedTotal.toLocaleString()} reports completed</small>
+                </div>
+                <div class="institution-report-accordions">
+                    <div class="institution-report-accordion">
+                        <button type="button" class="institution-accordion-trigger" aria-expanded="false" aria-controls="${forwardedPanelId}"><span class="institution-accordion-icon forwarded-icon" aria-hidden="true">↗</span><span>Forwarded reports</span><b>${forwardedReports.length.toLocaleString()}</b><span class="institution-chevron" aria-hidden="true">⌄</span></button>
+                        <div class="institution-accordion-content" id="${forwardedPanelId}" inert aria-hidden="true"><div class="institution-mini-report-list">${reportCards(forwardedReports)}</div></div>
+                    </div>
+                    <div class="institution-report-accordion">
+                        <button type="button" class="institution-accordion-trigger" aria-expanded="false" aria-controls="${completedPanelId}"><span class="institution-accordion-icon completed-icon" aria-hidden="true">✓</span><span>Completed reports</span><b>${completedReports.length.toLocaleString()}</b><span class="institution-chevron" aria-hidden="true">⌄</span></button>
+                        <div class="institution-accordion-content" id="${completedPanelId}" inert aria-hidden="true"><div class="institution-mini-report-list">${reportCards(completedReports)}</div></div>
+                    </div>
+                </div>`;
+
+            item.querySelectorAll(".institution-accordion-trigger").forEach(button => {
+                button.addEventListener("click", () => {
+                    const expanded = button.getAttribute("aria-expanded") !== "true";
+                    const content = document.getElementById(button.getAttribute("aria-controls"));
+                    button.setAttribute("aria-expanded", String(expanded));
+                    content.inert = !expanded;
+                    content.setAttribute("aria-hidden", String(!expanded));
+                    content.classList.toggle("is-open", expanded);
+                });
+            });
+
+            const logo = item.querySelector(".institution-logo-wrap img");
+            logo?.addEventListener("error", () => { item.querySelector(".institution-logo-wrap").innerHTML = `<span aria-hidden="true">${fallbackIcons[index % fallbackIcons.length]}</span>`; }, { once: true });
             grid.appendChild(item);
         });
         if (!data.institutions?.length) grid.textContent = "No institutions have been added to the database yet.";
@@ -480,6 +540,7 @@ function updateStatistics() {
     const flagged = reports.filter(function (report) {
 
         return report.flag !== "None" &&
+               report.flag !== "Not analyzed" &&
                report.status !== "Rejected" &&
                report.status !== "Closed";
 
@@ -557,24 +618,13 @@ function confidenceLabel(score) {
 ========================================== */
 
 function getStatusClass(status) {
-
-    if (status === "Forwarded" ||
-        status === "In Progress" ||
-        status === "Resolved" ||
-        status === "Closed") {
-
-        return "status-forwarded";
-
-    }
-
-
-    if (status === "Rejected") {
-
-        return "status-rejected";
-
-    }
-
-
+    const normalized = String(status || "").toLowerCase().replace(/[\s-]+/g, "_");
+    if (normalized === "resolved" || normalized === "approved") return "status-resolved";
+    if (normalized === "rejected") return "status-rejected";
+    if (normalized === "under_review") return "status-under-review";
+    if (normalized === "in_progress" || normalized === "reopened") return "status-in-progress";
+    if (normalized === "forwarded") return "status-forwarded";
+    if (normalized === "closed") return "status-closed";
     return "status-pending";
 
 }
@@ -726,61 +776,43 @@ function renderReports() {
 ========================================== */
 
 function renderRecentReports() {
+    if (!recentReportsBody) return;
 
     recentReportsBody.innerHTML = "";
-
-
     const recentReports = reports.slice(0, 5);
 
+    if (!recentReports.length) {
+        recentReportsBody.innerHTML = '<p class="recent-reports-empty">No reports have been submitted yet.</p>';
+        return;
+    }
 
-    recentReports.forEach(function (report) {
+    recentReportsBody.innerHTML = recentReports.map(report => {
+        const flagText = String(report.flag || "Not analyzed");
+        const analysisPending = flagText === "Not analyzed";
+        const isSuspicious = !analysisPending && flagText !== "None";
+        const description = report.description && report.description !== "No description provided."
+            ? '<p class="recent-report-description">' + escapeHTML(report.description) + '</p>'
+            : "";
+        const confidence = report.confidence === null
+            ? '<span class="recent-ai-badge confidence confidence-none"><small>AI Confidence</small><strong>Not analyzed</strong></span>'
+            : '<span class="recent-ai-badge confidence ' + getConfidenceClass(report.confidence) + '"><small>AI Confidence</small><strong>' + escapeHTML(report.confidence) + '% · ' + escapeHTML(confidenceLabel(report.confidence).replace(" AI confidence", "")) + '</strong></span>';
+        const flag = isSuspicious
+            ? '<span class="recent-ai-badge recent-flag-badge suspicious" title="' + escapeHTML(flagText) + '"><span aria-hidden="true">&#9888;</span><span><small>AI Flag</small><strong>Suspicious</strong><em>' + escapeHTML(flagText) + '</em></span></span>'
+            : '<span class="recent-ai-badge recent-flag-badge neutral"><span aria-hidden="true">✓</span><span><small>AI Flag</small><strong>' + (analysisPending ? "AI review pending" : "No suspicious activity detected") + '</strong></span></span>';
 
-        const row = document.createElement("tr");
-
-        const flagText = report.flag === "None" ? "—" : report.flag;
-
-        row.innerHTML = `
-
-            <td>
-                <span class="report-id">
-                    ${escapeHTML(report.id)}
-                </span>
-            </td>
-
-            <td>${escapeHTML(report.issue)}</td>
-
-            <td>
-                <span class="priority ${getPriorityClass(report.priority)}">
-                    ${escapeHTML(report.priority)}
-                </span>
-            </td>
-
-            <td>${report.confidence === null ? '<span class="confidence confidence-none">—</span>' : `<span class="confidence ${getConfidenceClass(report.confidence)}" title="${confidenceLabel(report.confidence)}">${report.confidence}%</span>`}</td>
-
-            <td>${escapeHTML(flagText)}</td>
-
-            <td>${escapeHTML(report.aiInstitution)}</td>
-
-            <td>
-                <span class="status ${getStatusClass(report.status)}">
-                    ${escapeHTML(report.status)}
-                </span>
-            </td>
-
-            <td>
-                <button class="view-btn"
-                        data-report-id="${escapeHTML(report.id)}">
-                    View
-                </button>
-            </td>
-
-        `;
-
-
-        recentReportsBody.appendChild(row);
-
-    });
-
+        return [
+            '<article class="recent-report-card" role="listitem">',
+            '<div class="recent-report-identity"><span class="report-id">', escapeHTML(report.id), '</span>',
+            '<h4>', escapeHTML(report.issue), '</h4>', description, '</div>',
+            '<div class="recent-report-metrics" aria-label="AI analysis">',
+            '<span class="recent-ai-badge priority ', getPriorityClass(report.priority), '"><small>AI Priority</small><strong>', escapeHTML(report.priority), '</strong></span>',
+            confidence, flag, '</div>',
+            '<button type="button" class="recent-view-button" data-report-id="', escapeHTML(report.id), '">View Details <span aria-hidden="true">&rarr;</span></button>',
+            '<div class="recent-report-meta"><span>AI Institution <strong>', escapeHTML(report.aiInstitution), '</strong></span>',
+            '<span>Report Status <strong class="status ', getStatusClass(report.status), '">', escapeHTML(report.status), '</strong></span></div>',
+            '</article>'
+        ].join("");
+    }).join("");
 }
 
 
@@ -1125,61 +1157,60 @@ document.getElementById("deleteReportBtn")?.addEventListener("click", async even
 function renderSuspiciousReports() {
 
     const suspiciousList = document.getElementById("suspiciousList");
-
-
+    if (!suspiciousList) return;
     suspiciousList.innerHTML = "";
 
 
     const suspiciousReports = reports.filter(function (report) {
 
         return report.flag !== "None" &&
+               report.flag !== "Not analyzed" &&
                report.status !== "Rejected" &&
                report.status !== "Closed";
 
     });
-
+    const count = document.getElementById("suspiciousPageCount");
+    if (count) count.textContent = suspiciousReports.length.toLocaleString();
 
     if (suspiciousReports.length === 0) {
-
-        suspiciousList.innerHTML =
-            "<p>No suspicious reports currently require review.</p>";
-
+        suspiciousList.innerHTML = '<div class="review-empty-state"><span aria-hidden="true">✓</span><h3>No flagged reports</h3><p>Reports that need additional human review will appear here.</p></div>';
         return;
-
     }
 
-
     suspiciousReports.forEach(function (report) {
-
-        const item = document.createElement("div");
-
-
-        item.className = "suspicious-item";
-
-
+        const item = document.createElement("article");
+        item.className = "suspicious-report-card";
+        const scoreValue = report.suspicionScore;
+        const score = scoreValue !== null && scoreValue !== undefined && scoreValue !== "" && Number.isFinite(Number(scoreValue))
+            ? Math.max(0, Math.min(100, Number(scoreValue))) : null;
+        const scoreLevel = score === null ? "unavailable" : score >= 70 ? "high" : score >= 40 ? "moderate" : "low";
+        const scoreMarkup = score === null
+            ? '<div class="suspicion-score suspicion-score-unavailable"><span>Suspicion score</span><strong>Unavailable</strong></div>'
+            : `<div class="suspicion-score suspicion-score-${scoreLevel}"><div><span>Suspicion score</span><strong>${score}/100 · ${scoreLevel[0].toUpperCase()}${scoreLevel.slice(1)}</strong></div><span class="suspicion-score-track" aria-label="Suspicion score ${score} out of 100"><span style="width:${score}%"></span></span></div>`;
+        const validation = [];
+        if (report.isMeaningful !== null && report.isMeaningful !== undefined) validation.push(`<span class="review-indicator ${Number(report.isMeaningful) === 1 ? "indicator-good" : "indicator-warning"}">${Number(report.isMeaningful) === 1 ? "Meaningful description" : "Description needs context"}</span>`);
+        if (report.isRelevant !== null && report.isRelevant !== undefined) validation.push(`<span class="review-indicator ${Number(report.isRelevant) === 1 ? "indicator-good" : "indicator-warning"}">${Number(report.isRelevant) === 1 ? "Issue relevant" : "Relevance concern"}</span>`);
+        if (report.imageIssueVisible !== null && report.imageIssueVisible !== undefined) validation.push(`<span class="review-indicator ${Number(report.imageIssueVisible) === 1 ? "indicator-good" : "indicator-warning"}">${Number(report.imageIssueVisible) === 1 ? "Issue visible in image" : "Image needs review"}</span>`);
+        const category = report.suspicionCategory && report.suspicionCategory !== "none"
+            ? `<span class="review-indicator indicator-category">${escapeHTML(String(report.suspicionCategory).replace(/_/g, " "))}</span>` : "";
+        const description = String(report.description || "").trim();
+        const summary = description && description !== "No description provided."
+            ? `<p class="suspicious-card-description">${escapeHTML(description)}</p>`
+            : '<p class="suspicious-card-description muted">No citizen description was provided.</p>';
+        const reason = report.aiExplanation && report.aiExplanation !== "AI analysis is not available yet."
+            ? `<p class="suspicious-card-reason"><strong>AI review note</strong>${escapeHTML(report.aiExplanation)}</p>` : "";
+        const duplicateFlag = /duplicate/i.test(report.flag)
+            ? '<span class="suspicious-warning-label"><span aria-hidden="true">⚠</span> Possible duplicate</span>' : "";
+        const status = report.status ? `<span class="review-status-chip">${escapeHTML(report.status)}</span>` : "";
         item.innerHTML = `
-
-            <div>
-
-                <h4>${escapeHTML(report.issue)}</h4>
-
-                <p>
-                    ${escapeHTML(report.id)} ·
-                    ${escapeHTML(report.flag)} ·
-                    ${escapeHTML(report.citizen)}
-                </p>
-
-            </div>
-
-            <button data-report-id="${escapeHTML(report.id)}">
-                Inspect Report
-            </button>
-
-        `;
-
-
+            <div class="suspicious-card-topline"><span class="suspicious-report-id">${escapeHTML(report.id)}</span><span class="suspicious-warning-label"><span aria-hidden="true">⚠</span> Flagged for review</span></div>
+            <div class="suspicious-card-heading"><div class="suspicious-card-title"><h3>${escapeHTML(report.issue)}</h3><p>${escapeHTML(report.category || "Uncategorized")}</p></div>${scoreMarkup}</div>
+            ${summary}
+            <div class="suspicious-card-badges">${category}${status}${duplicateFlag}</div>
+            ${validation.length ? `<div class="review-indicators">${validation.join("")}</div>` : ""}
+            ${reason}
+            <div class="suspicious-card-footer"><div><span>${escapeHTML(report.citizen || "Unknown citizen")}</span><span>${escapeHTML(report.date || "Date unavailable")}</span></div><button type="button" class="action-btn suspicious-inspect-btn" data-report-id="${escapeHTML(report.id)}">Inspect report <span aria-hidden="true">→</span></button></div>`;
         suspiciousList.appendChild(item);
-
     });
 
 }
@@ -1194,6 +1225,8 @@ async function loadDuplicateDashboard() {
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load duplicate reviews.");
         duplicateDashboard = { suggestions: data.suggestions || [], groups: data.groups || [] };
         document.getElementById("duplicateSuggestionCount").textContent = duplicateDashboard.suggestions.length;
+        const pageCount = document.getElementById("duplicatePageCount");
+        if (pageCount) pageCount.textContent = duplicateDashboard.suggestions.length.toLocaleString();
 
         suggestionsElement.replaceChildren();
         if (!duplicateDashboard.suggestions.length) {
@@ -1201,22 +1234,25 @@ async function loadDuplicateDashboard() {
         } else {
             suggestionsElement.innerHTML = duplicateDashboard.suggestions.map(item => `
                 <article class="duplicate-review-card">
+                    <div class="duplicate-card-heading"><span class="duplicate-warning-badge"><span aria-hidden="true">⧉</span> Possible duplicate</span><span class="duplicate-confidence">AI confidence: ${item.confidence_score == null || !Number.isFinite(Number(item.confidence_score)) ? "Not available" : `${escapeHTML(item.confidence_score)}%`}</span></div>
                     <div class="duplicate-pair">
                         <section>
                             <span class="duplicate-report-id">${escapeHTML(item.tracking_code)}</span>
                             <h4>${escapeHTML(item.title || "Untitled report")}</h4>
-                            <p>${escapeHTML(item.category || "Uncategorized")} · ${escapeHTML(item.location || "Location not provided")}</p>
+                            <p class="duplicate-report-meta">${escapeHTML(item.category || "Uncategorized")} · ${escapeHTML(item.location || "Location not provided")}</p>
+                            <div class="duplicate-report-facts">${item.status ? `<span>${escapeHTML(String(item.status).replace(/_/g, " "))}</span>` : ""}${item.created_at ? `<time>${escapeHTML(formatDate(item.created_at))}</time>` : ""}</div>
                             <p class="duplicate-description">${escapeHTML(item.description || "No description provided.")}</p>
                         </section>
                         <span class="duplicate-link-mark" aria-label="Possible duplicate">↔</span>
                         <section>
                             <span class="duplicate-report-id">${escapeHTML(item.candidate_tracking_code)}</span>
                             <h4>${escapeHTML(item.candidate_title || "Untitled report")}</h4>
-                            <p>${escapeHTML(item.candidate_category || "Uncategorized")} · ${escapeHTML(item.candidate_location || "Location not provided")}</p>
+                            <p class="duplicate-report-meta">${escapeHTML(item.candidate_category || "Uncategorized")} · ${escapeHTML(item.candidate_location || "Location not provided")}</p>
+                            <div class="duplicate-report-facts">${item.candidate_status ? `<span>${escapeHTML(String(item.candidate_status).replace(/_/g, " "))}</span>` : ""}${item.candidate_created_at ? `<time>${escapeHTML(formatDate(item.candidate_created_at))}</time>` : ""}</div>
                             <p class="duplicate-description">${escapeHTML(item.candidate_description || "No description provided.")}</p>
                         </section>
                     </div>
-                    <p class="duplicate-reason"><strong>AI assessment:</strong> ${escapeHTML(item.explanation || "The reports appear similar.")} <span>Classification confidence: ${item.confidence_score == null ? "Not available" : `${escapeHTML(item.confidence_score)}%`}</span></p>
+                    <p class="duplicate-reason"><strong>AI assessment</strong>${escapeHTML(item.explanation || "The reports appear similar.")}</p>
                     <div class="duplicate-actions">
                         <button type="button" class="action-btn" data-duplicate-action="inspect" data-report-id="${escapeHTML(item.report_id)}">Inspect report</button>
                         <button type="button" class="action-btn duplicate-confirm-btn" data-duplicate-action="confirm" data-report-id="${escapeHTML(item.report_id)}" data-candidate-id="${escapeHTML(item.candidate_report_id)}">Confirm and link</button>
@@ -1449,17 +1485,65 @@ document.querySelectorAll(".clickable-stat").forEach(card => {
     });
 });
 
+function setAdminSystemStatus(status) {
+    const indicator = document.getElementById("adminSystemStatus");
+    const label = document.getElementById("adminSystemStatusText");
+    if (!indicator || !label) return;
+    const bangla = window.civicAdminLanguage === "bn";
+    const text = {
+        checking: bangla ? "স্ট্যাটাস যাচাই হচ্ছে…" : "Checking status…",
+        online: bangla ? "সিস্টেম চালু" : "System Online",
+        unavailable: bangla ? "সেবা অনুপলব্ধ" : "Service unavailable"
+    };
+    indicator.dataset.status = status;
+    label.textContent = text[status] || text.unavailable;
+    indicator.title = status === "online"
+        ? (bangla ? "সার্ভার স্বাস্থ্য পরীক্ষা সফল" : "Backend health verified")
+        : status === "checking"
+            ? text.checking
+            : (bangla ? "সার্ভারের সাথে সংযোগ করা যায়নি" : "Unable to reach the backend health endpoint");
+}
+
+async function refreshAdminSystemStatus() {
+    setAdminSystemStatus("checking");
+    try {
+        const response = await fetch("/api/health", { headers: { Accept: "application/json" }, cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.success !== true) throw new Error("Backend health check failed.");
+        setAdminSystemStatus("online");
+        return true;
+    } catch {
+        setAdminSystemStatus("unavailable");
+        return false;
+    }
+}
+
+window.addEventListener("civic-admin-language-change", () => {
+    const status = document.getElementById("adminSystemStatus")?.dataset.status || "checking";
+    setAdminSystemStatus(status);
+});
+
 document.getElementById("refreshAdmin").addEventListener("click", async event => {
     const button = event.currentTarget;
     button.disabled = true;
     button.classList.add("is-refreshing");
-    const results = await Promise.all([loadReports(), loadInstitutions(), loadActivities(), loadDuplicateDashboard()]);
-    button.disabled = false;
-    button.classList.remove("is-refreshing");
-    showToast(results.every(Boolean) ? "Dashboard data refreshed." : "Some dashboard data could not be refreshed.", results.every(Boolean) ? "success" : "error");
+    try {
+        const [results] = await Promise.all([
+            Promise.all([loadReports(), loadInstitutions(), loadActivities(), loadDuplicateDashboard()]),
+            refreshAdminSystemStatus()
+        ]);
+        showToast(results.every(Boolean) ? "Dashboard data refreshed." : "Some dashboard data could not be refreshed.", results.every(Boolean) ? "success" : "error");
+    } catch (error) {
+        showToast(error.message || "Some dashboard data could not be refreshed.", "error");
+    } finally {
+        button.disabled = false;
+        button.classList.remove("is-refreshing");
+    }
 });
 
 document.getElementById("adminLogout").addEventListener("click", async event => {
+    const confirmMessage = window.civicAdminLanguage === "bn" ? "আপনি কি লগ আউট করতে চান?" : "Are you sure you want to log out?";
+    if (!window.confirm(confirmMessage)) return;
     const button = event.currentTarget;
     button.disabled = true;
     try {
@@ -1497,7 +1581,7 @@ document.getElementById("menuToggle").addEventListener("click", function () {
 
 
 const adminNavigableIds = new Set([
-    "dashboard", "reports", "ai-review", "suspicious", "duplicates", "activity",
+    "dashboard", "reports", "analytics", "suspicious", "duplicates", "activity",
     "institutions", "announcements", "admin-notifications", "user-management"
 ]);
 
@@ -1512,20 +1596,6 @@ function navigateToAdminSection(targetId) {
         section.hidden = section !== page;
     });
 
-    // AI Review and Institution Directory live inside the dashboard markup.
-    // Hide siblings along the path so each still behaves like its own page.
-    if (target !== page) {
-        let child = target;
-        while (child && child !== page) {
-            const parent = child.parentElement;
-            if (!parent) break;
-            for (const sibling of parent.children) {
-                if (sibling !== child) sibling.classList.add("admin-nav-focus-hidden");
-            }
-            child = parent;
-        }
-    }
-
     document.querySelectorAll(".nav-link").forEach(link => {
         const active = link.getAttribute("href") === `#${targetId}`;
         link.classList.toggle("active", active);
@@ -1534,7 +1604,25 @@ function navigateToAdminSection(targetId) {
     });
     sidebar.classList.remove("open");
     if (targetId === "admin-notifications") loadAdminNotifications();
+    if (targetId === "analytics") window.loadAdminAnalytics?.();
 }
+
+window.openAdminAnalyticsReport = async reportId => {
+    let report = reports.find(item => Number(item.databaseId) === Number(reportId));
+    if (!report) {
+        try {
+            const response = await fetch(`/api/admin/reports/${encodeURIComponent(reportId)}`, { headers: { Accept: "application/json" } });
+            const data = await response.json();
+            if (!response.ok || !data.success || !data.report) throw new Error(data.message || "Unable to load report details.");
+            report = convertDatabaseReport(data.report);
+            reports.push(report);
+        } catch (error) {
+            showToast(error.message || "Unable to load report details.", "error");
+            return;
+        }
+    }
+    openReport(report.id);
+};
 
 document.addEventListener("click", event => {
     const link = event.target.closest('a[href^="#"]');
@@ -1586,6 +1674,7 @@ function refreshDashboard() {
 
 window.addEventListener("civic-admin-language-change", () => {
     refreshDashboard();
+    renderAdminAnnouncements();
     const currentDate = document.getElementById("currentDate");
     if (currentDate) currentDate.textContent = new Date().toLocaleDateString(localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-BD", { day: "numeric", month: "short", year: "numeric" });
     if (selectedReportId !== null && reportModal.classList.contains("show")) openReport(selectedReportId);
@@ -1598,9 +1687,86 @@ async function loadAdminAnnouncements() {
         const response = await fetch("/api/admin/announcements", { headers: { Accept: "application/json" } });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load announcements.");
-        container.innerHTML = (data.announcements || []).map(item => `<article class="admin-announcement-item"><strong>${escapeHTML(item.title)}</strong><p>${escapeHTML(item.message)}</p><small>${escapeHTML(item.audience === "user" ? `To ${item.recipient_name || item.recipient_username || "selected account"}` : item.audience)} · ${escapeHTML(formatDate(item.created_at))}</small></article>`).join("") || `<p class="empty-state">No announcements published yet.</p>`;
+        adminAnnouncements = data.announcements || [];
+        renderAdminAnnouncements();
     } catch (error) { container.textContent = error instanceof Error ? error.message : "Unable to load announcements."; }
 }
+
+function getAnnouncementAudience(item) {
+    if (item.audience === "user") return `To ${item.recipient_name || item.recipient_username || "selected account"}`;
+    return ({ all: "Everyone", citizen: "Citizens", institution: "Institution users", authority: "Authorities", admin: "Admins" })[item.audience] || "Civic Fix audience";
+}
+
+function getAnnouncementLocalDate(item) {
+    const date = new Date(item.created_at);
+    if (!Number.isFinite(date.getTime())) return "";
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function renderAdminAnnouncements() {
+    const container = document.getElementById("adminAnnouncementList");
+    if (!container) return;
+    const query = document.getElementById("announcementSearch")?.value.trim().toLocaleLowerCase() || "";
+    const audience = document.getElementById("announcementAudienceFilter")?.value || "all";
+    const from = document.getElementById("announcementDateFrom")?.value || "";
+    const to = document.getElementById("announcementDateTo")?.value || "";
+    const sort = document.getElementById("announcementSort")?.value || "newest";
+    const items = adminAnnouncements.filter(item => {
+        const text = `${item.title || ""} ${item.message || ""}`.toLocaleLowerCase();
+        const date = getAnnouncementLocalDate(item);
+        return (!query || text.includes(query)) && (audience === "all" || item.audience === audience) && (!from || (date && date >= from)) && (!to || (date && date <= to));
+    }).sort((left, right) => {
+        const delta = new Date(left.created_at).getTime() - new Date(right.created_at).getTime();
+        return sort === "oldest" ? delta : -delta;
+    });
+    const count = document.getElementById("announcementResultsCount");
+    if (count) count.textContent = items.length.toLocaleString();
+    if (!items.length) {
+        const hasFilter = query || audience !== "all" || from || to;
+        container.innerHTML = `<div class="announcement-empty-state"><span aria-hidden="true">${hasFilter ? "⌕" : "▤"}</span><h3>${hasFilter ? "No announcements match" : "No announcements published yet."}</h3><p>${hasFilter ? "Try changing your search or filters." : "Published Civic Fix announcements will appear here."}</p></div>`;
+        return;
+    }
+    container.innerHTML = items.map(item => {
+        const publisher = item.publisher_name || item.publisher_username || "Civic Fix Admin";
+        const audienceLabel = getAnnouncementAudience(item);
+        const message = String(item.message || "");
+        const preview = message.length > 210 ? `${message.slice(0, 210).trimEnd()}…` : message;
+        const date = new Date(item.created_at);
+        const dateTime = Number.isFinite(date.getTime()) ? date.toISOString() : "";
+        return `<article class="announcement-card" data-announcement-card="${Number(item.announcement_id)}">
+            <div class="announcement-card-topline"><span class="announcement-audience-badge">${escapeHTML(audienceLabel)}</span><span class="announcement-status-badge"><span aria-hidden="true">●</span> Published</span></div>
+            <h3>${escapeHTML(item.title || "Civic Fix announcement")}</h3>
+            <p class="announcement-card-preview">${escapeHTML(preview)}</p>
+            <div class="announcement-card-byline"><span class="announcement-publisher"><span class="announcement-publisher-avatar" aria-hidden="true">${escapeHTML(String(publisher).trim().slice(0, 1).toUpperCase() || "C")}</span><span><small>Published by</small><strong>${escapeHTML(publisher)}</strong></span></span><time datetime="${escapeHTML(dateTime)}">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>
+            <div class="announcement-card-footer"><span class="announcement-official-label"><span aria-hidden="true">✓</span> Civic Fix official update</span><button type="button" class="announcement-read-more" aria-label="Read full announcement" data-announcement-open="${Number(item.announcement_id)}">Read more <span aria-hidden="true">→</span></button></div>
+        </article>`;
+    }).join("");
+}
+
+function openAnnouncementDetails(announcementId) {
+    const item = adminAnnouncements.find(announcement => Number(announcement.announcement_id) === Number(announcementId));
+    const dialog = document.getElementById("announcementDetailDialog");
+    if (!item || !dialog) return;
+    document.getElementById("announcementDetailTitle").textContent = item.title || "Civic Fix announcement";
+    document.getElementById("announcementDetailAudience").textContent = getAnnouncementAudience(item);
+    document.getElementById("announcementDetailStatus").textContent = "Published";
+    document.getElementById("announcementDetailPublisher").textContent = item.publisher_name || item.publisher_username || "Civic Fix Admin";
+    document.getElementById("announcementDetailDate").textContent = formatNotificationDateTime(item.created_at);
+    document.getElementById("announcementDetailContent").textContent = item.message || "";
+    if (!dialog.open) dialog.showModal();
+}
+
+for (const controlId of ["announcementSearch", "announcementAudienceFilter", "announcementDateFrom", "announcementDateTo", "announcementSort"]) {
+    document.getElementById(controlId)?.addEventListener(controlId === "announcementSearch" ? "input" : "change", renderAdminAnnouncements);
+}
+document.getElementById("adminAnnouncementList")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-announcement-open]");
+    if (button) openAnnouncementDetails(button.dataset.announcementOpen);
+});
+document.getElementById("closeAnnouncementDetails")?.addEventListener("click", () => document.getElementById("announcementDetailDialog")?.close());
+document.getElementById("announcementDetailDialog")?.addEventListener("click", event => {
+    if (event.target === event.currentTarget) event.currentTarget.close();
+});
 
 async function loadAdminNotifications() {
     const container = document.getElementById("adminReceivedNotifications");
@@ -1680,17 +1846,131 @@ document.getElementById("markAllAdminNotificationsRead")?.addEventListener("clic
 
 function displayUserName(user) { return user.full_name || user.username || `User #${user.user_id}`; }
 
-async function searchAdminUsers() {
-    const query = document.getElementById("adminUserSearch").value.trim();
+function roleLabel(role) {
+    return ({ citizen: "Citizen", admin: "Admin", authority: "Authority", institution: "Institution user" })[String(role || "").toLowerCase()] || "Registered user";
+}
+
+function adminProfileImageURL(value) {
+    const image = String(value || "").trim();
+    if (!image) return "";
+    if (/^https:\/\//i.test(image)) return image;
+    if (/^http:\/\//i.test(image)) return image;
+    return `/${image.replace(/^\/+/, "")}`;
+}
+
+function adminAvatarMarkup(user, className = "") {
+    const name = displayUserName(user);
+    const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "U";
+    const image = adminProfileImageURL(user.profile_image);
+    return `<span class="admin-account-avatar ${className}" aria-hidden="true"><span>${escapeHTML(initials)}</span>${image ? `<img src="${escapeHTML(image)}" alt="" loading="lazy">` : ""}</span>`;
+}
+
+function bindAdminAvatarFallbacks(root) {
+    root.querySelectorAll(".admin-account-avatar img").forEach(image => image.addEventListener("error", () => { image.hidden = true; }, { once: true }));
+}
+
+function renderAdminUserCards(users, append = false) {
     const target = document.getElementById("adminUserResults");
-    if (query.length < 2) { target.innerHTML = '<p class="empty-state">Type at least 2 characters.</p>'; return; }
+    if (!target) return;
+    target.querySelector(".admin-users-load-more")?.remove();
+    if (!append) target.replaceChildren();
+    if (!users.length && !append) {
+        target.innerHTML = '<div class="users-search-prompt"><span aria-hidden="true">⌕</span><p>No accounts matched this search.</p></div>';
+        return;
+    }
+    const markup = users.map(user => {
+        const id = Number(user.user_id);
+        const role = String(user.role || "citizen").toLowerCase();
+        const name = displayUserName(user);
+        const email = user.email ? `<span class="admin-user-email">${escapeHTML(user.email)}</span>` : "";
+        const phone = user.phone ? `<span class="admin-user-phone">${escapeHTML(user.phone)}</span>` : "";
+        const institution = user.institution_name ? `<span class="admin-user-institution">${escapeHTML(user.institution_name)}</span>` : "";
+        const state = String(user.account_status || "unknown").toLowerCase();
+        return `<article class="admin-user-result" data-admin-profile-card="${id}" tabindex="0" aria-label="Open profile for ${escapeHTML(name)}">
+            ${adminAvatarMarkup(user)}
+            <div class="admin-user-result-copy"><div class="admin-user-name-row"><strong>${escapeHTML(name)}</strong><span class="admin-account-status status-${escapeHTML(state)}">${escapeHTML(state)}</span></div>
+                <span class="admin-user-username">@${escapeHTML(user.username || "user")} · ID ${id}</span>${email}${phone}
+                <div class="admin-user-badges"><span class="admin-role-badge role-${escapeHTML(role)}">${escapeHTML(roleLabel(role))}</span>${institution}</div>
+                <time class="admin-user-registered">${escapeHTML(user.created_at ? formatNotificationDateTime(user.created_at) : "Registration date unavailable")}</time>
+            </div>
+            <div class="admin-user-actions"><button type="button" class="action-btn admin-user-profile-btn" data-admin-profile="${id}">Profile</button>${user.can_message ? `<button type="button" class="action-btn admin-user-message-btn" data-admin-message="${id}" data-user-name="${escapeHTML(name)}" data-user-role="${escapeHTML(roleLabel(role))}" data-user-username="${escapeHTML(user.username || "")}" data-user-profile-image="${escapeHTML(user.profile_image || "")}">Message</button>` : ""}${user.can_manage_account && state === "blocked" ? `<button type="button" class="action-btn user-unblock-btn" data-admin-unblock="${id}">Unblock</button>` : user.can_manage_account && state === "active" ? `<button type="button" class="action-btn user-block-btn" data-admin-block="${id}">Block</button>` : ""}</div>
+        </article>`;
+    }).join("");
+    target.insertAdjacentHTML("beforeend", markup);
+    bindAdminAvatarFallbacks(target);
+    target.querySelectorAll("[data-admin-profile-card]").forEach(card => {
+        const openProfile = event => {
+            if (event.target.closest("button, a, input, select, textarea")) return;
+            openAdminUserProfile(card.dataset.adminProfileCard);
+        };
+        card.addEventListener("click", openProfile);
+        card.addEventListener("keydown", event => {
+            if (event.target === card && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                openAdminUserProfile(card.dataset.adminProfileCard);
+            }
+        });
+    });
+    if (adminUserSearchHasMore) {
+        target.insertAdjacentHTML("beforeend", '<button type="button" class="admin-users-load-more" id="loadMoreAdminUsers">Load more accounts</button>');
+    }
+}
+
+async function searchAdminUsers(loadMore = false) {
+    const query = document.getElementById("adminUserSearch")?.value.trim() || "";
+    const target = document.getElementById("adminUserResults");
+    if (!target) return;
+    const token = loadMore ? adminUserSearchRequestToken : ++adminUserSearchRequestToken;
+    const role = document.getElementById("adminUserRole")?.value || "";
+    const status = document.getElementById("adminUserStatus")?.value || "";
+    const institution = document.getElementById("adminUserInstitution")?.value || "";
+    const sort = document.getElementById("adminUserSort")?.value || "newest";
+    const offset = loadMore ? adminUserSearchNextOffset : 0;
+    if (!loadMore) {
+        adminUserSearchNextOffset = 0;
+        adminUserSearchHasMore = false;
+        target.innerHTML = '<div class="users-search-prompt"><span class="users-loading-spinner" aria-hidden="true"></span><p>Searching registered accounts…</p></div>';
+    } else {
+        const moreButton = target.querySelector(".admin-users-load-more");
+        if (moreButton) { moreButton.disabled = true; moreButton.textContent = "Loading…"; }
+    }
     try {
-        const role = document.getElementById("adminUserRole").value;
-        const response = await fetch(`/api/admin/users?q=${encodeURIComponent(query)}${role ? `&role=${encodeURIComponent(role)}` : ""}`, { headers: { Accept: "application/json" } });
+        const params = new URLSearchParams({ q: query, offset: String(offset) });
+        if (role) params.set("role", role);
+        if (status) params.set("status", status);
+        if (institution) params.set("institution", institution);
+        if (sort) params.set("sort", sort);
+        const response = await fetch(`/api/admin/users?${params}`, { headers: { Accept: "application/json" } });
         const data = await response.json().catch(() => ({}));
+        if (token !== adminUserSearchRequestToken) return;
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to search accounts.");
-        target.innerHTML = (data.users || []).map(user => `<article class="admin-user-result"><div class="admin-user-result-copy"><strong>${escapeHTML(displayUserName(user))}</strong><small>@${escapeHTML(user.username || "user")} · ${escapeHTML(user.role)} · ${escapeHTML(user.account_status)}</small></div><div class="admin-user-actions">${user.can_message ? `<button class="action-btn" data-admin-message="${Number(user.user_id)}" data-user-name="${escapeHTML(displayUserName(user))}" data-user-role="${escapeHTML(user.role)}">Message</button>` : ""}${user.account_status === "blocked" ? `<button class="action-btn user-unblock-btn" data-admin-unblock="${Number(user.user_id)}">Unblock</button>` : user.account_status === "active" ? `<button class="action-btn user-block-btn" data-admin-block="${Number(user.user_id)}">Block</button>` : ""}</div></article>`).join("") || '<p class="empty-state">No accounts matched this search.</p>';
-    } catch (error) { target.innerHTML = `<p class="empty-state">${escapeHTML(error.message || "Unable to search accounts.")}</p>`; }
+        const users = data.users || [];
+        adminUserSearchHasMore = Boolean(data.hasMore);
+        adminUserSearchNextOffset = Number(data.nextOffset) || 0;
+        if (!users.length && loadMore) { adminUserSearchHasMore = false; renderAdminUserCards([], true); return; }
+        renderAdminUserCards(users, loadMore);
+    } catch (error) {
+        if (token !== adminUserSearchRequestToken) return;
+        if (!loadMore) target.innerHTML = `<div class="users-search-prompt"><p>${escapeHTML(error.message || "Unable to search accounts.")}</p></div>`;
+        else { const moreButton = target.querySelector(".admin-users-load-more"); if (moreButton) { moreButton.disabled = false; moreButton.textContent = "Try loading more"; } }
+    }
+}
+
+async function loadAdminUserInstitutionFilters() {
+    const select = document.getElementById("adminUserInstitution");
+    if (!select) return;
+    const selectedInstitution = select.value;
+    try {
+        const response = await fetch("/api/admin/users/institutions", { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load institution filters.");
+        select.innerHTML = '<option value="">All institutions</option>' + (data.institutions || []).map(institution =>
+            `<option value="${Number(institution.institution_id)}">${escapeHTML(institution.institution_name)}</option>`
+        ).join("");
+        if ([...select.options].some(option => option.value === selectedInstitution)) select.value = selectedInstitution;
+    } catch (error) {
+        console.warn("Admin user institution filter load failed:", error.message);
+    }
 }
 
 async function loadAdminConversations() {
@@ -1700,32 +1980,91 @@ async function loadAdminConversations() {
         const response = await fetch("/api/messages/conversations", { headers: { Accept: "application/json" } });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load conversations.");
-        const items = data.conversations || [];
-        target.innerHTML = items.map(user => `<button type="button" class="admin-conversation-row" data-admin-message="${Number(user.other_user_id || user.user_id)}" data-user-name="${escapeHTML(displayUserName(user))}" data-user-role="${escapeHTML(user.role || "user")}"><strong>${escapeHTML(displayUserName(user))}</strong><small>${escapeHTML(user.role || "user")} · ${escapeHTML(user.message_text || "Open conversation")}</small></button>`).join("") || '<p class="empty-state">No conversations yet.</p>';
+        adminConversationUsers = data.conversations || [];
+        renderAdminConversations();
     } catch (error) { target.innerHTML = `<p class="empty-state">${escapeHTML(error.message || "Unable to load conversations.")}</p>`; }
 }
 
-async function openAdminConversation(otherUserId, name, role) {
+function renderAdminConversations() {
+    const target = document.getElementById("adminConversationList");
+    if (!target) return;
+    const query = document.getElementById("adminConversationSearch")?.value.trim().toLocaleLowerCase() || "";
+    const items = adminConversationUsers.filter(user => `${displayUserName(user)} ${user.username || ""} ${user.role || ""} ${user.message_text || ""}`.toLocaleLowerCase().includes(query));
+    target.innerHTML = items.map(user => {
+        const id = Number(user.other_user_id || user.user_id);
+        const selected = id === activeAdminConversationId;
+        const name = displayUserName(user);
+        const preview = String(user.message_text || "No messages yet");
+        return `<button type="button" class="admin-conversation-row${selected ? " selected" : ""}" aria-current="${selected ? "true" : "false"}" data-admin-message="${id}" data-user-name="${escapeHTML(name)}" data-user-role="${escapeHTML(roleLabel(user.role))}" data-user-username="${escapeHTML(user.username || "")}" data-user-profile-image="${escapeHTML(user.profile_image || "")}">
+            ${adminAvatarMarkup(user, "conversation-avatar")}
+            <span class="admin-conversation-copy"><span class="admin-conversation-top"><strong>${escapeHTML(name)}</strong><time>${escapeHTML(user.created_at ? formatNotificationDateTime(user.created_at) : "")}</time></span><span class="admin-conversation-subline"><span class="admin-role-badge role-${escapeHTML(String(user.role || "user").toLowerCase())}">${escapeHTML(roleLabel(user.role))}</span><small>${escapeHTML(preview.length > 62 ? `${preview.slice(0, 62)}…` : preview)}</small></span></span>
+        </button>`;
+    }).join("") || `<div class="users-search-prompt"><span aria-hidden="true">✉</span><p>${query ? "No conversations match this search." : "No conversations yet."}</p></div>`;
+    bindAdminAvatarFallbacks(target);
+}
+
+async function openAdminConversation(otherUserId, name, role, username = "", profileImage = "") {
     const id = Number(otherUserId);
     if (!Number.isSafeInteger(id) || id < 1) return;
     activeAdminConversationId = id;
+    document.querySelector(".admin-user-grid")?.classList.add("is-chat-open");
     document.getElementById("adminChatEmpty").hidden = true;
     document.getElementById("adminChatActive").hidden = false;
-    document.getElementById("adminChatHeader").innerHTML = `<strong>${escapeHTML(name || `User #${id}`)}</strong><small>${escapeHTML(role || "user")}</small>`;
-    await refreshAdminConversation();
+    document.getElementById("adminChatHeader").innerHTML = `<span class="admin-chat-person">${adminAvatarMarkup({ full_name: name || `User #${id}`, username, profile_image: profileImage })}<span class="admin-chat-person-copy"><strong>${escapeHTML(name || `User #${id}`)}</strong><small>${username ? `@${escapeHTML(username)} · ` : ""}${escapeHTML(role || "Registered user")}</small></span></span><button type="button" class="admin-chat-profile-button" data-admin-profile="${id}">View profile</button>`;
+    bindAdminAvatarFallbacks(document.getElementById("adminChatHeader"));
+    renderAdminConversations();
+    await refreshAdminConversation(true);
 }
 
-async function refreshAdminConversation() {
+async function refreshAdminConversation(forceScroll = false) {
     if (!activeAdminConversationId) return;
     try {
         const response = await fetch(`/api/messages/conversations/${activeAdminConversationId}`, { headers: { Accept: "application/json" } });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load messages.");
         const target = document.getElementById("adminChatMessages");
+        const nearBottom = target.scrollHeight - target.scrollTop - target.clientHeight < 90;
         const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-GB";
         target.innerHTML = (data.messages || []).map(message => `<article class="admin-chat-message ${Number(message.sender_id) === adminCurrentUserId ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(new Date(message.created_at).toLocaleString(locale))}</time></article>`).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
-        target.scrollTop = target.scrollHeight;
+        if (forceScroll || nearBottom) target.scrollTop = target.scrollHeight;
     } catch (error) { showToast(error.message || "Unable to load messages.", "error"); }
+}
+
+async function openAdminUserProfile(userId) {
+    const id = Number(userId);
+    const dialog = document.getElementById("adminUserProfileDialog");
+    const content = document.getElementById("adminUserProfileContent");
+    if (!Number.isSafeInteger(id) || id < 1 || !dialog || !content) return;
+    content.innerHTML = '<div class="users-search-prompt"><span class="users-loading-spinner" aria-hidden="true"></span><p>Loading account profile…</p></div>';
+    if (!dialog.open) dialog.showModal();
+    try {
+        const response = await fetch(`/api/admin/users/${id}`, { headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success || !data.profile) throw new Error(data.message || "Unable to load this account profile.");
+        const profile = data.profile;
+        document.getElementById("adminUserProfileTitle").textContent = displayUserName(profile);
+        const details = [
+            ["User ID", String(profile.user_id)],
+            ["Username", profile.username ? `@${profile.username}` : "Not provided"],
+            ["Email", profile.email || "Not provided"],
+            ["Phone", profile.phone || "Not provided"],
+            ["Account type", roleLabel(profile.role)],
+            ["Account status", profile.account_status || "Unknown"],
+            ["Institution", profile.institution_name || "Not linked"],
+            ["Registered", profile.created_at ? formatNotificationDateTime(profile.created_at) : "Not available"],
+            ["City", profile.city || "Not provided"],
+            ["Reports submitted", Number(profile.report_count || 0).toLocaleString()]
+        ];
+        const reportsMarkup = (profile.reports || []).map(report => `<article class="admin-profile-report"><span>${escapeHTML(report.tracking_code || `CF-${report.report_id}`)}</span><strong>${escapeHTML(report.title || "Untitled report")}</strong><small>${escapeHTML(report.category || "Uncategorized")} · ${escapeHTML(String(report.status || "Unknown").replace(/_/g, " "))} · ${escapeHTML(formatNotificationDateTime(report.created_at))}</small></article>`).join("");
+        const actionMarkup = (profile.account_actions || []).map(action => `<article class="admin-profile-action"><strong>${escapeHTML(String(action.action_type || "account action").replace(/_/g, " "))}</strong><time>${escapeHTML(formatNotificationDateTime(action.created_at))}</time><small>By ${escapeHTML(action.admin_name || "Administrator")}${action.reason ? ` · ${escapeHTML(action.reason)}` : ""}</small></article>`).join("");
+        const accountControls = profile.can_manage_account
+            ? `<div class="admin-profile-actions">${profile.can_message ? `<button type="button" class="action-btn forward-btn" data-admin-profile-message="${Number(profile.user_id)}" data-user-name="${escapeHTML(displayUserName(profile))}" data-user-role="${escapeHTML(roleLabel(profile.role))}" data-user-username="${escapeHTML(profile.username || "")}" data-user-profile-image="${escapeHTML(profile.profile_image || "")}">Message User</button>` : ""}${profile.account_status === "active" ? `<button type="button" class="action-btn user-block-btn" data-admin-block="${Number(profile.user_id)}">Block Account</button>` : profile.account_status === "blocked" ? `<button type="button" class="action-btn user-unblock-btn" data-admin-unblock="${Number(profile.user_id)}">Unblock Account</button>` : ""}${profile.can_deactivate_account && profile.account_status !== "inactive" ? `<button type="button" class="action-btn admin-deactivate-user-btn" data-admin-delete="${Number(profile.user_id)}" data-user-name="${escapeHTML(displayUserName(profile))}" data-user-username="${escapeHTML(profile.username || "")}">Delete Account</button>` : ""}</div>`
+            : '<p class="admin-protected-account-note">This account is protected from administrative changes.</p>';
+        content.innerHTML = `<div class="admin-profile-person">${adminAvatarMarkup(profile, "profile-large-avatar")}<div><strong>${escapeHTML(displayUserName(profile))}</strong><span class="admin-role-badge role-${escapeHTML(String(profile.role || "user").toLowerCase())}">${escapeHTML(roleLabel(profile.role))}</span></div></div>${accountControls}<section class="admin-profile-section"><h3>Profile overview</h3><div class="admin-profile-details">${details.map(([label, value]) => `<div><small>${escapeHTML(label)}</small><strong>${escapeHTML(value)}</strong></div>`).join("")}</div></section><section class="admin-profile-reports"><h3>Recent reports</h3>${reportsMarkup || '<p class="admin-profile-no-reports">No reports are available for this account.</p>'}</section><section class="admin-profile-activity"><h3>Account activity</h3>${actionMarkup || '<p class="admin-profile-no-reports">No administrative account actions are recorded.</p>'}</section>`;
+        bindAdminAvatarFallbacks(content);
+    } catch (error) {
+        content.innerHTML = `<div class="users-search-prompt"><p>${escapeHTML(error.message || "Unable to load this account profile.")}</p></div>`;
+    }
 }
 
 document.getElementById("adminUserSearch")?.addEventListener("input", () => {
@@ -1733,21 +2072,88 @@ document.getElementById("adminUserSearch")?.addEventListener("input", () => {
     adminUserSearchTimer = window.setTimeout(searchAdminUsers, 250);
 });
 document.getElementById("adminUserRole")?.addEventListener("change", searchAdminUsers);
-document.getElementById("refreshAdminConversations")?.addEventListener("click", loadAdminConversations);
+document.getElementById("adminUserStatus")?.addEventListener("change", searchAdminUsers);
+document.getElementById("adminUserInstitution")?.addEventListener("change", searchAdminUsers);
+document.getElementById("adminUserSort")?.addEventListener("change", searchAdminUsers);
+document.getElementById("refreshAdminUsers")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.classList.add("is-refreshing");
+    try { await Promise.all([loadAdminUserInstitutionFilters(), searchAdminUsers()]); }
+    finally { button.disabled = false; button.classList.remove("is-refreshing"); }
+});
+document.getElementById("adminConversationSearch")?.addEventListener("input", renderAdminConversations);
+document.getElementById("refreshAdminConversations")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.classList.add("is-refreshing");
+    await loadAdminConversations();
+    button.disabled = false;
+    button.classList.remove("is-refreshing");
+});
+document.getElementById("adminChatBack")?.addEventListener("click", () => document.querySelector(".admin-user-grid")?.classList.remove("is-chat-open"));
 document.getElementById("refreshAdminNotifications")?.addEventListener("click", loadAdminNotifications);
 document.getElementById("adminChatForm")?.addEventListener("submit", async event => {
     event.preventDefault();
     if (!activeAdminConversationId) return;
     const input = document.getElementById("adminChatInput");
     const message = input.value.trim();
-    if (!message) return;
+    if (!message) { showToast("Write a message before sending.", "error"); input.focus(); return; }
+    const sendButton = event.currentTarget.querySelector(".admin-chat-send");
+    if (sendButton) { sendButton.disabled = true; sendButton.classList.add("is-sending"); }
     try {
         const response = await fetch(`/api/messages/conversations/${activeAdminConversationId}`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ message }) });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to send message.");
         input.value = "";
-        await Promise.all([refreshAdminConversation(), loadAdminConversations()]);
+        await Promise.all([refreshAdminConversation(true), loadAdminConversations()]);
+        showToast("Message sent.");
     } catch (error) { showToast(error.message || "Unable to send message.", "error"); }
+    finally { if (sendButton) { sendButton.disabled = false; sendButton.classList.remove("is-sending"); } }
+});
+document.getElementById("adminChatInput")?.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        event.currentTarget.form?.requestSubmit();
+    }
+});
+document.getElementById("closeAdminUserProfile")?.addEventListener("click", () => document.getElementById("adminUserProfileDialog")?.close());
+document.getElementById("adminUserProfileDialog")?.addEventListener("click", event => {
+    if (event.target === event.currentTarget) event.currentTarget.close();
+});
+document.getElementById("closeAdminUserDelete")?.addEventListener("click", () => document.getElementById("adminUserDeleteDialog")?.close());
+document.getElementById("cancelAdminUserDelete")?.addEventListener("click", () => document.getElementById("adminUserDeleteDialog")?.close());
+document.getElementById("adminUserDeleteDialog")?.addEventListener("click", event => {
+    if (event.target === event.currentTarget) event.currentTarget.close();
+});
+document.getElementById("adminUserDeleteForm")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const userId = Number(pendingAdminDeleteUserId);
+    const reasonInput = document.getElementById("adminUserDeleteReason");
+    const confirmInput = document.getElementById("adminUserDeleteConfirm");
+    const submitButton = document.getElementById("confirmAdminUserDelete");
+    if (!Number.isSafeInteger(userId) || userId < 1 || !confirmInput.checked || reasonInput.value.trim().length < 3) {
+        showToast("Confirm deactivation and provide a reason.", "error");
+        return;
+    }
+    submitButton.disabled = true;
+    try {
+        const response = await fetch(`/api/admin/users/${userId}`, {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ reason: reasonInput.value.trim() })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to deactivate this account.");
+        document.getElementById("adminUserDeleteDialog").close();
+        document.getElementById("adminUserProfileDialog").close();
+        pendingAdminDeleteUserId = null;
+        event.currentTarget.reset();
+        await Promise.all([searchAdminUsers(), loadAdminConversations()]);
+        showToast(data.message || "Account deactivated.");
+    } catch (error) {
+        showToast(error.message || "Unable to deactivate this account.", "error");
+    } finally { submitButton.disabled = false; }
 });
 
 document.addEventListener("click", async event => {
@@ -1761,10 +2167,29 @@ document.addEventListener("click", async event => {
         } catch (error) { showToast(error.message || "Unable to update notification.", "error"); }
         return;
     }
+    const moreUsersButton = event.target.closest("#loadMoreAdminUsers");
+    if (moreUsersButton) { await searchAdminUsers(true); return; }
+    const profileButton = event.target.closest("[data-admin-profile]");
+    if (profileButton) { await openAdminUserProfile(profileButton.dataset.adminProfile); return; }
+    const profileMessageButton = event.target.closest("[data-admin-profile-message]");
+    if (profileMessageButton) {
+        document.getElementById("adminUserProfileDialog")?.close();
+        await openAdminConversation(profileMessageButton.dataset.adminProfileMessage, profileMessageButton.dataset.userName, profileMessageButton.dataset.userRole, profileMessageButton.dataset.userUsername, profileMessageButton.dataset.userProfileImage);
+        return;
+    }
+    const deleteUserButton = event.target.closest("[data-admin-delete]");
+    if (deleteUserButton) {
+        pendingAdminDeleteUserId = Number(deleteUserButton.dataset.adminDelete);
+        const identity = [deleteUserButton.dataset.userName, deleteUserButton.dataset.userUsername ? `@${deleteUserButton.dataset.userUsername}` : ""].filter(Boolean).join(" · ");
+        document.getElementById("adminDeleteAccountIdentity").textContent = identity;
+        document.getElementById("adminUserDeleteReason").value = "";
+        document.getElementById("adminUserDeleteConfirm").checked = false;
+        document.getElementById("adminUserDeleteDialog").showModal();
+        return;
+    }
     const userButton = event.target.closest("[data-admin-message]");
     if (userButton) {
-        await openAdminConversation(userButton.dataset.adminMessage, userButton.dataset.userName, userButton.dataset.userRole);
-        document.getElementById("adminChatActive").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        await openAdminConversation(userButton.dataset.adminMessage, userButton.dataset.userName, userButton.dataset.userRole, userButton.dataset.userUsername, userButton.dataset.userProfileImage);
         return;
     }
     const blockButton = event.target.closest("[data-admin-block]");
@@ -1772,14 +2197,21 @@ document.addEventListener("click", async event => {
     if (blockButton || unblockButton) {
         const button = blockButton || unblockButton;
         const blocked = Boolean(blockButton);
-        const reason = blocked ? window.prompt("Reason for blocking this account:", "")?.trim() || "" : "";
+        const reasonPrompt = window.civicAdminLanguage === "bn" ? "অ্যাকাউন্টটি ব্লক করার কারণ লিখুন:" : "Reason for blocking this account:";
+        const reason = blocked ? window.prompt(reasonPrompt, "")?.trim() || "" : "";
         if (blocked && !reason) return showToast("Provide a reason before blocking an account.", "error");
-        if (!blocked && !window.confirm("Unblock this account and restore access?")) return;
+        const confirmation = blocked
+            ? `${window.civicAdminLanguage === "bn" ? "এই কারণে অ্যাকাউন্টটি ব্লক করবেন?" : "Block this account for the following reason?"}\n\n${reason}`
+            : (window.civicAdminLanguage === "bn" ? "এই অ্যাকাউন্ট আনব্লক করে প্রবেশাধিকার ফিরিয়ে দেবেন?" : "Unblock this account and restore access?");
+        if (!window.confirm(confirmation)) return;
+        const targetUserId = Number(button.dataset.adminBlock || button.dataset.adminUnblock);
         try {
-            const response = await fetch(`/api/admin/users/${Number(button.dataset.adminBlock || button.dataset.adminUnblock)}/block`, { method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ blocked, reason }) });
+            const response = await fetch(`/api/admin/users/${targetUserId}/block`, { method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ blocked, reason }) });
             const data = await response.json().catch(() => ({}));
             if (!response.ok || !data.success) throw new Error(data.message || "Unable to update account status.");
             await searchAdminUsers();
+            if (document.getElementById("adminUserProfileDialog")?.open) await openAdminUserProfile(targetUserId);
+            await loadAdminConversations();
             showToast(data.message);
         } catch (error) { showToast(error.message || "Unable to update account status.", "error"); }
     }
@@ -1886,7 +2318,7 @@ async function initializeDashboard() {
     if (welcome) welcome.textContent = `Welcome back, ${adminName}`;
 
     await loadReports();
-    await Promise.all([loadInstitutions(), loadActivities(), loadDuplicateDashboard(), loadAdminAnnouncements(), loadAdminConversations(), loadAdminNotifications()]);
+    await Promise.all([loadInstitutions(), loadActivities(), loadDuplicateDashboard(), loadAdminAnnouncements(), loadAdminConversations(), loadAdminNotifications(), loadAdminUserInstitutionFilters(), searchAdminUsers(), refreshAdminSystemStatus()]);
     startAdminNotificationPolling();
     window.setInterval(() => {
         if (activeAdminConversationId) refreshAdminConversation();

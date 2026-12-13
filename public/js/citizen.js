@@ -189,14 +189,14 @@ function getTranslatedStatus(status) {
 }
 
 function getStatusClass(status) {
-    const value = getFriendlyStatus(status).toLowerCase();
+    const value = String(status || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
 
-    if (value === "resolved" || value === "closed") return "resolved";
-    if (value === "submitted" || value === "under review") return "submitted";
-    if (value === "rejected") return "rejected";
-    if (value === "reopened") return "reopened";
+    if (["resolved", "closed", "approved"].includes(value)) return "resolved";
+    if (["under_review", "review"].includes(value)) return "under-review";
+    if (["rejected"].includes(value)) return "rejected";
+    if (["reopened", "in_progress", "forwarded", "inprogress"].includes(value)) return "forwarded";
 
-    return "forwarded";
+    return "submitted";
 }
 
 function normalizeReport(report) {
@@ -1879,12 +1879,14 @@ if ($("languageToggle")) {
 
 function applySavedTheme() {
     const savedTheme = localStorage.getItem("civicFixTheme");
-    const isDark = savedTheme === "dark";
+    const isDark = savedTheme ? savedTheme === "dark" : Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches);
 
+    document.documentElement.dataset.civicfixTheme = isDark ? "dark" : "light";
     document.body.classList.toggle("dark", isDark);
 
     if ($("themeToggle")) {
         $("themeToggle").textContent = isDark ? "☀" : "☾";
+        $("themeToggle").setAttribute("aria-pressed", isDark ? "true" : "false");
     }
 }
 
@@ -1893,7 +1895,9 @@ if ($("themeToggle")) {
         document.body.classList.toggle("dark");
         const isDark = document.body.classList.contains("dark");
 
+        document.documentElement.dataset.civicfixTheme = isDark ? "dark" : "light";
         $("themeToggle").textContent = isDark ? "☀" : "☾";
+        $("themeToggle").setAttribute("aria-pressed", isDark ? "true" : "false");
         localStorage.setItem("civicFixTheme", isDark ? "dark" : "light");
     });
 }
