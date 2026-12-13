@@ -16,6 +16,7 @@ const userId = req => Number(req.session.user.user_id);
 const duplicateStopWords = new Set(["the", "and", "for", "with", "from", "near", "this", "that", "there", "here", "issue", "problem", "report", "road", "area", "nearby", "এবং", "এই", "সেই", "সমস্যা", "এলাকা"]);
 const analyticsStatuses = new Set(["pending", "submitted", "under_review", "forwarded", "in_progress", "resolved", "reopened", "on_hold", "rejected", "closed"]);
 const analyticsRanges = new Set(["today", "7d", "30d", "90d", "year", "all", "custom"]);
+let analyticsScheduleAvailabilityPromise;
 
 function validAnalyticsDate(value) {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -148,14 +149,13 @@ async function buildAnalyticsData(filters, window, options = {}) {
     const scope = analyticsReportScope(filters, window);
     const allRangeScope = analyticsReportScope(filters, window, { includeDate: false });
     const assignmentJoin = " FROM reports r LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id ";
-    const tableExists = async name => {
-        const [[row]] = await db.query(
+    if (!analyticsScheduleAvailabilityPromise) {
+        analyticsScheduleAvailabilityPromise = db.query(
             "SELECT COUNT(*) AS found FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?",
-            [name]
-        );
-        return Number(row?.found || 0) > 0;
-    };
-    const hasSchedules = await tableExists("institution_report_schedules").catch(() => false);
+            ["institution_report_schedules"]
+        ).then(([rows]) => Number(rows[0]?.found || 0) > 0).catch(() => false);
+    }
+    const hasSchedules = await analyticsScheduleAvailabilityPromise;
     const safe = async (key, query, fallback) => {
         try {
             const [rows] = await query();
@@ -187,56 +187,55 @@ async function buildAnalyticsData(filters, window, options = {}) {
         (hasSchedules ? ", SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved','closed','rejected') AND EXISTS (SELECT 1 FROM institution_report_schedules s WHERE s.report_id = r.report_id AND s.end_date < CURRENT_DATE) THEN 1 ELSE 0 END) AS overdue_complaints, " +
             "SUM(CASE WHEN LOWER(r.status) IN ('resolved','closed') AND EXISTS (SELECT 1 FROM institution_report_schedules s WHERE s.report_id = r.report_id AND DATE(r.updated_at) <= s.end_date) THEN 1 ELSE 0 END) AS resolved_within_target" : "") +
         assignmentJoin + scope.sql;
-    const summaryRows = await safe("summary", () => db.query(summarySql, scope.params), []);
-    if (errors.summary) throw Object.assign(new Error("Unable to calculate core analytics. Check the Admin analytics database schema."), { statusCode: 500 });
-    const summary = summaryRows[0] || {};
-
     const previousWindow = window.previousStart
         ? { ...window, startDate: window.previousStart, endDate: window.previousEnd }
         : null;
-    let previousSummary = null;
-    if (previousWindow) {
-        const previousScope = analyticsReportScope(filters, previousWindow);
-        const previousRows = await safe("comparison", () => db.query(summarySql.replace(scope.sql, previousScope.sql), previousScope.params), []);
-        previousSummary = previousRows[0] || null;
-    }
-
     const userRangeClause = (targetWindow, column) => targetWindow?.startDate
         ? { sql: " AND " + column + " >= ? AND " + column + " < DATE_ADD(?, INTERVAL 1 DAY)", params: [targetWindow.startDate, targetWindow.endDate] }
         : { sql: "", params: [] };
     const registrationRange = userRangeClause(window, "u.created_at");
-    const registrationRows = await safe("citizens", () => db.query(
-        "SELECT COUNT(*) AS registered_citizens FROM users u WHERE LOWER(u.role) = 'citizen'" + registrationRange.sql,
-        registrationRange.params
-    ), [{ registered_citizens: 0 }]);
     const previousRegistrationRange = userRangeClause(previousWindow, "u.created_at");
-    const previousRegistrationRows = previousWindow
-        ? await safe("citizenComparison", () => db.query(
-            "SELECT COUNT(*) AS registered_citizens FROM users u WHERE LOWER(u.role) = 'citizen'" + previousRegistrationRange.sql,
-            previousRegistrationRange.params
-        ), [{ registered_citizens: 0 }])
-        : [];
-
     const repeatSql = "SELECT COUNT(*) AS repeat_citizens FROM (SELECT r.user_id" + assignmentJoin +
         scope.sql + (scope.sql ? " AND " : " WHERE ") + "r.user_id IS NOT NULL GROUP BY r.user_id HAVING COUNT(*) > 1) repeated";
-    const repeatRows = await safe("citizenEngagement", () => db.query(repeatSql, scope.params), [{ repeat_citizens: 0 }]);
-
     const durationScope = analyticsReportScope(filters, window);
-    const medianRows = await safe("resolutionMedian", () => db.query(
+    const [summaryRows, previousSummaryRows, registrationRows, previousRegistrationRows, repeatRows, medianRows] = await Promise.all([
+        safe("summary", () => db.query(summarySql, scope.params), []),
+        previousWindow
+            ? safe("comparison", () => {
+                const previousScope = analyticsReportScope(filters, previousWindow);
+                return db.query(summarySql.replace(scope.sql, previousScope.sql), previousScope.params);
+            }, [])
+            : Promise.resolve([]),
+        safe("citizens", () => db.query(
+            "SELECT COUNT(*) AS registered_citizens FROM users u WHERE LOWER(u.role) = 'citizen'" + registrationRange.sql,
+            registrationRange.params
+        ), [{ registered_citizens: 0 }]),
+        previousWindow
+            ? safe("citizenComparison", () => db.query(
+                "SELECT COUNT(*) AS registered_citizens FROM users u WHERE LOWER(u.role) = 'citizen'" + previousRegistrationRange.sql,
+                previousRegistrationRange.params
+            ), [{ registered_citizens: 0 }])
+            : Promise.resolve([]),
+        safe("citizenEngagement", () => db.query(repeatSql, scope.params), [{ repeat_citizens: 0 }]),
+        safe("resolutionMedian", () => db.query(
         "SELECT AVG(ranked.duration_seconds) AS median_resolution_seconds FROM (" +
         "SELECT duration_rows.duration_seconds, ROW_NUMBER() OVER (ORDER BY duration_rows.duration_seconds) AS row_number_value, " +
         "COUNT(*) OVER () AS row_count FROM (SELECT TIMESTAMPDIFF(SECOND, r.created_at, r.updated_at) AS duration_seconds " +
         assignmentJoin + durationScope.sql + (durationScope.sql ? " AND " : " WHERE ") + "LOWER(r.status) IN ('resolved','closed')) duration_rows) ranked " +
         "WHERE ranked.row_number_value IN (FLOOR((ranked.row_count + 1) / 2), FLOOR((ranked.row_count + 2) / 2))",
         durationScope.params
-    ), [{ median_resolution_seconds: null }]);
+        ), [{ median_resolution_seconds: null }])
+    ]);
+    if (errors.summary) throw Object.assign(new Error("Unable to calculate core analytics. Check the Admin analytics database schema."), { statusCode: 500 });
+    const summary = summaryRows[0] || {};
+    const previousSummary = previousSummaryRows[0] || null;
 
-    const statuses = await safe("statuses", () => db.query(
+    const statusesPromise = safe("statuses", () => db.query(
         "SELECT LOWER(r.status) AS status, COUNT(*) AS total" + assignmentJoin + scope.sql +
         (scope.sql ? " AND " : " WHERE ") + "r.status IS NOT NULL GROUP BY LOWER(r.status) ORDER BY total DESC",
         scope.params
     ), []);
-    const categories = await safe("categories", () => db.query(
+    const categoriesPromise = safe("categories", () => db.query(
         "SELECT COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') AS category, COUNT(*) AS total, " +
         "SUM(LOWER(r.status) IN ('resolved','closed')) AS resolved, " +
         "SUM(LOWER(r.status) IN ('pending','submitted')) AS pending, " +
@@ -246,21 +245,20 @@ async function buildAnalyticsData(filters, window, options = {}) {
         assignmentJoin + scope.sql + " GROUP BY COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') ORDER BY total DESC LIMIT 500",
         scope.params
     ), []);
-    const previousCategoryRows = window.previousStart ? await safe("previousCategories", () => {
+    const previousCategoryPromise = window.previousStart ? safe("previousCategories", () => {
         const previousScope = analyticsReportScope(filters, { ...window, startDate: window.previousStart, endDate: window.previousEnd });
         return db.query(
             "SELECT COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') AS category, COUNT(*) AS total " +
             assignmentJoin + previousScope.sql + " GROUP BY COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized')",
             previousScope.params
         );
-    }, []) : [];
-    const prioritiesByCount = await safe("priorities", () => db.query(
+    }, []) : Promise.resolve([]);
+    const prioritiesPromise = safe("priorities", () => db.query(
         "SELECT LOWER(a.priority) AS priority, COUNT(*) AS total, " +
         "SUM(LOWER(r.status) NOT IN ('resolved','closed','rejected')) AS unresolved" +
         assignmentJoin + scope.sql + (scope.sql ? " AND " : " WHERE ") + "a.priority IS NOT NULL GROUP BY LOWER(a.priority) ORDER BY total DESC",
         scope.params
     ), []);
-
     let effectiveGranularity = filters.granularity;
     if (window.range === "all" && effectiveGranularity === "daily") effectiveGranularity = "monthly";
     if (window.startDate && effectiveGranularity === "daily") {
@@ -291,7 +289,7 @@ async function buildAnalyticsData(filters, window, options = {}) {
         resolvedEventSql += " AND r.updated_at >= ? AND r.updated_at < DATE_ADD(?, INTERVAL 1 DAY)";
         resolvedParams.push(window.startDate, window.endDate);
     }
-    const seriesRows = await safe("complaintTrend", () => db.query(
+    const seriesPromise = safe("complaintTrend", () => db.query(
         "SELECT event_period AS period, SUM(submitted) AS submitted, SUM(resolved) AS resolved FROM (" +
         "SELECT " + bucket + " AS event_period, 1 AS submitted, 0 AS resolved" + assignmentJoin + submittedEventSql +
         " UNION ALL SELECT " + resolvedBucket + " AS event_period, 0 AS submitted, 1 AS resolved" + assignmentJoin + resolvedEventSql +
@@ -301,13 +299,12 @@ async function buildAnalyticsData(filters, window, options = {}) {
     const registrationTrendSql = window.startDate
         ? "SELECT DATE_FORMAT(u.created_at, '%Y-%m-01') AS period, COUNT(*) AS total FROM users u WHERE LOWER(u.role) = 'citizen' AND u.created_at >= ? AND u.created_at < DATE_ADD(?, INTERVAL 1 DAY) GROUP BY period ORDER BY period LIMIT 1200"
         : "SELECT DATE_FORMAT(u.created_at, '%Y-%m-01') AS period, COUNT(*) AS total FROM users u WHERE LOWER(u.role) = 'citizen' GROUP BY period ORDER BY period LIMIT 1200";
-    const citizenTrendRows = await safe("citizenTrend", () => db.query(registrationTrendSql, window.startDate ? [window.startDate, window.endDate] : []), []);
-
+    const citizenTrendPromise = safe("citizenTrend", () => db.query(registrationTrendSql, window.startDate ? [window.startDate, window.endDate] : []), []);
     const institutionScope = analyticsReportScope(filters, window);
     const scheduleExpr = hasSchedules
         ? ", SUM(CASE WHEN LOWER(r.status) NOT IN ('resolved','closed','rejected') AND EXISTS (SELECT 1 FROM institution_report_schedules s WHERE s.report_id = r.report_id AND s.end_date < CURRENT_DATE) THEN 1 ELSE 0 END) AS overdue"
         : ", NULL AS overdue";
-    const institutionRows = await safe("institutionPerformance", () => db.query(
+    const institutionPromise = safe("institutionPerformance", () => db.query(
         "SELECT i.institution_id, i.institution_name, COALESCE(performance.total,0) AS total, " +
         "COALESCE(performance.resolved,0) AS resolved, COALESCE(performance.pending,0) AS pending, " +
         "COALESCE(performance.in_progress,0) AS in_progress, COALESCE(performance.rejected,0) AS rejected, " +
@@ -325,7 +322,7 @@ async function buildAnalyticsData(filters, window, options = {}) {
         [...institutionScope.params, filters.institutionId, filters.institutionId]
     ), []);
 
-    const locationRows = await safe("locations", () => db.query(
+    const locationsPromise = safe("locations", () => db.query(
         "SELECT ROUND(r.latitude,2) AS latitude_approx, ROUND(r.longitude,2) AS longitude_approx, COUNT(*) AS total, " +
         "SUM(LOWER(r.status) IN ('resolved','closed')) AS resolved, " +
         "SUM(LOWER(r.status) IN ('pending','submitted')) AS pending, " +
@@ -335,28 +332,8 @@ async function buildAnalyticsData(filters, window, options = {}) {
         "r.latitude IS NOT NULL AND r.longitude IS NOT NULL GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2) HAVING COUNT(*) >= 2 ORDER BY total DESC",
         scope.params
     ), []);
-    const topLocationConditions = locationRows.slice(0, 10).map(() => "(ROUND(r.latitude,2) = ? AND ROUND(r.longitude,2) = ?)").join(" OR ");
-    const topLocationParams = locationRows.slice(0, 10).flatMap(row => [Number(row.latitude_approx), Number(row.longitude_approx)]);
-    const locationCategoryRows = topLocationConditions ? await safe("locationCategories", () => db.query(
-        "SELECT ROUND(r.latitude,2) AS latitude_approx, ROUND(r.longitude,2) AS longitude_approx, " +
-        "COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') AS category, COUNT(*) AS total " +
-        assignmentJoin + scope.sql + (scope.sql ? " AND " : " WHERE ") +
-        "r.latitude IS NOT NULL AND r.longitude IS NOT NULL AND (" + topLocationConditions + ") " +
-        "GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2), COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') ORDER BY total DESC",
-        [...scope.params, ...topLocationParams]
-    ), []) : [];
-    const previousLocationRows = window.previousStart ? await safe("previousLocations", () => {
-        const previousScope = analyticsReportScope(filters, { ...window, startDate: window.previousStart, endDate: window.previousEnd });
-        return db.query(
-            "SELECT ROUND(r.latitude,2) AS latitude_approx, ROUND(r.longitude,2) AS longitude_approx, COUNT(*) AS total " +
-            assignmentJoin + previousScope.sql + (previousScope.sql ? " AND " : " WHERE ") +
-            "r.latitude IS NOT NULL AND r.longitude IS NOT NULL GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2) HAVING COUNT(*) >= 2",
-            previousScope.params
-        );
-    }, []) : [];
-
     const reviewScope = analyticsReportScope(filters, window);
-    const latestAiRows = await safe("reviewPatterns", () => db.query(
+    const latestAiPromise = safe("reviewPatterns", () => db.query(
         "SELECT COUNT(DISTINCT CASE WHEN ai.is_suspicious = 1 THEN r.report_id END) AS suspicious_flagged, " +
         "COUNT(DISTINCT CASE WHEN ai.is_possible_duplicate = 1 THEN r.report_id END) AS duplicate_pending " +
         "FROM reports r LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id " +
@@ -364,36 +341,83 @@ async function buildAnalyticsData(filters, window, options = {}) {
         reviewScope.sql,
         reviewScope.params
     ), [{ suspicious_flagged: 0, duplicate_pending: 0 }]);
-    const confirmedDuplicateRows = await safe("confirmedDuplicates", () => db.query(
+    const confirmedDuplicatesPromise = safe("confirmedDuplicates", () => db.query(
         "SELECT COUNT(*) AS total FROM admin_report_duplicates d JOIN reports r ON r.report_id = d.report_id " +
         "LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id " + reviewScope.sql,
         reviewScope.params
     ), [{ total: 0 }]);
-    const dismissedDuplicateRows = await safe("dismissedDuplicates", () => db.query(
+    const dismissedDuplicatesPromise = safe("dismissedDuplicates", () => db.query(
         "SELECT COUNT(*) AS total FROM admin_report_actions act JOIN reports r ON r.report_id = act.report_id " +
         "LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id " +
         (reviewScope.sql ? reviewScope.sql + " AND " : "WHERE ") + "act.action_type = 'dismiss_duplicate'",
         reviewScope.params
     ), [{ total: 0 }]);
+    const [statuses, categories, previousCategoryRows, prioritiesByCount, seriesRows, citizenTrendRows,
+        institutionRows, locationRows, latestAiRows, confirmedDuplicateRows, dismissedDuplicateRows] = await Promise.all([
+        statusesPromise, categoriesPromise, previousCategoryPromise, prioritiesPromise, seriesPromise, citizenTrendPromise,
+        institutionPromise, locationsPromise, latestAiPromise, confirmedDuplicatesPromise, dismissedDuplicatesPromise
+    ]);
+    const topLocationConditions = locationRows.slice(0, 10).map(() => "(ROUND(r.latitude,2) = ? AND ROUND(r.longitude,2) = ?)").join(" OR ");
+    const topLocationParams = locationRows.slice(0, 10).flatMap(row => [Number(row.latitude_approx), Number(row.longitude_approx)]);
+    const locationCategoryPromise = topLocationConditions ? safe("locationCategories", () => db.query(
+        "SELECT ROUND(r.latitude,2) AS latitude_approx, ROUND(r.longitude,2) AS longitude_approx, " +
+        "COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') AS category, COUNT(*) AS total " +
+        assignmentJoin + scope.sql + (scope.sql ? " AND " : " WHERE ") +
+        "r.latitude IS NOT NULL AND r.longitude IS NOT NULL AND (" + topLocationConditions + ") " +
+        "GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2), COALESCE(NULLIF(TRIM(r.category), ''), 'Uncategorized') ORDER BY total DESC",
+        [...scope.params, ...topLocationParams]
+    ), []) : Promise.resolve([]);
+    const previousLocationPromise = window.previousStart ? safe("previousLocations", () => {
+        const previousScope = analyticsReportScope(filters, { ...window, startDate: window.previousStart, endDate: window.previousEnd });
+        return db.query(
+            "SELECT ROUND(r.latitude,2) AS latitude_approx, ROUND(r.longitude,2) AS longitude_approx, COUNT(*) AS total " +
+            assignmentJoin + previousScope.sql + (previousScope.sql ? " AND " : " WHERE ") +
+            "r.latitude IS NOT NULL AND r.longitude IS NOT NULL GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2) HAVING COUNT(*) >= 2",
+            previousScope.params
+        );
+    }, []) : Promise.resolve([]);
+
+    const activeInstitutionsPromise = safe("activeInstitutions", () => db.query(
+        "SELECT COUNT(DISTINCT i.institution_id) AS total FROM institutions i " +
+        "JOIN institution_user_accounts ua ON ua.institution_id = i.institution_id " +
+        "JOIN users u ON u.user_id = ua.user_id AND u.account_status = 'active' AND LOWER(u.role) = 'institution' " +
+        (filters.institutionId ? "WHERE i.institution_id = ?" : ""),
+        filters.institutionId ? [filters.institutionId] : []
+    ), [{ total: 0 }]);
+    const reportOrder = {
+        newest: "r.created_at DESC, r.report_id DESC",
+        oldest: "r.created_at ASC, r.report_id ASC",
+        resolution: "CASE WHEN LOWER(r.status) IN ('resolved','closed') THEN TIMESTAMPDIFF(SECOND,r.created_at,r.updated_at) ELSE NULL END DESC, r.created_at DESC",
+        priority: "FIELD(LOWER(a.priority),'high','medium','low'), r.created_at DESC",
+        status: "LOWER(r.status) ASC, r.created_at DESC"
+    }[filters.sort];
+    const reportsPromise = safe("complaintTable", () => db.query(
+        "SELECT r.report_id, CONCAT('CF-',r.report_id) AS tracking_code, r.title, r.category, r.status, " +
+        "r.created_at, r.updated_at, a.priority, i.institution_name, " +
+        "CASE WHEN LOWER(r.status) IN ('resolved','closed') THEN ROUND(TIMESTAMPDIFF(SECOND,r.created_at,r.updated_at)/3600,1) ELSE NULL END AS resolution_hours " +
+        "FROM reports r LEFT JOIN admin_report_assignments a ON a.report_id=r.report_id " +
+        "LEFT JOIN institutions i ON i.institution_id=a.institution_id " + scope.sql +
+        " ORDER BY " + reportOrder + " LIMIT ? OFFSET ?",
+        [...scope.params, options.pageSize || 25, (filters.page - 1) * (options.pageSize || 25)]
+    ), []);
+    const categoryOptionsPromise = safe("categoryOptions", () => db.query(
+        "SELECT DISTINCT TRIM(category) AS category FROM reports WHERE category IS NOT NULL AND TRIM(category) <> '' ORDER BY category LIMIT 200"
+    ), []);
+    const institutionOptionsPromise = safe("institutionOptions", () => db.query(
+        "SELECT institution_id, institution_name FROM institutions ORDER BY institution_name"
+    ), []);
+    const [locationCategoryRows, previousLocationRows, activeInstitutionRows, reports, categoryOptionRows, institutionOptionRows] = await Promise.all([
+        locationCategoryPromise, previousLocationPromise, activeInstitutionsPromise,
+        reportsPromise, categoryOptionsPromise, institutionOptionsPromise
+    ]);
+
 
     const reportTotal = Number(summary.total_complaints || 0);
     const resolvedTotal = Number(summary.resolved_complaints || 0);
     const registeredCitizens = Number(registrationRows[0]?.registered_citizens || 0);
     const activeCitizens = Number(summary.participating_citizens || 0);
     const repeatCitizens = Number(repeatRows[0]?.repeat_citizens || 0);
-    let activeInstitutionCount = 0;
-    try {
-        const [[row]] = await db.query(
-            "SELECT COUNT(DISTINCT i.institution_id) AS total FROM institutions i " +
-            "JOIN institution_user_accounts ua ON ua.institution_id = i.institution_id " +
-            "JOIN users u ON u.user_id = ua.user_id AND u.account_status = 'active' AND LOWER(u.role) = 'institution' " +
-            (filters.institutionId ? "WHERE i.institution_id = ?" : ""),
-            filters.institutionId ? [filters.institutionId] : []
-        );
-        activeInstitutionCount = Number(row?.total || 0);
-    } catch (error) {
-        errors.activeInstitutions = "Active institution data is unavailable.";
-    }
+    const activeInstitutionCount = Number(activeInstitutionRows[0]?.total || 0);
     const total = value => Number(value || 0);
     const metrics = {
         total_registered_citizens: registeredCitizens,
@@ -473,23 +497,6 @@ async function buildAnalyticsData(filters, window, options = {}) {
             has_comparison: Boolean(window.previousStart)
         };
     });
-    const reportOrder = {
-        newest: "r.created_at DESC, r.report_id DESC",
-        oldest: "r.created_at ASC, r.report_id ASC",
-        resolution: "CASE WHEN LOWER(r.status) IN ('resolved','closed') THEN TIMESTAMPDIFF(SECOND,r.created_at,r.updated_at) ELSE NULL END DESC, r.created_at DESC",
-        priority: "FIELD(LOWER(a.priority),'high','medium','low'), r.created_at DESC",
-        status: "LOWER(r.status) ASC, r.created_at DESC"
-    }[filters.sort];
-    const reports = await safe("complaintTable", () => db.query(
-        "SELECT r.report_id, CONCAT('CF-',r.report_id) AS tracking_code, r.title, r.category, r.status, " +
-        "r.created_at, r.updated_at, a.priority, i.institution_name, " +
-        "CASE WHEN LOWER(r.status) IN ('resolved','closed') THEN ROUND(TIMESTAMPDIFF(SECOND,r.created_at,r.updated_at)/3600,1) ELSE NULL END AS resolution_hours " +
-        "FROM reports r LEFT JOIN admin_report_assignments a ON a.report_id=r.report_id " +
-        "LEFT JOIN institutions i ON i.institution_id=a.institution_id " + scope.sql +
-        " ORDER BY " + reportOrder + " LIMIT ? OFFSET ?",
-        [...scope.params, pageSize, (filters.page - 1) * pageSize]
-    ), []);
-
     return {
         success: true,
         range: { key: window.range, start_date: window.startDate, end_date: window.endDate, previous_start_date: window.previousStart, previous_end_date: window.previousEnd },
@@ -509,7 +516,7 @@ async function buildAnalyticsData(filters, window, options = {}) {
             overdue: hasSchedules ? total(row.overdue) : null
         })),
         locations: locationInsights,
-        map_locations: locationInsights.slice(0, 1000),
+        map_locations: locationInsights.slice(0, 250),
         location_categories: locationCategoryRows.map(row => ({
             location_key: `${Number(row.latitude_approx).toFixed(2)}|${Number(row.longitude_approx).toFixed(2)}`,
             category: row.category, total: total(row.total)
@@ -533,8 +540,8 @@ async function buildAnalyticsData(filters, window, options = {}) {
             resolution_hours: row.resolution_hours == null ? null : Number(row.resolution_hours)
         })),
         pagination: { page: filters.page, page_size: pageSize, total: reportTotal, pages: Math.max(1, Math.ceil(reportTotal / pageSize)) },
-        options: { categories: (await safe("categoryOptions", () => db.query("SELECT DISTINCT TRIM(category) AS category FROM reports WHERE category IS NOT NULL AND TRIM(category) <> '' ORDER BY category LIMIT 200"), [])).map(row => row.category),
-            institutions: (await safe("institutionOptions", () => db.query("SELECT institution_id, institution_name FROM institutions ORDER BY institution_name"), [])).map(row => ({ institution_id: Number(row.institution_id), institution_name: row.institution_name })),
+        options: { categories: categoryOptionRows.map(row => row.category),
+            institutions: institutionOptionRows.map(row => ({ institution_id: Number(row.institution_id), institution_name: row.institution_name })),
             locations: locationInsights.slice(0, 100).map(item => ({ key: item.key, label: item.label, total: item.total })) },
         has_schedules: hasSchedules,
         updated_at: new Date().toISOString(),

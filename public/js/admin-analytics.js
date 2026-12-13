@@ -6,8 +6,10 @@
     const number = value => Number(value || 0).toLocaleString(document.documentElement.lang === "bn" ? "bn-BD" : "en-US");
     const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
     const dateText = value => value ? new Date(value).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "—";
-    let page = 1, pages = 1, total = 0, timer = 0, initialized = false, map = null, mapLayer = null, heatLayer = null, requestToken = 0, currentData = null;
+    let page = 1, pages = 1, total = 0, timer = 0, initialized = false, map = null, mapLayer = null, heatLayer = null, requestToken = 0, currentData = null, lastMapSignature = "";
     const knownLocationOptions = new Map();
+    const responseCache = new Map();
+    const analyticsCacheTtlMs = 20000;
     const paramsFromForm = () => {
         const params = new URLSearchParams(new FormData(form));
         params.set("page", String(page));
@@ -173,9 +175,12 @@
     }
     function renderMap(locations) {
         const host = $("analyticsMap"), empty = $("analyticsLocationEmpty");
-        if (!window.L || !locations.length) { host.hidden = true; empty.hidden = false; empty.textContent = window.L ? "No repeated complaint clusters with coordinates are available for these filters." : "The map library could not load. Cluster counts remain protected and are not shown as exact addresses."; if (mapLayer) mapLayer.clearLayers(); heatLayer?.setPoints([]); return; }
+        if (!window.L || !locations.length) { host.hidden = true; empty.hidden = false; empty.textContent = window.L ? "No repeated complaint clusters with coordinates are available for these filters." : "The map library could not load. Cluster counts remain protected and are not shown as exact addresses."; if (mapLayer) mapLayer.clearLayers(); heatLayer?.setPoints([]); lastMapSignature = ""; return; }
         host.hidden = false; empty.hidden = true;
         if (!map) { map = L.map(host, { scrollWheelZoom: false }).setView([locations[0].latitude, locations[0].longitude], 11); L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }).addTo(map); heatLayer = createHeatLayer().addTo(map); mapLayer = L.layerGroup().addTo(map); }
+        const signature = locations.map(item => `${item.key}:${item.total}:${item.resolved}:${item.pending}:${item.in_progress}:${item.common_category}`).join(";");
+        if (signature === lastMapSignature) { window.setTimeout(() => map.invalidateSize(), 0); return; }
+        lastMapSignature = signature;
         heatLayer.setPoints(locations);
         mapLayer.clearLayers();
         const bounds = [];
@@ -201,31 +206,44 @@
         institution.innerHTML = '<option value="">All institutions</option>' + data.options.institutions.map(value => `<option value="${Number(value.institution_id)}">${esc(value.institution_name)}</option>`).join("");
         category.value = selectedCategory; institution.value = selectedInstitution;
     }
-    async function load() {
+    function renderData(data) {
+        currentData = data;
+        fillOptions(data); renderMetrics(data); renderTrend(data.series); renderStatuses(data.statuses);
+        renderIssues(data); renderLocations(data); renderMatrix(data);
+        renderBars("analyticsPriorities", data.priorities, "priority");
+        renderBars("analyticsAging", data.aging.map(item => ({ ...item, key: ({ lt_24h: "Under 24 hours", "1_3d": "1–3 days", "4_7d": "4–7 days", "8_14d": "8–14 days", gt_14d: "Over 14 days" })[item.key] })), "key");
+        renderInstitutionRows(data.institutions); renderCitizens(data); renderResolution(data); renderIntegrity(data); renderMap(data.map_locations || data.locations); renderComplaints(data);
+    }
+    async function load(forceRefresh = false) {
         if ($("analytics").hidden) return;
         const token = ++requestToken;
-        showError(""); $("analyticsUpdatedAt").textContent = "Refreshing…";
+        showError("");
+        const query = paramsFromForm().toString();
+        const cached = responseCache.get(query);
+        if (!forceRefresh && cached && Date.now() - cached.storedAt < analyticsCacheTtlMs) {
+            renderData(cached.data);
+            $("analyticsUpdatedAt").textContent = "Showing recent results · refreshing…";
+        } else {
+            $("analyticsUpdatedAt").textContent = "Refreshing…";
+        }
         try {
-            const response = await fetch(`/api/admin/analytics?${paramsFromForm()}`, { headers: { Accept: "application/json" } });
+            const response = await fetch(`/api/admin/analytics?${query}`, { headers: { Accept: "application/json" }, cache: "no-store" });
             const data = await response.json();
             if (!response.ok || !data.success) throw new Error(data.message || "Analytics could not be loaded.");
             if (token !== requestToken) return;
-            currentData = data;
-            fillOptions(data); renderMetrics(data); renderTrend(data.series); renderStatuses(data.statuses);
-            renderIssues(data); renderLocations(data); renderMatrix(data);
-            renderBars("analyticsPriorities", data.priorities, "priority");
-            renderBars("analyticsAging", data.aging.map(item => ({ ...item, key: ({ lt_24h: "Under 24 hours", "1_3d": "1–3 days", "4_7d": "4–7 days", "8_14d": "8–14 days", gt_14d: "Over 14 days" })[item.key] })), "key");
-            renderInstitutionRows(data.institutions); renderCitizens(data); renderResolution(data); renderIntegrity(data); renderMap(data.map_locations || data.locations); renderComplaints(data);
+            responseCache.set(query, { data, storedAt: Date.now() });
+            if (responseCache.size > 20) responseCache.delete(responseCache.keys().next().value);
+            renderData(data);
             const update = new Date(data.updated_at);
             $("analyticsUpdatedAt").textContent = `Updated ${update.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
             if (Object.keys(data.component_errors || {}).length) showError("Some analytics panels could not be loaded from the current database schema. Available panels remain visible; inspect server logs for component details.");
-        } catch (error) { if (token === requestToken) { $("analyticsUpdatedAt").textContent = "Data unavailable"; showError(error.message || "Unable to load analytics. Please retry."); } }
+        } catch (error) { if (token === requestToken) { $("analyticsUpdatedAt").textContent = cached ? "Showing saved results · refresh failed" : "Data unavailable"; showError(error.message || "Unable to load analytics. Please retry."); } }
     }
     window.loadAdminAnalytics = () => { if (!initialized) { initialized = true; load(); } else load(); };
     form.elements.range.addEventListener("change", () => { const custom = form.elements.range.value === "custom"; document.querySelectorAll(".analytics-custom-date").forEach(label => { label.hidden = !custom; }); });
     form.addEventListener("submit", event => { event.preventDefault(); page = 1; load(); });
     form.addEventListener("reset", () => window.setTimeout(() => { page = 1; document.querySelectorAll(".analytics-custom-date").forEach(label => { label.hidden = true; }); $("analyticsSearch").value = ""; $("analyticsSort").value = "newest"; load(); }, 0));
-    $("analyticsRefresh").addEventListener("click", load);
+    $("analyticsRefresh").addEventListener("click", () => load(true));
     $("analyticsSearch").addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(() => { page = 1; load(); }, 320); });
     $("analyticsSort").addEventListener("change", () => { page = 1; load(); });
     $("analyticsPrevious").addEventListener("click", () => { if (page > 1) { page--; load(); } });
