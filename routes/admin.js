@@ -194,8 +194,14 @@ router.get("/institutions", async (_req, res) => {
             const institution = institutionById.get(Number(report.institution_id));
             if (!institution) continue;
             const status = String(report.status || "").toLowerCase();
-            if (["resolved", "closed"].includes(status)) institution.completed_reports.push(report);
-            else if (status !== "rejected") institution.forwarded_reports.push(report);
+            if (["resolved", "closed"].includes(status)) {
+                institution.completed_reports.push(report);
+            } else if (["forwarded", "in_progress"].includes(status)) {
+                // Keep institution-assigned reports in the forwarded list while work is underway.
+                institution.forwarded_reports.push(report);
+            } else if (status !== "rejected") {
+                institution.forwarded_reports.push(report);
+            }
         }
         res.json({ success: true, institutions });
     } catch (error) {

@@ -600,11 +600,9 @@ function renderReports() {
             .some(value => String(value || "").toLowerCase().includes(searchText));
 
 
-        const matchesStatus =
-
-            selectedStatus === "all" ||
-
-            report.status === selectedStatus;
+        const matchesStatus = selectedStatus === "all" ||
+            report.status === selectedStatus ||
+            (selectedStatus === "Forwarded" && report.status === "In Progress");
 
 
         const matchesPriority =
@@ -1014,6 +1012,11 @@ async function updateSelectedReport(statusOverride) {
     if (!report) return;
 
     const status = statusOverride || statusSelect.value;
+    if (!status) {
+        showToast("Choose an available status before saving.", "error");
+        statusSelect.focus();
+        return;
+    }
     const institution = institutionSelect.value;
     let reason = "";
     if (status === "rejected") {

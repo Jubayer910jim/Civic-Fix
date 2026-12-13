@@ -600,6 +600,7 @@ td {
 
     color: #53667b;
     font-size: 10px;
+    font-weight: 700;
 }
 
 tbody tr:last-child td {
@@ -1599,3 +1600,99 @@ body.dark-admin .institution-report-counts{color:#a3b2c3}body.dark-admin .instit
 .admin-announcement-item.unread{border-left:3px solid #d43b3b!important;background:#fff8f7!important}.dark-admin .admin-announcement-item.unread{border-color:#713a3b!important;background:#382526!important}
 
 .admin-notification-timestamp{display:block;margin-top:4px;color:#8291a1;font-size:11px;font-variant-numeric:tabular-nums}body.dark-admin .admin-notification-timestamp{color:#aab9c9}
+
+/* Slightly larger admin text and clearer muted-text contrast in both themes. */
+body { font-size: 16.5px; }
+.nav-link { font-size: 13px; }
+.topbar p, .date-display { font-size: 12px; }
+.welcome-area p, .section-title p { font-size: 13px; }
+.system-status { font-size: 11px; }
+.panel-header p { font-size: 11px; }
+.stat-card small { font-size: 11px; }
+.search-box input, .filter-area select { font-size: 12px; }
+.activity-item strong { font-size: 12px; }
+.activity-item p { font-size: 11px; }
+.activity-item small { font-size: 10px; }
+.institution-item small, .institution-directory-filter, .institution-directory-filter select { font-size: 13px; }
+.institution-report-counts { font-size: 11px; }
+.institution-report-counts summary { font-size: 12px; }
+.institution-report-counts li { font-size: 11px; }
+.institution-report-counts li small, .institution-report-counts>details>p { font-size: 10px; }
+.admin-user-result-copy strong, .admin-conversation-row strong { font-size: 13px; }
+.admin-user-result-copy small, .admin-conversation-row small { font-size: 11px; }
+
+body:not(.dark-admin) { color: #1b2d43; }
+body:not(.dark-admin) .topbar p,
+body:not(.dark-admin) .date-display,
+body:not(.dark-admin) .welcome-area p,
+body:not(.dark-admin) .section-title p,
+body:not(.dark-admin) .panel-header p,
+body:not(.dark-admin) .activity-item p,
+body:not(.dark-admin) .activity-item small,
+body:not(.dark-admin) .institution-report-counts,
+body:not(.dark-admin) .institution-report-counts li small,
+body:not(.dark-admin) .institution-report-counts>details>p,
+body:not(.dark-admin) .admin-user-result-copy small,
+body:not(.dark-admin) .admin-conversation-row small { color: #536579; }
+
+body.dark-admin { color: #f1f5fb; }
+body.dark-admin .topbar p,
+body.dark-admin .date-display,
+body.dark-admin .welcome-area p,
+body.dark-admin .section-title p,
+body.dark-admin .panel-header p,
+body.dark-admin .activity-item p,
+body.dark-admin .activity-item small,
+body.dark-admin .institution-report-counts,
+body.dark-admin .institution-report-counts li small,
+body.dark-admin .institution-report-counts>details>p,
+body.dark-admin .admin-user-result-copy small,
+body.dark-admin .admin-conversation-row small { color: #c2cfdd; }
+
+/* Keep the pending-report count clear in either theme. */
+#pendingReports { color: #17334e; font-size: 32px; line-height: 1.1; }
+body.dark-admin #pendingReports { color: #f4f8ff; }
+@media (max-width: 800px) {
+    #pendingReports { font-size: 26px; }
+}
+body:not(.dark-admin) td { color: #29394d; font-weight: 700; }
+body.dark-admin td { color: #f7faff; font-weight: 700; }
+
+/* Give the admin interface a consistently stronger text weight. */
+body .admin-layout *:not(i):not(svg):not(path) { font-weight: 600 !important; }
+body .admin-layout :is(h1, h2, h3, h4, h5, h6, strong, b) { font-weight: 800 !important; }
+
+/* Stronger table headings and clearer AI summary hierarchy. */
+.admin-layout th { font-size: 12px; font-weight: 700 !important; }
+.ai-summary-panel .panel-header h3 { font-size: 18px; font-weight: 800 !important; }
+.ai-summary-item strong { font-size: 13px; font-weight: 700 !important; }
+.ai-summary-item small { font-size: 12px; font-weight: 600 !important; }
+.ai-summary-panel .ai-badge { font-size: 12px; font-weight: 700 !important; }
+@media (max-width: 600px) {
+    .admin-layout th { font-size: 11px; }
+    .ai-summary-panel .panel-header h3 { font-size: 17px; }
+}
+
+/* Improve contrast for every sidebar label and navigation item. */
+body .admin-layout .sidebar .nav-link,
+body .admin-layout .sidebar .admin-profile strong,
+body .admin-layout .sidebar .admin-profile small,
+body .admin-layout .sidebar .sidebar-label,
+body .admin-layout .sidebar .sidebar-help strong,
+body .admin-layout .sidebar .sidebar-help small,
+body .admin-layout .sidebar .back-home { color: #f3f7fc; font-weight: 700 !important; }
+body .admin-layout .sidebar .sidebar-label { color: #dce8f3; }
+body .admin-layout .sidebar .admin-profile small,
+body .admin-layout .sidebar .sidebar-help small { color: #d0dce9; }
+body .admin-layout .sidebar .brand { color: #f8fbff; font-weight: 800 !important; }
+body .admin-layout .sidebar .brand > span:not(.brand-icon) { color: #f8fbff; font-weight: 800 !important; }
+body .admin-layout .sidebar .brand strong { color: #5ce0bd; font-weight: 800 !important; }
+
+/* Make AI summary counts and descriptions easier to read in either theme. */
+.ai-summary-item strong,
+.ai-summary-item strong[id] { font-size: 15px; font-weight: 700 !important; }
+.ai-summary-item small { font-size: 13px; font-weight: 600 !important; }
+body:not(.dark-admin) .ai-summary-item strong { color: #172538; }
+body:not(.dark-admin) .ai-summary-item small { color: #34475d; }
+body.dark-admin .ai-summary-item strong { color: #f8fbff; }
+body.dark-admin .ai-summary-item small { color: #e2ebf5; }
