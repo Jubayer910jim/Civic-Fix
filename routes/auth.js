@@ -2,7 +2,6 @@
 const express = require("express");
 const bcrypt = require("bcrypt");
 const crypto = require("crypto");
-const nodemailer = require("nodemailer");
 const { OAuth2Client } = require("google-auth-library");
 const db = require("../config/db");
 
@@ -13,30 +12,9 @@ const OTP_RESEND_WAIT_SECONDS = 60;
 const MAX_OTP_ATTEMPTS = 5;
 const PASSWORD_RESET_TOKEN_MINUTES = 15;
 
-// Gmail SMTP transporter
-function createEmailTransporter() {
-    if (!process.env.EMAIL_USER || !process.env.EMAIL_APP_PASSWORD) {
-        throw new Error("Email configuration is missing in the .env file.");
-    }
-
-    return nodemailer.createTransport({
-        host: "smtp.gmail.com",
-        port: 587,
-        secure: false,
-        requireTLS: true,
-        auth: {
-            user: process.env.EMAIL_USER,
-            pass: process.env.EMAIL_APP_PASSWORD
-        }
-    });
-}
-
 // Send registration OTP
 async function sendRegistrationEmail(email, otp) {
-    const transporter = createEmailTransporter();
-
-    await transporter.sendMail({
-        from: `"Civic Fix" <${process.env.EMAIL_USER}>`,
+    await sendGmailApiEmail({
         to: email,
         subject: "Your Civic Fix verification code",
         text: `Your Civic Fix verification code is ${otp}. It expires in ${OTP_EXPIRY_MINUTES} minutes. Do not share this code with anyone.`,
@@ -66,10 +44,7 @@ function isPermanentlyRejectedRecipient(error, email) {
 }
 
 async function sendGoogleLoginEmail(email, otp) {
-    const transporter = createEmailTransporter();
-
-    await transporter.sendMail({
-        from: `"Civic Fix" <${process.env.EMAIL_USER}>`,
+    await sendGmailApiEmail({
         to: email,
         subject: "Your Civic Fix sign-in code",
         text: `Your Civic Fix sign-in verification code is ${otp}. It expires in ${OTP_EXPIRY_MINUTES} minutes. Do not share this code with anyone.`,
