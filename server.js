@@ -140,6 +140,9 @@ app.use(
 // Registration and OTP routes
 app.use("/api/auth", authRoutes);
 
+// Institution operations APIs (role checks are enforced by the router per endpoint).
+app.use("/api/institution/operations", require("./routes/institution-operations"));
+
 // Admin portal APIs are mounted before the legacy admin endpoints below.
 app.use("/api/admin", requireRole("admin"), require("./routes/admin"));
 
