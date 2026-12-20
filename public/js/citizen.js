@@ -1622,6 +1622,7 @@ function renderAllReports() {
                     ${escapeHTML(getTranslatedStatus(report.status))}
                 </span>
                 <div class="citizen-report-actions">
+                    <button type="button" class="report-history-button" data-report-history="${Number(report.report_id)}" data-en="View history" data-bn="ইতিহাস দেখুন">View history</button>
                     <button type="button" class="report-delete-button" data-delete-report="${Number(report.report_id)}">Delete</button>
                 </div>
             </div>
@@ -1673,10 +1674,38 @@ async function deleteCitizenReport(reportId) {
     } catch (error) { showToast(error.message || "Unable to delete report."); }
 }
 
+async function openReportHistory(reportId) {
+    const modal = $("reportHistoryModal"), content = $("reportHistoryContent");
+    if (!modal || !content) return;
+    const report = citizenReports.find(item => Number(item.report_id) === Number(reportId));
+    $("reportHistorySubtitle").textContent = report ? `${report.title} · ${report.id}` : `Report #${reportId}`;
+    content.innerHTML = '<div class="report-history-loading">Loading verified activity…</div>';
+    modal.hidden = false; modal.setAttribute("aria-hidden", "false"); modal.classList.add("show");
+    try {
+        const data = await apiRequest(`/api/reports/${Number(reportId)}/history`);
+        const events = Array.isArray(data.history) ? data.history : [];
+        if (!events.length) { content.innerHTML = '<div class="report-history-empty">No historical status events are available yet. New updates will appear here as they happen.</div>'; return; }
+        content.innerHTML = `<ol class="report-history-timeline">${events.map(item => {
+            const date = new Date(item.created_at);
+            const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+            return `<li class="report-history-event"><span class="report-history-dot" aria-hidden="true">✓</span><article><div class="report-history-event-top"><h3>${escapeHTML(item.action_label || getTranslatedStatus(item.new_status))}</h3><span class="report-history-role">${escapeHTML(item.actor_role || "system")}</span></div><time>${escapeHTML(when)}</time><p>${escapeHTML(item.remarks || "")}</p><small>Updated by ${escapeHTML(item.actor_name || "System")}</small></article></li>`;
+        }).join("")}</ol>`;
+    } catch (error) { content.innerHTML = `<div class="report-history-empty error">${escapeHTML(error.message || "Unable to load report history.")}</div>`; }
+}
+function closeReportHistory() {
+    const modal = $("reportHistoryModal");
+    if (!modal) return;
+    modal.classList.remove("show"); modal.hidden = true; modal.setAttribute("aria-hidden", "true");
+}
 $("allReportsList")?.addEventListener("click", event => {
+    const history = event.target.closest("[data-report-history]");
+    if (history) { openReportHistory(history.dataset.reportHistory); return; }
     const remove = event.target.closest("[data-delete-report]");
     if (remove) deleteCitizenReport(remove.dataset.deleteReport);
 });
+$("closeReportHistory")?.addEventListener("click", closeReportHistory);
+$("reportHistoryModal")?.addEventListener("click", event => { if (event.target.id === "reportHistoryModal") closeReportHistory(); });
+document.addEventListener("keydown", event => { if (event.key === "Escape") closeReportHistory(); });
 
 document.querySelectorAll("[data-citizen-report-filter]").forEach(card => {
     const openFilteredReports = () => {
