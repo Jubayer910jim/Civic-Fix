@@ -518,3 +518,5 @@ body.dark.citizen-page .report-history-dot{background:#214333;border-color:#3b76
 body.dark.citizen-page .report-history-role{background:#254235;color:#bce8d0}
 body.dark.citizen-page .report-history-button{background:#203d31;color:#bce8d0;border-color:#426c56}
 @media(max-width:600px){.report-history-modal{padding:21px 17px;border-radius:19px}.report-history-event{grid-template-columns:32px minmax(0,1fr);gap:10px}.report-history-event:not(:last-child)::before{left:15px}.report-history-dot{width:32px;height:32px}.report-history-event article{padding:12px}.report-history-event-top{align-items:flex-start;flex-direction:column;gap:7px}}
+
+.report-history-backdrop[hidden]{display:none!important}
