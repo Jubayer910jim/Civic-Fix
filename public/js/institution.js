@@ -368,21 +368,8 @@ function renderStats(stats) {
     $("progressCount").textContent = Number(stats.inProgress || 0).toLocaleString(locale);
     $("resolvedCount").textContent = Number(stats.resolved || 0).toLocaleString(locale);
     $("navReportCount").textContent = Number(stats.total || 0).toLocaleString(locale);
-    renderOperationalInsights();
 }
 
-function renderOperationalInsights() {
-    const openReports = reports.filter(report => !["resolved", "closed", "rejected"].includes(statusKey(report.status)));
-    const overdue = openReports.filter(report => Number(report.work_overdue) === 1 || report.work_overdue === true).length;
-    const scheduled = openReports.filter(report => report.schedule_start_date && report.schedule_end_date).length;
-    const unscheduled = openReports.length - scheduled;
-    const locale = currentLanguage === "bn" ? "bn-BD" : "en-US";
-    $("overdueWorkCount").textContent = overdue.toLocaleString(locale);
-    $("scheduledWorkCount").textContent = scheduled.toLocaleString(locale);
-    $("needsSchedulingCount").textContent = unscheduled.toLocaleString(locale);
-    const overdueCard = document.querySelector("[data-operations-filter='overdue']");
-    if (overdueCard) overdueCard.setAttribute("aria-label", `${t("overdueWork")}: ${overdue}`);
-}
 
 function jumpToAssignedReports(status) {
     const filter = $("statusFilter");
@@ -619,11 +606,6 @@ $("menuButton").addEventListener("click", () => {
     const open = $("institutionSidebar").classList.toggle("open");
     $("menuButton").setAttribute("aria-expanded", String(open));
 });
-document.querySelectorAll("[data-operations-filter]").forEach(card => card.addEventListener("click", () => {
-    $("statusFilter").value = card.dataset.operationsFilter;
-    renderReports();
-    $("assignedReports").scrollIntoView({ behavior: "smooth", block: "start" });
-}));
 
 document.querySelectorAll("[data-page]").forEach(link => link.addEventListener("click", event => {
     event.preventDefault();
