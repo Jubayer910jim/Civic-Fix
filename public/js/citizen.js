@@ -1682,7 +1682,9 @@ async function openReportHistory(reportId) {
     content.innerHTML = '<div class="report-history-loading">Loading verified activity…</div>';
     modal.hidden = false; modal.setAttribute("aria-hidden", "false"); modal.classList.add("show");
     try {
-        const data = await apiRequest(`/api/reports/${Number(reportId)}/history`);
+        const response = await fetch(`/api/reports/${Number(reportId)}/history`, { credentials: "same-origin" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load report history.");
         const events = Array.isArray(data.history) ? data.history : [];
         if (!events.length) { content.innerHTML = '<div class="report-history-empty">No historical status events are available yet. New updates will appear here as they happen.</div>'; return; }
         content.innerHTML = `<ol class="report-history-timeline">${events.map(item => {
