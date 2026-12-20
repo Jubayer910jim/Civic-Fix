@@ -2182,6 +2182,21 @@ if ($("locationButton")) {
                     latitude: position.coords.latitude,
                     longitude: position.coords.longitude
                 };
+                const gpsAccuracy = Number.isFinite(position.coords.accuracy)
+                    ? Math.max(1, Math.round(position.coords.accuracy)) : null;
+                const accuracyStatus = $("locationAccuracy");
+                if (accuracyStatus) {
+                    accuracyStatus.textContent = gpsAccuracy
+                        ? getCurrentText(
+                            `GPS point captured (±${gpsAccuracy} m). The address below is matched from map data.`,
+                            `GPS অবস্থান নেওয়া হয়েছে (±${gpsAccuracy} মিটার)। নিচের ঠিকানাটি মানচিত্রের তথ্য থেকে পাওয়া।`
+                        )
+                        : getCurrentText(
+                            "GPS point captured. The address below is matched from map data.",
+                            "GPS অবস্থান নেওয়া হয়েছে। নিচের ঠিকানাটি মানচিত্রের তথ্য থেকে পাওয়া।"
+                        );
+                    accuracyStatus.hidden = false;
+                }
                 if ($("latitude")) {
                     $("latitude").value = position.coords.latitude.toFixed(7);
                 }
@@ -2199,15 +2214,13 @@ if ($("locationButton")) {
                     const result = await apiRequest(`${API_URL}/reverse-geocode?${params.toString()}`);
                     if (result.address && $("issueLocation")) {
                         $("issueLocation").value = result.address;
-                        const accuracy = Number.isFinite(position.coords.accuracy)
-                            ? Math.max(1, Math.round(position.coords.accuracy)) : null;
                         showToast(getCurrentText(
-                            accuracy
-                                ? `Mapped address and GPS point added (device accuracy about ±${accuracy} m).`
-                                : "Mapped address and GPS point were added to the complaint.",
-                            accuracy
-                                ? `মানচিত্রের ঠিকানা ও GPS অবস্থান যোগ হয়েছে (ডিভাইসের নির্ভুলতা প্রায় ±${accuracy} মিটার)।`
-                                : "মানচিত্রের ঠিকানা ও GPS অবস্থান অভিযোগে যোগ হয়েছে।"
+                            gpsAccuracy && gpsAccuracy > 30
+                                ? `Address and GPS point added, but GPS accuracy is about ±${gpsAccuracy} m. Move outdoors and retry for a more precise point.`
+                                : "Address and GPS point added to your complaint.",
+                            gpsAccuracy && gpsAccuracy > 30
+                                ? `ঠিকানা ও GPS অবস্থান যোগ হয়েছে, তবে GPS নির্ভুলতা প্রায় ±${gpsAccuracy} মিটার। আরও নির্ভুল অবস্থানের জন্য বাইরে গিয়ে আবার চেষ্টা করুন।`
+                                : "আপনার অভিযোগে ঠিকানা ও GPS অবস্থান যোগ হয়েছে।"
                         ));
                     } else {
                         showToast(getCurrentText(
@@ -2217,9 +2230,16 @@ if ($("locationButton")) {
                     }
                 } catch (error) {
                     console.warn("Current location reverse geocoding failed:", error.message);
+                    const gpsFallback = getCurrentText(
+                        `GPS point: ${position.coords.latitude.toFixed(7)}, ${position.coords.longitude.toFixed(7)} (address lookup unavailable)`,
+                        `GPS অবস্থান: ${position.coords.latitude.toFixed(7)}, ${position.coords.longitude.toFixed(7)} (ঠিকানা পাওয়া যায়নি)`
+                    );
+                    if ($("issueLocation") && !$("issueLocation").value.trim()) {
+                        $("issueLocation").value = gpsFallback;
+                    }
                     showToast(getCurrentText(
-                        "GPS location was added, but the address could not be found. Please enter it manually.",
-                        "GPS অবস্থান যোগ হয়েছে, তবে ঠিকানা খুঁজে পাওয়া যায়নি। নিজে লিখুন।"
+                        "GPS coordinates were saved. The street address could not be matched; please add a nearby road, building or area name.",
+                        "GPS স্থানাঙ্ক সংরক্ষিত হয়েছে। রাস্তার ঠিকানা পাওয়া যায়নি; কাছের রাস্তা, ভবন বা এলাকার নাম যোগ করুন।"
                     ));
                 } finally {
                     button.disabled = false;
@@ -2251,7 +2271,7 @@ if ($("locationButton")) {
             },
             {
                 enableHighAccuracy: true,
-                timeout: 12000,
+                timeout: 30000,
                 maximumAge: 0
             }
         );
