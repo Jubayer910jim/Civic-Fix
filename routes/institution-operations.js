@@ -21,8 +21,9 @@ function fail(res,error,label) {
   return res.status(500).json({success:false,message:"The operation could not be completed."});
 }
 router.use((req,res,next)=>{
-  if (!req.session?.user || req.session.user.role!=="institution")
-    return res.status(401).json({success:false,message:"Institution sign-in required."});
+  if (!req.session?.user) return res.status(401).json({success:false,message:"Sign-in required."});
+  if (req.path.startsWith("/citizen/") && req.session.user.role === "citizen") return next();
+  if (req.session.user.role !== "institution") return res.status(403).json({success:false,message:"Institution access required."});
   next();
 });
 
@@ -135,7 +136,7 @@ router.get("/analytics",async(req,res)=>{
 router.get("/escalations",async(req,res)=>{
   try{const a=await institution(req);if(!a)return res.status(403).json({success:false});
     const [rows]=await db.query(
-      `SELECT r.report_id,r.title,r.status,r.created_at,r.priority,s.end_date,
+      `SELECT r.report_id,r.title,r.status,r.created_at,x.priority,s.end_date,
        COALESCE(p.escalation_days,0) escalation_days,
        DATEDIFF(CURRENT_DATE,COALESCE(s.end_date,DATE_ADD(r.created_at,INTERVAL COALESCE(p.target_days,7) DAY))) days_late
        FROM reports r JOIN admin_report_assignments x ON x.report_id=r.report_id
