@@ -52,10 +52,10 @@
                 </section>
 
                 <section class="stat-grid" aria-label="Report summary" data-i18n-aria="reportSummary">
-                    <article class="stat-card"><span class="stat-icon total" aria-hidden="true">▤</span><small data-i18n="totalAssigned">Total assigned</small><strong id="totalCount">0</strong></article>
-                    <article class="stat-card"><span class="stat-icon pending" aria-hidden="true">◷</span><small data-i18n="awaitingAction">Awaiting action</small><strong id="pendingCount">0</strong></article>
-                    <article class="stat-card"><span class="stat-icon progress" aria-hidden="true">↻</span><small data-i18n="inProgress">In progress</small><strong id="progressCount">0</strong></article>
-                    <article class="stat-card"><span class="stat-icon resolved" aria-hidden="true">✓</span><small data-i18n="resolved">Resolved</small><strong id="resolvedCount">0</strong></article>
+                    <button type="button" class="stat-card stat-card-button" data-report-filter="all" aria-label="Show all assigned reports"><span class="stat-icon total" aria-hidden="true">▤</span><small data-i18n="totalAssigned">Total assigned</small><strong id="totalCount">0</strong><span class="stat-card-hint">View all reports <span aria-hidden="true">→</span></span></button>
+                    <button type="button" class="stat-card stat-card-button" data-report-filter="pending" aria-label="Show reports awaiting action"><span class="stat-icon pending" aria-hidden="true">◷</span><small data-i18n="awaitingAction">Awaiting action</small><strong id="pendingCount">0</strong><span class="stat-card-hint">View queue <span aria-hidden="true">→</span></span></button>
+                    <button type="button" class="stat-card stat-card-button" data-report-filter="in_progress" aria-label="Show reports in progress"><span class="stat-icon progress" aria-hidden="true">↻</span><small data-i18n="inProgress">In progress</small><strong id="progressCount">0</strong><span class="stat-card-hint">View progress <span aria-hidden="true">→</span></span></button>
+                    <button type="button" class="stat-card stat-card-button" data-report-filter="resolved" aria-label="Show resolved reports"><span class="stat-icon resolved" aria-hidden="true">✓</span><small data-i18n="resolved">Resolved</small><strong id="resolvedCount">0</strong><span class="stat-card-hint">View completed <span aria-hidden="true">→</span></span></button>
                 </section>
 
                 <section class="reports-section" id="assignedReports">
