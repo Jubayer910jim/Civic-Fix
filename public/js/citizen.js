@@ -1623,7 +1623,6 @@ function renderAllReports() {
                 </span>
                 <div class="citizen-report-actions">
                     <button type="button" class="report-history-button" data-report-history="${Number(report.report_id)}" data-en="View history" data-bn="ইতিহাস দেখুন">View history</button>
-                    <button type="button" class="report-delete-button" data-delete-report="${Number(report.report_id)}">Delete</button>
                 </div>
             </div>
         </article>
@@ -1665,15 +1664,6 @@ async function loadCitizenReports() {
     }
 }
 
-async function deleteCitizenReport(reportId) {
-    if (!window.confirm("Delete this report? This cannot be undone.")) return;
-    try {
-        await apiRequest(`${API_URL}/reports/${Number(reportId)}`, { method: "DELETE" });
-        await Promise.allSettled([loadCitizenReports(), loadCitizenStats()]);
-        showToast("Report deleted.");
-    } catch (error) { showToast(error.message || "Unable to delete report."); }
-}
-
 async function openReportHistory(reportId) {
     const modal = $("reportHistoryModal"), content = $("reportHistoryContent");
     if (!modal || !content) return;
@@ -1702,8 +1692,6 @@ function closeReportHistory() {
 $("allReportsList")?.addEventListener("click", event => {
     const history = event.target.closest("[data-report-history]");
     if (history) { openReportHistory(history.dataset.reportHistory); return; }
-    const remove = event.target.closest("[data-delete-report]");
-    if (remove) deleteCitizenReport(remove.dataset.deleteReport);
 });
 $("closeReportHistory")?.addEventListener("click", closeReportHistory);
 $("reportHistoryModal")?.addEventListener("click", event => { if (event.target.id === "reportHistoryModal") closeReportHistory(); });
