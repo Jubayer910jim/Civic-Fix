@@ -32,6 +32,9 @@ const translations = {
         reportEvidence: "Report evidence", untitled: "Untitled report", generalIssue: "General issue", locationMissing: "Location not given",
         noDescription: "No description provided.", reportedBy: "Reported by", citizen: "Citizen", priority: "Priority", submitted: "Submitted",
         markInProgress: "Mark in progress", markResolved: "Mark resolved", scheduleRequired: "Save the work schedule before updating this report.", tryAgain: "Try again", reportUpdated: "Report progress updated.",
+        operationsSnapshot: "OPERATIONS SNAPSHOT", workloadOverview: "Workload overview", workloadDescription: "A live view of scheduling and overdue work in your assigned queue.",
+        overdueWork: "Overdue work", viewOverdue: "View overdue reports", scheduledWork: "Scheduled work", withTargetDates: "Reports with target dates",
+        needsScheduling: "Needs scheduling", withoutTargetDates: "Open reports without a schedule",
         reportLocation: "Open report location", workSchedule: "Work schedule", plannedStart: "Planned start date", targetEnd: "Target completion date",
         scheduleSaved: "Schedule saved. The citizen and administrators were notified.", scheduleError: "Unable to save the work schedule.",
         scheduledPeriod: "Scheduled work", overdue: "Work is overdue", delayExplanation: "Progress or delay explanation", explanationPlaceholder: "Explain the current progress or why work is delayed…",
@@ -63,6 +66,9 @@ const translations = {
         reportEvidence: "প্রতিবেদনের ছবি", untitled: "শিরোনামহীন প্রতিবেদন", generalIssue: "সাধারণ সমস্যা", locationMissing: "অবস্থান দেওয়া হয়নি",
         noDescription: "কোনো বিবরণ দেওয়া হয়নি।", reportedBy: "প্রতিবেদনকারী", citizen: "নাগরিক", priority: "অগ্রাধিকার", submitted: "জমা হয়েছে",
         markInProgress: "কাজ শুরু করুন", markResolved: "সমাধান চিহ্নিত করুন", scheduleRequired: "প্রতিবেদনের অবস্থা পরিবর্তনের আগে কাজের সময়সূচি সংরক্ষণ করুন।", tryAgain: "আবার চেষ্টা করুন", reportUpdated: "প্রতিবেদনের অগ্রগতি আপডেট হয়েছে।",
+        operationsSnapshot: "কাজের সারসংক্ষেপ", workloadOverview: "কাজের অবস্থা", workloadDescription: "বরাদ্দকৃত প্রতিবেদনের সময়সূচি ও বিলম্বের হালনাগাদ চিত্র।",
+        overdueWork: "সময়সীমা পেরিয়েছে", viewOverdue: "বিলম্বিত প্রতিবেদন দেখুন", scheduledWork: "সময়সূচি নির্ধারিত", withTargetDates: "লক্ষ্যমাত্রার তারিখসহ প্রতিবেদন",
+        needsScheduling: "সময়সূচি প্রয়োজন", withoutTargetDates: "সময়সূচি ছাড়া চলমান প্রতিবেদন",
         reportLocation: "প্রতিবেদনের অবস্থান খুলুন", workSchedule: "কাজের সময়সূচি", plannedStart: "কাজ শুরুর তারিখ", targetEnd: "সমাধানের লক্ষ্যমাত্রার তারিখ",
         scheduleSaved: "সময়সূচি সংরক্ষিত হয়েছে। নাগরিক ও প্রশাসকদের জানানো হয়েছে।", scheduleError: "কাজের সময়সূচি সংরক্ষণ করা যায়নি।",
         scheduledPeriod: "নির্ধারিত কাজ", overdue: "কাজের সময়সীমা পেরিয়েছে", delayExplanation: "অগ্রগতি বা বিলম্বের ব্যাখ্যা", explanationPlaceholder: "বর্তমান অগ্রগতি বা কাজ দেরি হওয়ার কারণ লিখুন…",
@@ -362,6 +368,20 @@ function renderStats(stats) {
     $("progressCount").textContent = Number(stats.inProgress || 0).toLocaleString(locale);
     $("resolvedCount").textContent = Number(stats.resolved || 0).toLocaleString(locale);
     $("navReportCount").textContent = Number(stats.total || 0).toLocaleString(locale);
+    renderOperationalInsights();
+}
+
+function renderOperationalInsights() {
+    const openReports = reports.filter(report => !["resolved", "closed", "rejected"].includes(statusKey(report.status)));
+    const overdue = openReports.filter(report => Number(report.work_overdue) === 1 || report.work_overdue === true).length;
+    const scheduled = openReports.filter(report => report.schedule_start_date && report.schedule_end_date).length;
+    const unscheduled = openReports.length - scheduled;
+    const locale = currentLanguage === "bn" ? "bn-BD" : "en-US";
+    $("overdueWorkCount").textContent = overdue.toLocaleString(locale);
+    $("scheduledWorkCount").textContent = scheduled.toLocaleString(locale);
+    $("needsSchedulingCount").textContent = unscheduled.toLocaleString(locale);
+    const overdueCard = document.querySelector("[data-operations-filter='overdue']");
+    if (overdueCard) overdueCard.setAttribute("aria-label", `${t("overdueWork")}: ${overdue}`);
 }
 
 function getVisibleReports() {
@@ -370,7 +390,10 @@ function getVisibleReports() {
     return reports.filter(report => {
         const searchable = [report.title, report.tracking_code, report.report_id, report.category_name,
             report.location_address, report.citizen_name, report.description].join(" ").toLowerCase();
-        return searchable.includes(query) && (status === "all" || statusKey(report.status) === status);
+        const statusMatches = status === "all" || (status === "overdue"
+            ? Number(report.work_overdue) === 1 || report.work_overdue === true
+            : statusKey(report.status) === status);
+        return searchable.includes(query) && statusMatches;
     });
 }
 
@@ -578,6 +601,12 @@ $("menuButton").addEventListener("click", () => {
     const open = $("institutionSidebar").classList.toggle("open");
     $("menuButton").setAttribute("aria-expanded", String(open));
 });
+document.querySelectorAll("[data-operations-filter]").forEach(card => card.addEventListener("click", () => {
+    $("statusFilter").value = card.dataset.operationsFilter;
+    renderReports();
+    $("assignedReports").scrollIntoView({ behavior: "smooth", block: "start" });
+}));
+
 document.querySelectorAll("[data-page]").forEach(link => link.addEventListener("click", event => {
     event.preventDefault();
     showInstitutionPage(link.dataset.page);
