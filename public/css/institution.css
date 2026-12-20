@@ -226,3 +226,40 @@ body.dark .account-avatar{border-color:#243b3a;box-shadow:0 0 0 1px #405957,0 4p
 @media(prefers-reduced-motion:reduce){
  .refresh-button,.appearance-button,.language-button,.report-actions button{transition:none}
 }
+
+
+/* Softer light palette and interactive summary cards. */
+:root{
+ --canvas:#edf2f1;
+ --surface:#f8faf9;
+ --ink:#203b3b;
+ --muted:#718381;
+ --line:#d9e3e0;
+ --shadow:0 14px 36px rgba(29,65,65,.065);
+}
+body{background:var(--canvas)}
+.institution-shell{background:radial-gradient(ellipse at 82% 0%,rgba(15,145,128,.045),transparent 34rem),var(--canvas)}
+.institution-sidebar{background:#f7f9f8}
+.institution-topbar{background:rgba(247,250,249,.94)}
+body.dark .institution-sidebar{background:var(--surface)}
+body.dark .institution-topbar{background:rgba(23,37,38,.92)}
+.welcome-panel{background:linear-gradient(112deg,#deeee7,#e3edf0 70%,#e9eaf1);border-color:#d3e2dc}
+.reports-section{background:rgba(247,250,249,.72);border-color:#dce6e2}
+.stat-card-button{position:relative;width:100%;font:inherit;color:var(--ink);text-align:left;cursor:pointer;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease,background .18s ease}
+.stat-card-button:hover,.stat-card-button:focus-visible{transform:translateY(-3px);border-color:#9fc8ba;box-shadow:0 14px 30px rgba(31,91,76,.09);outline:none}
+.stat-card-button:focus-visible{outline:3px solid rgba(8,127,120,.2);outline-offset:2px}
+.stat-card-button.is-selected{border-color:#81b9a6;background:#edf6f1;box-shadow:inset 0 0 0 1px rgba(8,127,120,.08),0 8px 22px rgba(31,91,76,.06)}
+.stat-card-hint{grid-column:2;display:flex;align-items:center;gap:5px;margin-top:3px;color:var(--teal);font-size:10px;font-weight:750;opacity:.85}
+.stat-card-hint span{font-size:14px;transition:transform .18s}
+.stat-card-button:hover .stat-card-hint span{transform:translateX(3px)}
+.report-card{overflow:hidden;border:1px solid #dce6e2;background:var(--surface);box-shadow:0 7px 22px rgba(30,65,60,.045)}
+.report-card:hover{border-color:#c2d8ce;box-shadow:0 10px 26px rgba(30,65,60,.075)}
+.report-card[open]{background:#fbfcfb}
+.report-summary{background:linear-gradient(110deg,rgba(255,255,255,.48),rgba(239,245,242,.6))}
+.report-card[open] .report-summary{border-bottom:1px solid var(--line)}
+body.dark .stat-card-button.is-selected{background:#203b36;border-color:#477d6e}
+body.dark .stat-card-hint{color:#82d5bb}
+body.dark .report-card{background:#1b2b2c;border-color:#344849}
+body.dark .report-card[open]{background:#1d3030}
+body.dark .report-summary{background:linear-gradient(110deg,rgba(37,57,56,.65),rgba(29,47,48,.75))}
+@media(prefers-reduced-motion:reduce){.stat-card-button,.stat-card-hint span{transition:none}.stat-card-button:hover{transform:none}}
