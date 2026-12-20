@@ -58,11 +58,32 @@
                     <article class="stat-card"><span class="stat-icon resolved" aria-hidden="true">✓</span><small data-i18n="resolved">Resolved</small><strong id="resolvedCount">0</strong></article>
                 </section>
 
+                <section class="institution-operations" aria-label="Institution operations snapshot">
+                    <div class="operations-heading">
+                        <div><span class="eyebrow" data-i18n="operationsSnapshot">OPERATIONS SNAPSHOT</span><h2 data-i18n="workloadOverview">Workload overview</h2><p data-i18n="workloadDescription">A live view of scheduling and overdue work in your assigned queue.</p></div>
+                    </div>
+                    <div class="operations-grid">
+                        <button type="button" class="operations-card overdue" data-operations-filter="overdue">
+                            <span class="operations-card-icon" aria-hidden="true">!</span>
+                            <span class="operations-card-copy"><small data-i18n="overdueWork">Overdue work</small><strong id="overdueWorkCount">0</strong><em data-i18n="viewOverdue">View overdue reports</em></span>
+                            <span class="operations-card-arrow" aria-hidden="true">↗</span>
+                        </button>
+                        <article class="operations-card scheduled">
+                            <span class="operations-card-icon" aria-hidden="true">✓</span>
+                            <span class="operations-card-copy"><small data-i18n="scheduledWork">Scheduled work</small><strong id="scheduledWorkCount">0</strong><em data-i18n="withTargetDates">Reports with target dates</em></span>
+                        </article>
+                        <article class="operations-card unscheduled">
+                            <span class="operations-card-icon" aria-hidden="true">◷</span>
+                            <span class="operations-card-copy"><small data-i18n="needsScheduling">Needs scheduling</small><strong id="needsSchedulingCount">0</strong><em data-i18n="withoutTargetDates">Open reports without a schedule</em></span>
+                        </article>
+                    </div>
+                </section>
+
                 <section class="reports-section" id="assignedReports">
                     <div class="section-heading"><div><span class="eyebrow" data-i18n="yourQueue">YOUR QUEUE</span><h2 data-i18n="assignedReports">Assigned reports</h2><p data-i18n="queueDescription">Open a report to review details and update its progress.</p></div><button type="button" id="refreshButton" class="refresh-button"><span aria-hidden="true">↻</span><span data-i18n="refresh">Refresh</span></button></div>
                     <div class="report-toolbar">
                         <label class="search-field"><span aria-hidden="true">⌕</span><input id="reportSearch" type="search" placeholder="Search reports, categories or locations" data-i18n-placeholder="searchPlaceholder" autocomplete="off"></label>
-                        <label class="filter-field"><span class="visually-hidden" data-i18n="filterStatus">Filter by status</span><select id="statusFilter"><option value="all" data-i18n="allStatuses">All statuses</option><option value="pending" data-i18n="awaitingAction">Awaiting action</option><option value="in_progress" data-i18n="inProgress">In progress</option><option value="resolved" data-i18n="resolved">Resolved</option></select></label>
+                        <label class="filter-field"><span class="visually-hidden" data-i18n="filterStatus">Filter by status</span><select id="statusFilter"><option value="all" data-i18n="allStatuses">All statuses</option><option value="pending" data-i18n="awaitingAction">Awaiting action</option><option value="in_progress" data-i18n="inProgress">In progress</option><option value="resolved" data-i18n="resolved">Resolved</option><option value="overdue" data-i18n="overdueWork">Overdue work</option></select></label>
                     </div>
                     <div id="reportList" class="report-list" aria-live="polite"><div class="loading-state"><span class="spinner"></span><span data-i18n="loadingReports">Loading assigned reports…</span></div></div>
                 </section>
