@@ -1772,6 +1772,12 @@ function navigate(sectionName) {
         $("sidebar").classList.remove("open");
     }
 
+    // Stop the inbox refresh loop as soon as the citizen leaves the inbox.
+    if (sectionName !== "inbox" && inboxRefreshTimer) {
+        clearInterval(inboxRefreshTimer);
+        inboxRefreshTimer = null;
+    }
+
     window.scrollTo({ top: 0, behavior: "smooth" });
 
     if (sectionName === "my-reports") {
