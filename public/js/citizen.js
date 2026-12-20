@@ -1622,7 +1622,7 @@ function renderAllReports() {
                     ${escapeHTML(getTranslatedStatus(report.status))}
                 </span>
                 <div class="citizen-report-actions">
-                    <button type="button" class="report-delete-button" data-delete-report="${Number(report.report_id)}">Delete</button>
+                    <button type="button" class="report-history-button" data-report-history="${Number(report.report_id)}" data-en="View history" data-bn="ইতিহাস দেখুন">View history</button>
                 </div>
             </div>
         </article>
@@ -1664,19 +1664,38 @@ async function loadCitizenReports() {
     }
 }
 
-async function deleteCitizenReport(reportId) {
-    if (!window.confirm("Delete this report? This cannot be undone.")) return;
+async function openReportHistory(reportId) {
+    const modal = $("reportHistoryModal"), content = $("reportHistoryContent");
+    if (!modal || !content) return;
+    const report = citizenReports.find(item => Number(item.report_id) === Number(reportId));
+    $("reportHistorySubtitle").textContent = report ? `${report.title} · ${report.id}` : `Report #${reportId}`;
+    content.innerHTML = '<div class="report-history-loading">Loading verified activity…</div>';
+    modal.hidden = false; modal.setAttribute("aria-hidden", "false"); modal.classList.add("show");
     try {
-        await apiRequest(`${API_URL}/reports/${Number(reportId)}`, { method: "DELETE" });
-        await Promise.allSettled([loadCitizenReports(), loadCitizenStats()]);
-        showToast("Report deleted.");
-    } catch (error) { showToast(error.message || "Unable to delete report."); }
+        const response = await fetch(`/api/reports/${Number(reportId)}/history`, { credentials: "same-origin" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.message || "Unable to load report history.");
+        const events = Array.isArray(data.history) ? data.history : [];
+        if (!events.length) { content.innerHTML = '<div class="report-history-empty">No historical status events are available yet. New updates will appear here as they happen.</div>'; return; }
+        content.innerHTML = `<ol class="report-history-timeline">${events.map(item => {
+            const date = new Date(item.created_at);
+            const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+            return `<li class="report-history-event"><span class="report-history-dot" aria-hidden="true">✓</span><article><div class="report-history-event-top"><h3>${escapeHTML(item.action_label || getTranslatedStatus(item.new_status))}</h3><span class="report-history-role">${escapeHTML(item.actor_role || "system")}</span></div><time>${escapeHTML(when)}</time><p>${escapeHTML(item.remarks || "")}</p><small>Updated by ${escapeHTML(item.actor_name || "System")}</small></article></li>`;
+        }).join("")}</ol>`;
+    } catch (error) { content.innerHTML = `<div class="report-history-empty error">${escapeHTML(error.message || "Unable to load report history.")}</div>`; }
 }
-
+function closeReportHistory() {
+    const modal = $("reportHistoryModal");
+    if (!modal) return;
+    modal.classList.remove("show"); modal.hidden = true; modal.setAttribute("aria-hidden", "true");
+}
 $("allReportsList")?.addEventListener("click", event => {
-    const remove = event.target.closest("[data-delete-report]");
-    if (remove) deleteCitizenReport(remove.dataset.deleteReport);
+    const history = event.target.closest("[data-report-history]");
+    if (history) { openReportHistory(history.dataset.reportHistory); return; }
 });
+$("closeReportHistory")?.addEventListener("click", closeReportHistory);
+$("reportHistoryModal")?.addEventListener("click", event => { if (event.target.id === "reportHistoryModal") closeReportHistory(); });
+document.addEventListener("keydown", event => { if (event.key === "Escape") closeReportHistory(); });
 
 document.querySelectorAll("[data-citizen-report-filter]").forEach(card => {
     const openFilteredReports = () => {
@@ -1770,6 +1789,12 @@ function navigate(sectionName) {
 
     if ($("sidebar")) {
         $("sidebar").classList.remove("open");
+    }
+
+    // Stop the inbox refresh loop as soon as the citizen leaves the inbox.
+    if (sectionName !== "inbox" && inboxRefreshTimer) {
+        clearInterval(inboxRefreshTimer);
+        inboxRefreshTimer = null;
     }
 
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2157,6 +2182,21 @@ if ($("locationButton")) {
                     latitude: position.coords.latitude,
                     longitude: position.coords.longitude
                 };
+                const gpsAccuracy = Number.isFinite(position.coords.accuracy)
+                    ? Math.max(1, Math.round(position.coords.accuracy)) : null;
+                const accuracyStatus = $("locationAccuracy");
+                if (accuracyStatus) {
+                    accuracyStatus.textContent = gpsAccuracy
+                        ? getCurrentText(
+                            `GPS point captured (±${gpsAccuracy} m). The address below is matched from map data.`,
+                            `GPS অবস্থান নেওয়া হয়েছে (±${gpsAccuracy} মিটার)। নিচের ঠিকানাটি মানচিত্রের তথ্য থেকে পাওয়া।`
+                        )
+                        : getCurrentText(
+                            "GPS point captured. The address below is matched from map data.",
+                            "GPS অবস্থান নেওয়া হয়েছে। নিচের ঠিকানাটি মানচিত্রের তথ্য থেকে পাওয়া।"
+                        );
+                    accuracyStatus.hidden = false;
+                }
                 if ($("latitude")) {
                     $("latitude").value = position.coords.latitude.toFixed(7);
                 }
@@ -2174,15 +2214,13 @@ if ($("locationButton")) {
                     const result = await apiRequest(`${API_URL}/reverse-geocode?${params.toString()}`);
                     if (result.address && $("issueLocation")) {
                         $("issueLocation").value = result.address;
-                        const accuracy = Number.isFinite(position.coords.accuracy)
-                            ? Math.max(1, Math.round(position.coords.accuracy)) : null;
                         showToast(getCurrentText(
-                            accuracy
-                                ? `Mapped address and GPS point added (device accuracy about ±${accuracy} m).`
-                                : "Mapped address and GPS point were added to the complaint.",
-                            accuracy
-                                ? `মানচিত্রের ঠিকানা ও GPS অবস্থান যোগ হয়েছে (ডিভাইসের নির্ভুলতা প্রায় ±${accuracy} মিটার)।`
-                                : "মানচিত্রের ঠিকানা ও GPS অবস্থান অভিযোগে যোগ হয়েছে।"
+                            gpsAccuracy && gpsAccuracy > 30
+                                ? `Address and GPS point added, but GPS accuracy is about ±${gpsAccuracy} m. Move outdoors and retry for a more precise point.`
+                                : "Address and GPS point added to your complaint.",
+                            gpsAccuracy && gpsAccuracy > 30
+                                ? `ঠিকানা ও GPS অবস্থান যোগ হয়েছে, তবে GPS নির্ভুলতা প্রায় ±${gpsAccuracy} মিটার। আরও নির্ভুল অবস্থানের জন্য বাইরে গিয়ে আবার চেষ্টা করুন।`
+                                : "আপনার অভিযোগে ঠিকানা ও GPS অবস্থান যোগ হয়েছে।"
                         ));
                     } else {
                         showToast(getCurrentText(
@@ -2192,9 +2230,16 @@ if ($("locationButton")) {
                     }
                 } catch (error) {
                     console.warn("Current location reverse geocoding failed:", error.message);
+                    const gpsFallback = getCurrentText(
+                        `GPS point: ${position.coords.latitude.toFixed(7)}, ${position.coords.longitude.toFixed(7)} (address lookup unavailable)`,
+                        `GPS অবস্থান: ${position.coords.latitude.toFixed(7)}, ${position.coords.longitude.toFixed(7)} (ঠিকানা পাওয়া যায়নি)`
+                    );
+                    if ($("issueLocation") && !$("issueLocation").value.trim()) {
+                        $("issueLocation").value = gpsFallback;
+                    }
                     showToast(getCurrentText(
-                        "GPS location was added, but the address could not be found. Please enter it manually.",
-                        "GPS অবস্থান যোগ হয়েছে, তবে ঠিকানা খুঁজে পাওয়া যায়নি। নিজে লিখুন।"
+                        "GPS coordinates were saved. The street address could not be matched; please add a nearby road, building or area name.",
+                        "GPS স্থানাঙ্ক সংরক্ষিত হয়েছে। রাস্তার ঠিকানা পাওয়া যায়নি; কাছের রাস্তা, ভবন বা এলাকার নাম যোগ করুন।"
                     ));
                 } finally {
                     button.disabled = false;
@@ -2226,7 +2271,7 @@ if ($("locationButton")) {
             },
             {
                 enableHighAccuracy: true,
-                timeout: 12000,
+                timeout: 30000,
                 maximumAge: 0
             }
         );

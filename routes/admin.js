@@ -1180,6 +1180,17 @@ router.post("/reports/:reportId/decision", async (req, res) => {
         const [rows] = await connection.query("SELECT report_id, user_id, status FROM reports WHERE report_id = ? FOR UPDATE", [id]);
         if (!rows.length) { await connection.rollback(); return res.status(404).json({ success: false, message: "Report not found." }); }
         const report = rows[0];
+        const nextStatus = action === "approve" ? "forwarded" : "rejected";
+        if (String(report.status || "").toLowerCase() !== nextStatus) {
+            await connection.query(
+                `INSERT INTO report_status_history
+                 (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks)
+                 VALUES (?, ?, ?, ?, 'admin', ?, ?)`,
+                [id, report.status || null, nextStatus, userId(req),
+                 action === "approve" ? "Approved and forwarded to institution" : "Complaint rejected",
+                 reason || (action === "approve" ? "Administrator approved and forwarded the complaint." : null)]
+            );
+        }
         if (action === "approve") {
             const [inst] = await connection.query("SELECT institution_id FROM institutions WHERE institution_id = ? LIMIT 1", [institutionId]);
             if (!inst.length) { await connection.rollback(); return res.status(400).json({ success: false, message: "Selected institution was not found." }); }

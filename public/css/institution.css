@@ -226,3 +226,137 @@ body.dark .account-avatar{border-color:#243b3a;box-shadow:0 0 0 1px #405957,0 4p
 @media(prefers-reduced-motion:reduce){
  .refresh-button,.appearance-button,.language-button,.report-actions button{transition:none}
 }
+
+
+/* Softer light palette and interactive summary cards. */
+:root{
+ --canvas:#edf2f1;
+ --surface:#f8faf9;
+ --ink:#203b3b;
+ --muted:#718381;
+ --line:#d9e3e0;
+ --shadow:0 14px 36px rgba(29,65,65,.065);
+}
+body{background:var(--canvas)}
+.institution-shell{background:radial-gradient(ellipse at 82% 0%,rgba(15,145,128,.045),transparent 34rem),var(--canvas)}
+.institution-sidebar{background:#f7f9f8}
+.institution-topbar{background:rgba(247,250,249,.94)}
+body.dark .institution-sidebar{background:var(--surface)}
+body.dark .institution-topbar{background:rgba(23,37,38,.92)}
+.welcome-panel{background:linear-gradient(112deg,#deeee7,#e3edf0 70%,#e9eaf1);border-color:#d3e2dc}
+.reports-section{background:rgba(247,250,249,.72);border-color:#dce6e2}
+.stat-card-button{position:relative;width:100%;font:inherit;color:var(--ink);text-align:left;cursor:pointer;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease,background .18s ease}
+.stat-card-button:hover,.stat-card-button:focus-visible{transform:translateY(-3px);border-color:#9fc8ba;box-shadow:0 14px 30px rgba(31,91,76,.09);outline:none}
+.stat-card-button:focus-visible{outline:3px solid rgba(8,127,120,.2);outline-offset:2px}
+.stat-card-button.is-selected{border-color:#81b9a6;background:#edf6f1;box-shadow:inset 0 0 0 1px rgba(8,127,120,.08),0 8px 22px rgba(31,91,76,.06)}
+.stat-card-hint{grid-column:2;display:flex;align-items:center;gap:5px;margin-top:3px;color:var(--teal);font-size:10px;font-weight:750;opacity:.85}
+.stat-card-hint span{font-size:14px;transition:transform .18s}
+.stat-card-button:hover .stat-card-hint span{transform:translateX(3px)}
+.report-card{overflow:hidden;border:1px solid #dce6e2;background:var(--surface);box-shadow:0 7px 22px rgba(30,65,60,.045)}
+.report-card:hover{border-color:#c2d8ce;box-shadow:0 10px 26px rgba(30,65,60,.075)}
+.report-card[open]{background:#fbfcfb}
+.report-summary{background:linear-gradient(110deg,rgba(255,255,255,.48),rgba(239,245,242,.6))}
+.report-card[open] .report-summary{border-bottom:1px solid var(--line)}
+body.dark .stat-card-button.is-selected{background:#203b36;border-color:#477d6e}
+body.dark .stat-card-hint{color:#82d5bb}
+body.dark .report-card{background:#1b2b2c;border-color:#344849}
+body.dark .report-card[open]{background:#1d3030}
+body.dark .report-summary{background:linear-gradient(110deg,rgba(37,57,56,.65),rgba(29,47,48,.75))}
+@media(prefers-reduced-motion:reduce){.stat-card-button,.stat-card-hint span{transition:none}.stat-card-button:hover{transform:none}}
+
+
+/* Premium communication workspace: inbox, notifications and announcements */
+.institution-messages-section,.institution-notifications-section,.institution-announcements-section{padding-bottom:8px}
+.institution-messages-section>.section-heading,.institution-notifications-section>.section-heading,.institution-announcements-section>.section-heading{margin-bottom:20px}
+.institution-inbox-layout{grid-template-columns:minmax(260px,320px) minmax(0,1fr);gap:0;border:1px solid #d7e4df;background:#f8fbf9;box-shadow:0 18px 48px rgba(28,67,61,.075)}
+.institution-inbox-sidebar{gap:9px;padding:22px;background:linear-gradient(180deg,#f0f6f3,#f7faf8);border-right:1px solid #dce7e2}
+.institution-inbox-sidebar>label,.institution-inbox-sidebar h3{font-size:11px;letter-spacing:.045em;text-transform:uppercase;color:#56716d}
+.institution-inbox-sidebar h3{display:flex;align-items:center;gap:9px;margin:21px 0 2px;padding-top:17px;border-top:1px solid #dce7e2}
+.institution-inbox-sidebar>input{height:44px;padding-inline:13px;border-color:#d5e2dc;background:#fbfdfc;box-shadow:0 2px 7px rgba(28,67,61,.025)}
+.institution-inbox-sidebar>input:focus{background:#fff;box-shadow:0 0 0 4px rgba(8,124,120,.09)}
+.institution-people-list{gap:6px;max-height:260px;padding:2px}
+.institution-person{min-height:61px;padding:10px;border:1px solid transparent;border-radius:12px;background:transparent;transition:background .18s,border-color .18s,transform .18s}
+.institution-person:hover{transform:translateX(2px);border-color:#d6e7df;background:#fff}
+.institution-person.active,.institution-person[aria-current="true"]{border-color:#c4dfd3;background:#e6f2ec;box-shadow:inset 3px 0 #168675}
+.institution-chat{background:#fbfdfc}
+.institution-chat-header{position:relative;min-height:76px;padding:14px 22px 14px 76px;background:linear-gradient(100deg,#edf5f1,#f7faf8);border-bottom:1px solid #dce7e2}
+.institution-chat-header:before{content:"";position:absolute;left:22px;top:50%;width:38px;height:38px;transform:translateY(-50%);border:1px solid #d2e6dc;border-radius:13px;background:#dceee5}
+.institution-chat-header strong{font-size:14px;letter-spacing:-.15px}
+.institution-chat-header small{margin-top:2px}
+.institution-chat-empty{background:radial-gradient(circle at 50% 42%,rgba(20,139,116,.065),transparent 14rem);font-size:13px}
+.institution-messages{gap:13px;padding:23px;background:linear-gradient(180deg,#f3f7f5,#f8faf9)}
+.institution-message{max-width:min(76%,560px);padding:12px 15px;border:1px solid #dce7e2;border-radius:16px 16px 16px 5px;background:#fff;box-shadow:0 4px 12px rgba(31,65,59,.045)}
+.institution-message.mine{border-color:#c6e3d6;border-radius:16px 16px 5px 16px;background:linear-gradient(135deg,#e2f2e9,#eaf5ef)}
+.institution-message p{font-size:13px;line-height:1.6}
+.institution-message time{margin-top:7px;font-size:10px}
+.institution-compose{gap:10px;padding:15px 18px;border-top:1px solid #dce7e2;background:#fbfdfc}
+.institution-compose textarea{min-height:48px;padding:12px 14px;border:1px solid #d7e4de;border-radius:13px;background:#f3f7f5;font:inherit;font-size:13px;resize:vertical}
+.institution-compose textarea:focus{outline:0;border-color:#80b8a5;background:#fff;box-shadow:0 0 0 4px rgba(8,124,120,.08)}
+.institution-send-button{min-width:90px;align-self:stretch}
+.institution-notification-list{gap:12px}
+.institution-notification{position:relative;align-items:flex-start;gap:15px;min-height:100px;padding:19px 20px;border:1px solid #dce7e2;border-radius:16px;background:linear-gradient(115deg,#fbfdfc,#f4f8f6);box-shadow:0 7px 20px rgba(28,67,61,.035);transition:transform .18s,border-color .18s,box-shadow .18s}
+.institution-notification:hover{transform:translateY(-2px);border-color:#c5ddd2;box-shadow:0 12px 28px rgba(28,67,61,.065)}
+.institution-notification>.institution-person-avatar{width:42px;height:42px;flex:none;border:1px solid #d6e8df;border-radius:14px;background:#e5f1eb;color:#147866;font-size:13px}
+.institution-notification>div{padding-top:1px}
+.institution-notification strong{display:block;color:#244643;font-size:13px;line-height:1.45}
+.institution-notification p{margin:6px 0 7px;color:#657b76;font-size:12px;line-height:1.65;white-space:normal;overflow-wrap:anywhere}
+.institution-notification time{display:inline-block;margin-top:2px;font-size:10px;font-variant-numeric:tabular-nums}
+.institution-notification .notification-read-state{flex:none;margin-left:auto;padding:4px 9px;border:1px solid #d8e6df;border-radius:20px;background:#f0f6f2;color:#678078;font-size:10px;font-weight:750}
+.institution-notification.official-announcement.unread{border-color:#a9d3c2;background:linear-gradient(110deg,#eaf5ee,#f8fbf9);box-shadow:inset 4px 0 #168675,0 7px 20px rgba(28,67,61,.04)}
+.institution-notification.official-announcement.read{opacity:.78}
+.institution-notification>.refresh-button{min-height:34px;padding:0 12px;border-radius:9px}
+.institution-announcement-form{position:relative;max-width:940px;gap:18px;padding:27px;border:1px solid #d9e6df;border-radius:19px;background:linear-gradient(145deg,#fbfdfc,#f2f7f4);box-shadow:0 14px 38px rgba(28,67,61,.055)}
+.institution-announcement-form:before{content:"";display:block;width:46px;height:4px;margin-bottom:0;border-radius:8px;background:linear-gradient(90deg,#087c78,#80b9a2)}
+.institution-announcement-form>label{gap:8px;font-size:12px;color:#49635e}
+.institution-announcement-form input[type="text"],.institution-announcement-form textarea{padding:13px 14px;border-color:#d8e4de;border-radius:12px;background:#f8fbf9;font-size:13px;line-height:1.6}
+.institution-announcement-form textarea{min-height:150px}
+.institution-announcement-form input[type="text"]:focus,.institution-announcement-form textarea:focus{background:#fff}
+.institution-announcement-form fieldset{gap:10px 12px;padding:15px;border-color:#dce7e1;border-radius:13px;background:rgba(255,255,255,.52)}
+.institution-announcement-form fieldset label{min-height:38px;padding:8px 12px;border:1px solid #dce8e1;border-radius:10px;background:#f8fbf9;color:#526c65;transition:border-color .18s,background .18s}
+.institution-announcement-form fieldset label:has(input:checked){border-color:#9fcbb7;background:#e7f3eb;color:#176b5d}
+.institution-announcement-form fieldset input{width:15px;height:15px}
+.institution-announcement-submit{min-height:45px;padding:0 20px;border:0;border-radius:11px;box-shadow:0 7px 16px rgba(8,101,97,.16);font-weight:750}
+.institution-announcement-submit:hover{filter:brightness(1.06);transform:translateY(-1px)}
+.institution-announcement-history{max-width:940px;margin-top:34px}
+.institution-announcement-history h3{display:flex;align-items:center;gap:10px;margin:0 0 15px;color:#294944;font-size:16px;letter-spacing:-.2px}
+.institution-announcement-history h3:before{content:"";width:4px;height:20px;border-radius:5px;background:#168675}
+.institution-announcements-section .institution-notification small{display:inline-flex;margin-top:7px;padding:4px 9px;border-radius:20px;background:#e8f1ec;color:#5c756a;font-size:10px;font-weight:700}
+body.dark .institution-inbox-layout{background:#172727;border-color:#344b49}
+body.dark .institution-inbox-sidebar{background:linear-gradient(180deg,#1b3030,#192a2a);border-color:#344b49}
+body.dark .institution-inbox-sidebar>label,body.dark .institution-inbox-sidebar h3{color:#a9c1b8}
+body.dark .institution-inbox-sidebar h3{border-color:#344b49}
+body.dark .institution-inbox-sidebar>input{background:#172727;border-color:#3b5350}
+body.dark .institution-person:hover,body.dark .institution-person.active{background:#203b36;border-color:#426b5c}
+body.dark .institution-chat,body.dark .institution-compose{background:#192b2b}
+body.dark .institution-chat-header{background:linear-gradient(100deg,#203735,#1b2d2d);border-color:#344b49}
+body.dark .institution-chat-header:before{background:#29463e;border-color:#42665a}
+body.dark .institution-messages{background:linear-gradient(180deg,#172727,#1b2c2c)}
+body.dark .institution-message.mine{background:#203b36;border-color:#426b5b}
+body.dark .institution-compose{border-color:#344b49}
+body.dark .institution-compose textarea{background:#172727;border-color:#3b5350;color:#e2eeea}
+body.dark .institution-notification{background:linear-gradient(115deg,#1c3030,#1a2b2b);border-color:#344b49}
+body.dark .institution-notification strong{color:#e0eee8}
+body.dark .institution-notification p{color:#afc1bb}
+body.dark .institution-notification>.institution-person-avatar{background:#29463e;border-color:#42665a;color:#9bd4bd}
+body.dark .institution-notification .notification-read-state{background:#243a35;border-color:#405c51;color:#b2c8bd}
+body.dark .institution-notification.official-announcement.unread{background:linear-gradient(110deg,#203a34,#1b2e2d);border-color:#426b5c}
+body.dark .institution-announcement-form{background:linear-gradient(145deg,#1d3030,#192b2b);border-color:#344b49}
+body.dark .institution-announcement-form>label,body.dark .institution-announcement-form legend{color:#c3d5ce}
+body.dark .institution-announcement-form input[type="text"],body.dark .institution-announcement-form textarea{background:#172727;border-color:#3b5350;color:#e2eeea}
+body.dark .institution-announcement-form fieldset{background:#1a2c2b;border-color:#344b49}
+body.dark .institution-announcement-form fieldset label{background:#203332;border-color:#3b5350;color:#c1d3cc}
+body.dark .institution-announcement-form fieldset label:has(input:checked){background:#23463b;border-color:#568b72;color:#c6e8d6}
+body.dark .institution-announcement-history h3{color:#d9e9e2}
+body.dark .institution-announcements-section .institution-notification small{background:#263f36;color:#b4d2c2}
+@media(max-width:760px){
+ .institution-inbox-layout{grid-template-columns:minmax(0,1fr)}
+ .institution-inbox-sidebar{padding:15px;border-right:0;border-bottom:1px solid #dce7e2}
+ .institution-chat{min-height:390px}
+ .institution-messages{min-height:250px;padding:15px}
+ .institution-message{max-width:88%}
+ .institution-notification{gap:11px;padding:14px}
+ .institution-notification>.refresh-button{margin-left:53px}
+ .institution-announcement-form{padding:18px}
+ .institution-announcement-form fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){.institution-person,.institution-notification,.institution-announcement-submit{transition:none}.institution-notification:hover,.institution-person:hover,.institution-announcement-submit:hover{transform:none}}

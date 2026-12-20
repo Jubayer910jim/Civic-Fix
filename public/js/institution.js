@@ -384,6 +384,18 @@ function renderOperationalInsights() {
     if (overdueCard) overdueCard.setAttribute("aria-label", `${t("overdueWork")}: ${overdue}`);
 }
 
+function jumpToAssignedReports(status) {
+    const filter = $("statusFilter");
+    if (!filter) return;
+    filter.value = status || "all";
+    renderReports();
+    const section = $("assignedReports");
+    if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.querySelectorAll("[data-report-filter]").forEach(card => {
+        card.classList.toggle("is-selected", card.dataset.reportFilter === filter.value);
+    });
+}
+
 function getVisibleReports() {
     const query = $("reportSearch").value.trim().toLowerCase();
     const status = $("statusFilter").value;
@@ -507,8 +519,14 @@ async function initialize() {
     }
 }
 
+document.querySelectorAll("[data-report-filter]").forEach(card => {
+    card.addEventListener("click", () => jumpToAssignedReports(card.dataset.reportFilter));
+});
 $("reportSearch").addEventListener("input", renderReports);
-$("statusFilter").addEventListener("change", renderReports);
+$("statusFilter").addEventListener("change", () => {
+    renderReports();
+    document.querySelectorAll("[data-report-filter]").forEach(card => card.classList.toggle("is-selected", card.dataset.reportFilter === $("statusFilter").value));
+});
 $("refreshButton").addEventListener("click", refreshInstitutionWorkspace);
 $("refreshInboxButton")?.addEventListener("click", async () => {
     await Promise.all([loadInstitutionConversations(), activeConversationUser ? refreshInstitutionMessages() : Promise.resolve()]);

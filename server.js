@@ -2082,6 +2082,11 @@ app.patch("/api/institution/reports/:reportId/status", requireRole("institution"
         connection = await db.getConnection();
         await connection.beginTransaction();
         await initializeReportStatistics(connection);
+        const [[previousReport]] = await connection.query(
+            "SELECT status FROM reports WHERE report_id = ? AND EXISTS (SELECT 1 FROM admin_report_assignments a WHERE a.report_id = reports.report_id AND a.institution_id = ?) FOR UPDATE",
+            [reportId, account.institution_id]
+        );
+        const previousStatus = previousReport?.status || null;
         const [result] = await connection.query(
             `UPDATE reports SET status = ?, updated_at = CURRENT_TIMESTAMP
              WHERE report_id = ? AND EXISTS (
@@ -2094,6 +2099,16 @@ app.patch("/api/institution/reports/:reportId/status", requireRole("institution"
         if (!result.affectedRows) {
             await connection.rollback();
             return res.status(404).json({ success: false, message: "Assigned report not found or it is closed." });
+        }
+        if (String(previousStatus || "").toLowerCase() !== status) {
+            await connection.query(
+                `INSERT INTO report_status_history
+                 (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks)
+                 VALUES (?, ?, ?, ?, 'institution', ?, ?)`,
+                [reportId, previousStatus, status, getLoggedInUserId(req),
+                 status === "resolved" ? "Complaint resolved" : "Work started",
+                 status === "resolved" ? "The institution marked the complaint as resolved." : "The institution started work on the complaint."]
+            );
         }
         await awardCitizenPointsForReport(connection, reportId);
         if (status === "resolved") await incrementFixedOnce(connection, reportId);
@@ -2534,6 +2549,35 @@ app.get(
 // ==========================================
 // 20. SUBMIT A NEW CITIZEN REPORT
 // Matches the supplied civic_fix.sql report schema.
+
+app.get("/api/reports/:reportId/history", async (req, res) => {
+    const reportId = Number(req.params.reportId);
+    const actor = req.session?.user;
+    if (!actor) return res.status(401).json({ success: false, message: "Please sign in to view report history." });
+    if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
+    try {
+        const role = String(actor.role || "").toLowerCase();
+        let sql = "SELECT r.report_id FROM reports r WHERE r.report_id = ?";
+        const params = [reportId];
+        if (role === "citizen") { sql += " AND r.user_id = ?"; params.push(Number(actor.user_id)); }
+        else if (role === "institution") { sql += " AND EXISTS (SELECT 1 FROM admin_report_assignments a JOIN institution_user_accounts m ON m.institution_id = a.institution_id WHERE a.report_id = r.report_id AND m.user_id = ?)"; params.push(Number(actor.user_id)); }
+        else if (role !== "admin") return res.status(403).json({ success: false, message: "You cannot view this report history." });
+        const [allowed] = await db.query(sql, params);
+        if (!allowed.length) return res.status(404).json({ success: false, message: "Report not found." });
+        const [history] = await db.query(
+            `SELECT h.history_id, h.old_status, h.new_status, h.actor_role, h.action_label,
+                    h.remarks, h.created_at, COALESCE(u.full_name, 'System') AS actor_name
+             FROM report_status_history h LEFT JOIN users u ON u.user_id = h.actor_user_id
+             WHERE h.report_id = ? ORDER BY h.created_at ASC, h.history_id ASC`,
+            [reportId]
+        );
+        return res.json({ success: true, history });
+    } catch (error) {
+        console.error("Report history error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load report history. Apply the report status-history migration first." });
+    }
+});
+
 app.post(
     "/api/citizen/reports",
     requireRole("citizen"),
@@ -2633,6 +2677,12 @@ app.post(
             );
 
             const reportId = result.insertId;
+            await connection.query(
+                `INSERT INTO report_status_history
+                 (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks)
+                 VALUES (?, NULL, 'pending', ?, 'citizen', 'Complaint submitted', 'The citizen submitted a new complaint.')`,
+                [reportId, citizenId]
+            );
             await incrementSubmitted(connection);
             if (idempotencyKey) {
                 await connection.query(
