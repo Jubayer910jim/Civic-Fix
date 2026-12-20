@@ -1911,7 +1911,7 @@ app.put("/api/institution/reports/:reportId/schedule", requireRole("institution"
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
         await connection.beginTransaction();
         const [assigned] = await connection.query(
-            `SELECT r.report_id, r.user_id, r.title
+            `SELECT r.report_id, r.user_id, r.title, r.status
              FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id
              WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE`,
             [reportId, account.institution_id]
@@ -1930,6 +1930,13 @@ app.put("/api/institution/reports/:reportId/schedule", requireRole("institution"
             [reportId, account.institution_id, startDate, endDate, getLoggedInUserId(req)]
         );
 
+        await connection.query(
+            `INSERT INTO report_status_history
+             (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks)
+             VALUES (?, ?, ?, ?, 'institution', 'Work schedule set', ?)`,
+            [reportId, report.status || "pending", report.status || "pending", getLoggedInUserId(req),
+             `Planned work dates: ${startDate} to ${endDate}.`]
+        );
         const scheduleText = `${account.institution_name} plans to work on “${report.title || `Report CF-${reportId}`}” from ${startDate} through ${endDate}.`;
         if (report.user_id) {
             await connection.query(
@@ -1979,6 +1986,12 @@ app.post("/api/institution/reports/:reportId/comments", requireRole("institution
         const [result] = await connection.query(
             "INSERT INTO report_comments (report_id, user_id, comment_text) VALUES (?, ?, ?)",
             [reportId, getLoggedInUserId(req), comment]
+        );
+        await connection.query(
+            `INSERT INTO report_status_history
+             (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks)
+             VALUES (?, ?, ?, ?, 'institution', 'Institution update', ?)`,
+            [reportId, report.status || "pending", report.status || "pending", getLoggedInUserId(req), comment]
         );
         const message = `${account.institution_name} update on “${report.title || `Report CF-${reportId}`}”: ${comment}`;
         if (report.user_id) {

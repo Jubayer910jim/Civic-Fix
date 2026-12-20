@@ -1188,7 +1188,7 @@ router.post("/reports/:reportId/decision", async (req, res) => {
                  VALUES (?, ?, ?, ?, 'admin', ?, ?)`,
                 [id, report.status || null, nextStatus, userId(req),
                  action === "approve" ? "Approved and forwarded to institution" : "Complaint rejected",
-                 reason || (action === "approve" ? "Administrator approved and forwarded the complaint." : null)]
+                 reason || (action === "approve" ? "Administrator approved and forwarded the complaint." : "The administrator rejected this complaint.")]
             );
         }
         if (action === "approve") {
@@ -1226,7 +1226,14 @@ router.post("/reports/:reportId/evidence", async (req, res) => {
         const connection = await db.getConnection();
         try {
             await connection.beginTransaction();
+            const [[currentReport]] = await connection.query("SELECT status FROM reports WHERE report_id = ? FOR UPDATE", [id]);
             await connection.query("INSERT INTO admin_report_actions (report_id, admin_user_id, action_type, reason) VALUES (?, ?, 'request_evidence', ?)", [id, userId(req), reason]);
+            await connection.query(
+                `INSERT INTO report_status_history
+                 (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks)
+                 VALUES (?, ?, ?, ?, 'admin', 'Additional evidence requested', ?)`,
+                [id, currentReport?.status || "pending", currentReport?.status || "pending", userId(req), reason]
+            );
             if (reports[0].user_id) await connection.query("INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES ('Evidence requested', ?, 'user', ?, ?, ?)", [reason, reports[0].user_id, id, userId(req)]);
             await connection.commit();
         } catch (error) { await connection.rollback(); throw error; } finally { connection.release(); }
@@ -1265,9 +1272,10 @@ router.patch("/reports/:reportId", async (req, res) => {
         await ensureCitizenPointAwards(db);
         await connection.beginTransaction();
         await initializeReportStatistics(connection);
-        const [rows] = await connection.query("SELECT report_id, user_id FROM reports WHERE report_id = ? FOR UPDATE", [id]);
+        const [rows] = await connection.query("SELECT report_id, user_id, status FROM reports WHERE report_id = ? FOR UPDATE", [id]);
         if (!rows.length) { await connection.rollback(); return res.status(404).json({ success: false, message: "Report not found." }); }
         const report = rows[0];
+        const previousStatus = String(report.status || "pending").toLowerCase();
         if (status === "forwarded") {
             const institution = String(req.body?.institution || "").trim();
             const priority = priorities.includes(String(req.body?.priority).toLowerCase()) ? String(req.body.priority).toLowerCase() : "medium";
@@ -1276,6 +1284,21 @@ router.patch("/reports/:reportId", async (req, res) => {
             await connection.query("INSERT INTO admin_report_assignments (report_id, institution_id, priority, assigned_by_user_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE institution_id = VALUES(institution_id), priority = VALUES(priority), assigned_by_user_id = VALUES(assigned_by_user_id), assigned_at = CURRENT_TIMESTAMP", [id, matches[0].institution_id, priority, userId(req)]);
         }
         await connection.query("UPDATE reports SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE report_id = ?", [status, id]);
+        if (previousStatus !== status) {
+            const labels = {
+                pending: "Complaint returned to pending", under_review: "Complaint under review",
+                forwarded: "Approved and forwarded to institution", in_progress: "Work started",
+                resolved: "Complaint marked as resolved", reopened: "Complaint reopened",
+                on_hold: "Complaint placed on hold", rejected: "Complaint rejected", closed: "Complaint closed"
+            };
+            await connection.query(
+                `INSERT INTO report_status_history
+                 (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks)
+                 VALUES (?, ?, ?, ?, 'admin', ?, ?)`,
+                [id, previousStatus, status, userId(req), labels[status] || `Status changed to ${status.replace(/_/g, " ")}`,
+                 reason || null]
+            );
+        }
         await awardCitizenPointsForReport(connection, id);
         if (["resolved", "closed"].includes(status)) await incrementFixedOnce(connection, id);
         await connection.query("INSERT INTO admin_report_actions (report_id, admin_user_id, action_type, reason) VALUES (?, ?, ?, ?)", [id, userId(req), status === "forwarded" ? "approve" : status, reason || null]);
