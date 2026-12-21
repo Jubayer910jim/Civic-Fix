@@ -138,8 +138,8 @@ function formatDate(dateValue) {
 function formatNotificationDateTime(dateValue) {
     const date = new Date(dateValue);
     if (Number.isNaN(date.getTime())) return "";
-    const locale = currentLanguage === "bn" ? "bn-BD" : "en-GB";
-    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" })}`;
+    const locale = currentLanguage === "bn" ? "bn-BD" : "en-US";
+    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Dhaka" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" })}`;
 }
 
 function formatReportTime(dateValue) {
@@ -811,7 +811,7 @@ function formatReportDateTime(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "";
     return date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {
-        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
+        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka"
     });
 }
 
