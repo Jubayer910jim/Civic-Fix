@@ -1697,9 +1697,9 @@ function renderComplaintHistory(report, events) {
     const currentKey = complaintStatusKey(latest?.new_status || report?.status || "submitted");
     const rejected = currentKey === "rejected";
     const foundIndex = stages.findIndex(stage => stage.key === currentKey);
-    const currentIndex = rejected ? 1 : Math.max(0, foundIndex);
-    const progress = rejected ? 25 : Math.round((currentIndex / (stages.length - 1)) * 100);
-    const completedCount = rejected ? 1 : currentIndex;
+    const currentIndex = rejected ? 2 : Math.max(0, foundIndex);
+    const progress = Math.round((currentIndex / (stages.length - 1)) * 100);
+    const completedCount = currentIndex;
     const latestTime = latest ? complaintHistoryDate(latest.created_at) : "";
     const stageEvent = key => [...events].reverse().find(item => complaintStatusKey(item.new_status) === key);
     const currentStatusLabel = rejected ? getCurrentText("Rejected", "বাতিল") : getTranslatedStatus(currentKey);
