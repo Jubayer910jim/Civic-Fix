@@ -280,6 +280,7 @@ const reportsUploadDirectory =
     );
 
 const profilesUploadDirectory = path.join(uploadsDirectory, "profiles");
+const messagesUploadDirectory = path.join(uploadsDirectory, "messages");
 
 
 // Create uploads/reports folder automatically
@@ -301,6 +302,9 @@ if (
 
 if (!fs.existsSync(profilesUploadDirectory)) {
     fs.mkdirSync(profilesUploadDirectory, { recursive: true });
+}
+if (!fs.existsSync(messagesUploadDirectory)) {
+    fs.mkdirSync(messagesUploadDirectory, { recursive: true });
 }
 
 
@@ -421,6 +425,19 @@ const profileUpload = multer({
     storage: profileStorage,
     fileFilter: imageFileFilter,
     limits: { fileSize: 2 * 1024 * 1024, files: 1 }
+});
+
+const messageImageStorage = multer.diskStorage({
+    destination: (_req, _file, callback) => callback(null, messagesUploadDirectory),
+    filename: (_req, file, callback) => {
+        const extension = path.extname(file.originalname).toLowerCase();
+        callback(null, `message-${Date.now()}-${crypto.randomBytes(8).toString("hex")}${extension}`);
+    }
+});
+const messageImageUpload = multer({
+    storage: messageImageStorage,
+    fileFilter: imageFileFilter,
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 }
 });
 
 
@@ -578,7 +595,7 @@ app.get("/api/messages/conversations", requireLogin, async (req, res) => {
     try {
         const [conversations] = await db.query(
             `SELECT c.other_user_id, u.full_name, u.username, u.role, u.profile_image,
-                    i.logo_url AS institution_logo, latest.message_text, latest.created_at
+                    i.logo_url AS institution_logo, latest.message_text, latest.image_url, latest.created_at
              FROM (
                  SELECT CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END AS other_user_id,
                         MAX(message_id) AS latest_message_id
@@ -639,7 +656,7 @@ app.get("/api/messages/conversations/:userId", requireLogin, async (req, res) =>
         );
         if (!otherUser) return res.status(404).json({ success: false, message: "User not found." });
         const [messages] = await db.query(
-            `SELECT m.message_id, m.sender_id, m.recipient_id, m.message_text, m.created_at,
+            `SELECT m.message_id, m.sender_id, m.recipient_id, m.message_text, m.image_url, m.created_at,
                     u.full_name AS sender_name, u.username AS sender_username, u.role AS sender_role,
                     u.profile_image AS sender_profile_image, i.logo_url AS sender_institution_logo
              FROM civic_messages m
@@ -658,28 +675,48 @@ app.get("/api/messages/conversations/:userId", requireLogin, async (req, res) =>
     }
 });
 
-app.post("/api/messages/conversations/:userId", requireLogin, async (req, res) => {
+app.post("/api/messages/conversations/:userId", requireLogin, messageImageUpload.single("image"), async (req, res) => {
     const senderId = getLoggedInUserId(req);
     const recipientId = Number(req.params.userId);
     const messageText = typeof req.body.message === "string" ? req.body.message.trim() : "";
+    const file = req.file;
+    const removeLocalFile = () => file ? fs.promises.unlink(file.path).catch(() => {}) : Promise.resolve();
     if (!Number.isSafeInteger(recipientId) || recipientId < 1 || recipientId === Number(senderId)) {
+        await removeLocalFile();
         return res.status(400).json({ success: false, message: "Invalid recipient." });
     }
-    if (!messageText || messageText.length > 2000) {
-        return res.status(400).json({ success: false, message: "Message must contain 1–2000 characters." });
+    if ((!messageText && !file) || messageText.length > 2000) {
+        await removeLocalFile();
+        return res.status(400).json({ success: false, message: "Write a message or attach an image. Text must be 1–2000 characters." });
     }
+    let imageAsset = null;
     try {
         const [[recipient]] = await db.query(
             "SELECT user_id FROM users WHERE user_id = ? AND account_status = 'active' LIMIT 1",
             [recipientId]
         );
-        if (!recipient) return res.status(404).json({ success: false, message: "Recipient not found." });
+        if (!recipient) {
+            await removeLocalFile();
+            return res.status(404).json({ success: false, message: "Recipient not found." });
+        }
+        if (file && !cloudImageStorageConfigured && process.env.NODE_ENV === "production") {
+            await removeLocalFile();
+            return res.status(503).json({ success: false, message: "Message image storage is not configured yet." });
+        }
+        let imageUrl = null;
+        if (file) {
+            imageAsset = await uploadLocalImage(file.path, "messages", path.parse(file.filename).name);
+            imageUrl = imageAsset ? imageAsset.url : "/uploads/messages/" + file.filename;
+            if (imageAsset) await removeLocalFile();
+        }
         const [result] = await db.query(
-            "INSERT INTO civic_messages (sender_id, recipient_id, message_text) VALUES (?, ?, ?)",
-            [senderId, recipientId, messageText]
+            "INSERT INTO civic_messages (sender_id, recipient_id, message_text, image_url) VALUES (?, ?, ?, ?)",
+            [senderId, recipientId, messageText, imageUrl]
         );
-        return res.status(201).json({ success: true, messageId: result.insertId });
+        return res.status(201).json({ success: true, messageId: result.insertId, imageUrl });
     } catch (error) {
+        await removeLocalFile();
+        if (imageAsset?.publicId) await destroyImage(imageAsset.publicId).catch(() => {});
         console.error("Messaging send error:", error.message);
         return res.status(500).json({ success: false, message: "Unable to send this message." });
     }
