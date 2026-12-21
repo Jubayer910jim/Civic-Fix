@@ -365,3 +365,10 @@ body.dark .institution-announcements-section .institution-notification small{bac
 /* Institution brand image from the trusted institution profile record. */
 .account-avatar img{display:block;width:100%;height:100%;padding:3px;border-radius:inherit;object-fit:contain;background:#fff}
 body.dark .account-avatar img{background:#fff}
+
+
+.institution-notification-sender-role{display:inline-flex;margin:4px 0 2px;padding:3px 7px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:9px;font-weight:750}
+.institution-notification-title{display:block;margin-top:5px}
+.institution-notification--institution .institution-person-avatar{border-radius:12px}
+.institution-notification .institution-person-avatar img{display:block;width:100%;height:100%;object-fit:contain;padding:3px;border-radius:inherit;background:#fff}
+body.dark .institution-notification-sender-role{border-color:var(--line);color:var(--muted)}
