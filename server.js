@@ -2110,6 +2110,10 @@ app.put(
                 "INSERT INTO report_comments (report_id, user_id, comment_text, comment_image_urls) VALUES (?, ?, ?, ?)",
                 [reportId, getLoggedInUserId(req), resolutionNote || "Resolution photos shared by the institution.", storedImages.length ? JSON.stringify(storedImages) : null]
             );
+            await connection.query(
+                "INSERT INTO report_status_history (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks) VALUES (?, ?, ?, ?, 'institution', 'Resolution note', ?)",
+                [reportId, report.status, report.status, getLoggedInUserId(req), resolutionNote || "Resolution photos added."]
+            );
             const message = account.institution_name + " resolved “" + (report.title || ("Report CF-" + reportId)) + "”. " + (resolutionNote || "Resolution photos added.");
             if (report.user_id) {
                 await connection.query(
@@ -2636,7 +2640,16 @@ app.get("/api/reports/:reportId/history", async (req, res) => {
         if (!allowed.length) return res.status(404).json({ success: false, message: "Report not found." });
         const [history] = await db.query(
             `SELECT h.history_id, h.old_status, h.new_status, h.actor_role, h.action_label,
-                    h.remarks, h.created_at, COALESCE(u.full_name, 'System') AS actor_name
+                    h.remarks, h.created_at, COALESCE(u.full_name, 'System') AS actor_name,
+                    (SELECT c.comment_image_urls
+                     FROM report_comments c
+                     WHERE c.report_id = h.report_id
+                       AND c.user_id = h.actor_user_id
+                       AND c.comment_image_urls IS NOT NULL
+                       AND c.created_at BETWEEN DATE_SUB(h.created_at, INTERVAL 2 MINUTE)
+                                            AND DATE_ADD(h.created_at, INTERVAL 2 MINUTE)
+                     ORDER BY ABS(TIMESTAMPDIFF(SECOND, c.created_at, h.created_at)) ASC, c.comment_id DESC
+                     LIMIT 1) AS comment_image_urls
              FROM report_status_history h LEFT JOIN users u ON u.user_id = h.actor_user_id
              WHERE h.report_id = ? ORDER BY h.created_at ASC, h.history_id ASC`,
             [reportId]
