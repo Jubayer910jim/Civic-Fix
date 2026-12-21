@@ -1262,7 +1262,7 @@ async function loadReportComments(reportId, panel) {
                 ? (comment.sender_institution_name || comment.author || getCurrentText("Institution", "প্রতিষ্ঠান"))
                 : (comment.author || getCurrentText("Citizen", "নাগরিক"));
             const imageUrl = isInstitution ? comment.sender_institution_logo : comment.sender_profile_image;
-            const initials = String(senderName).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "CF";
+            const initials = String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "CF";
             const avatar = imageUrl
                 ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials)}">`
                 : escapeHTML(senderType === "system" ? "CF" : initials);
@@ -2020,7 +2020,7 @@ async function loadCitizenNotifications() {
             const senderType = String(item.sender_type || (item.sender_name ? "admin" : "system")).toLowerCase();
             const senderName = item.sender_name || getCurrentText("Civic Fix System", "সিভিক ফিক্স সিস্টেম");
             const imageUrl = senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image;
-            const initials = senderType === "system" ? "CF" : String(senderName).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+            const initials = senderType === "system" ? "CF" : String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
             const avatar = imageUrl
                 ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials || "CF")}">`
                 : escapeHTML(initials || "CF");
