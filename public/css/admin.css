@@ -2441,3 +2441,14 @@ body.dark-admin .analytics-matrix-cell { border-color: var(--cf-border, #34465b)
 .admin-notification-title{display:block;margin-top:7px}
 .admin-notification-copy>p{overflow-wrap:anywhere}
 body.dark-admin .admin-notification-avatar{background:#263a36;border-color:#405a50;color:#a7ddc4}
+
+
+.institution-logo-editor{margin:0 0 16px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft,var(--surface))}
+.institution-logo-editor>label{display:block;margin-bottom:7px;color:var(--muted);font-size:10px;font-weight:800}
+.institution-logo-editor>div{display:flex;gap:8px}
+.institution-logo-editor input{min-width:0;flex:1;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);font:inherit;font-size:11px}
+.institution-logo-save{padding:8px 12px;border:1px solid var(--brand,var(--green));border-radius:9px;background:var(--brand,var(--green));color:#fff;font-size:10px;font-weight:800;cursor:pointer}
+.institution-logo-save:disabled{opacity:.6;cursor:wait}
+.institution-logo-editor>small{display:block;margin-top:7px;color:var(--muted);font-size:10px}
+@media(max-width:560px){.institution-logo-editor>div{flex-direction:column}.institution-logo-save{width:100%}}
+body.dark-admin .institution-logo-editor{background:#1e302a;border-color:#3a5147}
