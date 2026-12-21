@@ -405,3 +405,12 @@ body.dark .institution-notification--authority .institution-person-avatar{
 .institution-chat-person .institution-person-avatar{width:42px;height:42px;flex:none}
 body.dark .institution-message-content{background:#20332b;color:#e6f1eb}
 body.dark .institution-message.mine .institution-message-content{background:#234a37}
+
+
+/* Photo attachments for institution progress and resolution updates. */
+.institution-update-photos{display:grid;gap:7px;margin-top:12px;font-weight:650}
+.institution-update-photos input[type=file]{width:100%;padding:11px;border:1px dashed var(--line,#52606f);border-radius:12px;background:var(--surface,#111827);color:var(--text,#e8edf5)}
+.institution-update-photos small{color:var(--muted,#9aa8ba);font-weight:400}
+.institution-upload-preview{display:flex;flex-wrap:wrap;gap:9px;margin-top:9px}
+.institution-upload-preview:empty{display:none}
+.institution-upload-preview img{width:84px;height:72px;object-fit:cover;border-radius:9px;border:1px solid var(--line,#52606f)}
