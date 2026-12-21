@@ -2107,7 +2107,11 @@ async function refreshAdminConversation(forceScroll = false) {
         target.innerHTML = (data.messages || []).map(message => {
             const mine = Number(message.sender_id) === adminCurrentUserId;
             const sender = { full_name: message.sender_name || (mine ? "You" : "User"), role: message.sender_role, profile_image: message.sender_profile_image, institution_logo: message.sender_institution_logo, sender_institution_logo: message.sender_institution_logo };
-            return `<article class="admin-chat-message ${mine ? "mine" : "theirs"}">${adminAvatarMarkup(sender, "admin-message-avatar")}<div class="admin-chat-message-content"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatNotificationDateTime(message.created_at))}</time></div></article>`;
+            const imageMarkup = message.image_url
+                ? `<a class="admin-chat-image-link" href="${escapeHTML(message.image_url)}" target="_blank" rel="noopener noreferrer"><img class="admin-chat-image" src="${escapeHTML(message.image_url)}" alt="Image shared in message" loading="lazy"></a>`
+                : "";
+            const textMarkup = message.message_text ? `<p>${escapeHTML(message.message_text)}</p>` : "";
+            return `<article class="admin-chat-message ${mine ? "mine" : "theirs"}">${adminAvatarMarkup(sender, "admin-message-avatar")}<div class="admin-chat-message-content">${textMarkup}${imageMarkup}<time>${escapeHTML(formatNotificationDateTime(message.created_at))}</time></div></article>`;
         }).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
         if (forceScroll || nearBottom) target.scrollTop = target.scrollHeight;
     } catch (error) { showToast(error.message || "Unable to load messages.", "error"); }
