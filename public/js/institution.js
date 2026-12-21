@@ -606,6 +606,32 @@ $("reportList").addEventListener("click", async event => {
     }
 });
 
+$("reportList").addEventListener("change", event => {
+    const input = event.target.closest("[data-image-input]");
+    if (!input) return;
+    const preview = input.closest("form")?.querySelector("[data-upload-preview]");
+    if (!preview) return;
+    const files = Array.from(input.files || []);
+    preview.replaceChildren();
+    if (files.length > 3) {
+        input.value = "";
+        showToast("Choose no more than 3 photos.");
+        return;
+    }
+    for (const file of files) {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+            input.value = "";
+            preview.replaceChildren();
+            showToast("Use JPG, PNG or WebP photos up to 5 MB each.");
+            return;
+        }
+        const image = document.createElement("img");
+        image.alt = "Selected update photo preview";
+        image.src = URL.createObjectURL(file);
+        preview.append(image);
+    }
+});
+
 $("reportList").addEventListener("submit", async event => {
     const scheduleForm = event.target.closest("[data-schedule-form]");
     const explanationForm = event.target.closest("[data-explanation-form]");
