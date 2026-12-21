@@ -1,0 +1,132 @@
+/* Civic Fix — consistent interaction and cursor language.
+   Loaded after each page stylesheet so these shared interaction states stay consistent. */
+
+:where(
+  a[href],
+  area[href],
+  button,
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="file"],
+  select,
+  summary,
+  [role="button"],
+  [role="link"],
+  [role="tab"],
+  [role="menuitem"],
+  [data-clickable="true"],
+  [data-status-filter],
+  [data-citizen-report-filter],
+  [data-metric-target],
+  [data-report-filter],
+  [data-admin-profile-card],
+  .clickable,
+  .is-clickable,
+  .nav-link,
+  .sidebar-nav a,
+  .side-nav a,
+  .authority-nav a,
+  .institution-nav a,
+  .navbar a
+) {
+  cursor: pointer;
+}
+
+:where(
+  input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  textarea,
+  select[multiple],
+  [contenteditable="true"],
+  [contenteditable=""],
+  [role="textbox"]
+) {
+  cursor: text;
+}
+
+:where(
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled,
+  fieldset:disabled,
+  [aria-disabled="true"],
+  [data-disabled="true"],
+  .is-disabled
+) {
+  cursor: not-allowed;
+}
+
+:where(
+  [aria-busy="true"],
+  [data-loading="true"],
+  .is-loading
+) {
+  cursor: wait;
+}
+
+:where([draggable="true"], .is-draggable) {
+  cursor: grab;
+}
+
+:where([draggable="true"]:active, .is-draggable:active) {
+  cursor: grabbing;
+}
+
+/* Small, theme-neutral hover feedback for navigation and explicitly clickable cards. */
+@media (hover: hover) and (pointer: fine) {
+  :where(
+    .sidebar-nav a,
+    .side-nav a,
+    .authority-nav a,
+    .institution-nav a,
+    .navbar a,
+    [role="tab"],
+    [role="menuitem"]
+  ):not([aria-disabled="true"]):hover {
+    background-color: rgba(100, 116, 139, 0.09);
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+
+  :where([data-clickable="true"], [data-status-filter], [data-citizen-report-filter], [data-metric-target], [data-report-filter], [data-admin-profile-card], .clickable, .is-clickable):not(:disabled):hover {
+    border-color: rgba(100, 116, 139, 0.42);
+    box-shadow: 0 5px 18px rgba(15, 23, 42, 0.08);
+    transform: translateY(-1px);
+    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease, transform 160ms ease;
+  }
+}
+
+:where(
+  a[href],
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [role="button"],
+  [role="link"],
+  [role="tab"],
+  [role="menuitem"],
+  [data-clickable="true"]
+):focus-visible {
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(
+    .sidebar-nav a,
+    .side-nav a,
+    .authority-nav a,
+    .institution-nav a,
+    .navbar a,
+    [role="tab"],
+    [role="menuitem"],
+    [data-clickable="true"],
+    .clickable,
+    .is-clickable
+  ) {
+    transition: none !important;
+  }
+}
