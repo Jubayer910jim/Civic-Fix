@@ -38,8 +38,6 @@ async function initializeReportStatistics(connection) {
     const [[statistics]] = await connection.query(
         "SELECT initialized_at FROM public_report_statistics WHERE statistics_id = 1 FOR UPDATE"
     );
-    if (statistics?.initialized_at) return;
-
     // Keep a per-citizen submission ledger independent of live report rows.
     // Deleted reports stay counted here, while their report data is permanently removed.
     await connection.query(
@@ -47,6 +45,8 @@ async function initializeReportStatistics(connection) {
          SELECT user_id, CONCAT('legacy-', report_id), report_id, created_at
          FROM reports WHERE user_id IS NOT NULL`
     );
+
+    if (statistics?.initialized_at) return;
 
     const [[historical]] = await connection.query(
         `SELECT COUNT(*) AS total_submitted,
