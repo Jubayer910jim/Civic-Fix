@@ -110,25 +110,20 @@ function localizeInstitutionName(name) {
     return name || t("institutionFallback");
 }
 
-function setInstitutionAvatar(name) {
+function setInstitutionAvatar(name, logoUrl = null) {
     const avatar = $("accountInitials");
-    const normalized = String(name || "").toLowerCase().replace(/[^a-z]/g, "");
+    if (!avatar) return;
     const initials = String(name || "Civic Fix").split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join("").toUpperCase();
-    const institutionLogos = [
-        { match: value => value.includes("wasa"), url: "https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Dhaka_Water_Supply_and_Sewerage_Authority.svg" },
-        { match: value => value.includes("citycorporation"), url: "https://erevenue.dncc.gov.bd/images/logo_TL_Print.png" },
-        { match: value => value.includes("pollibiddut") || value.includes("pallibidyut") || value.includes("ruralelectrification"), url: "https://www.tbsnews.net/sites/default/files/styles/author/public/organization/logo/bangladesh_rural_electrification_board.jpg" }
-    ];
-    const logo = institutionLogos.find(item => item.match(normalized));
     avatar.textContent = initials || "CF";
     avatar.removeAttribute("aria-label");
-    if (!logo) return;
-    avatar.innerHTML = `<img src="${logo.url}" alt="${escapeHTML(name || "Institution")} logo" loading="lazy">`;
+    if (!logoUrl) return;
+    const image = document.createElement("img");
+    image.src = logoUrl;
+    image.alt = "";
+    image.loading = "lazy";
+    image.onerror = () => { avatar.replaceChildren(document.createTextNode(initials || "CF")); };
+    avatar.replaceChildren(image);
     avatar.setAttribute("aria-label", `${name || "Institution"} logo`);
-    avatar.querySelector("img").addEventListener("error", () => {
-        avatar.textContent = initials || "CF";
-        avatar.removeAttribute("aria-label");
-    }, { once: true });
 }
 
 function applyLanguage() {
@@ -491,7 +486,7 @@ async function initialize() {
         $("accountName").textContent = institutionProfile.full_name || localizeInstitutionName(institutionProfile.institution_name) || t("institutionAccount");
         $("accountEmail").textContent = institutionProfile.email || t("institutionAccount");
         const name = institutionProfile.institution_name || institutionProfile.full_name || "Civic Fix";
-        setInstitutionAvatar(name);
+        setInstitutionAvatar(name, profile.logo_url);
         await loadReports();
         await loadInstitutionConversations();
         await loadInstitutionAnnouncements();
