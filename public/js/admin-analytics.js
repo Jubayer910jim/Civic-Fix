@@ -169,7 +169,7 @@
     $("analyticsRefresh").addEventListener("click",e=>{const b=e.currentTarget;b.disabled=true;b.classList.add("loading");load(true).finally(()=>{b.disabled=false;b.classList.remove("loading");});});
     $("analyticsCategories").addEventListener("click",e=>{const b=e.target.closest("[data-issue-category]");if(b)setCategory(b.dataset.issueCategory);});
     $("analyticsLocationRankings").addEventListener("click",e=>{const b=e.target.closest("[data-location-key]");if(b)setLocation(b.dataset.locationKey);});
-    $("analyticsMap").addEventListener("click",e=>{const b=e.target.closest("[data-location-key]");if(b)setLocation(b.dataset.locationKey);});
+    $("analyticsMap").addEventListener("click",e=>{const report=e.target.closest("[data-report-id]");if(report){window.openAdminAnalyticsReport?.(report.dataset.reportId);return;}const b=e.target.closest("[data-location-key]");if(b)setLocation(b.dataset.locationKey);});
     form.elements.location.addEventListener("change",()=>{page=1;load();});
     form.elements.category.addEventListener("change",()=>{page=1;load();});
     $("analyticsSearch").addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=1;load();},300);});
