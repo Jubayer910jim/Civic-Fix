@@ -1238,6 +1238,16 @@ if ($("newsfeedList")) {
     });
 }
 
+function bindSenderAvatarFallbacks(root) {
+    root?.querySelectorAll("img[data-avatar-fallback]").forEach(image => {
+        image.addEventListener("error", () => {
+            const fallback = image.dataset.avatarFallback || "CF";
+            image.remove();
+            if (image.parentElement) image.parentElement.textContent = fallback;
+        }, { once: true });
+    });
+}
+
 async function loadReportComments(reportId, panel) {
     const commentList = panel?.querySelector(`[data-comment-list="${reportId}"]`);
     if (!commentList) return;
@@ -1254,7 +1264,7 @@ async function loadReportComments(reportId, panel) {
             const imageUrl = isInstitution ? comment.sender_institution_logo : comment.sender_profile_image;
             const initials = String(senderName).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "CF";
             const avatar = imageUrl
-                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='${escapeHTML(initials)}'">`
+                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials)}">`
                 : escapeHTML(senderType === "system" ? "CF" : initials);
             const senderLabel = isInstitution ? getCurrentText("Official institution", "সরকারি প্রতিষ্ঠান")
                 : senderType === "admin" ? getCurrentText("Administrator", "প্রশাসক")
@@ -1267,6 +1277,7 @@ async function loadReportComments(reportId, panel) {
                 </div>
             </article>`;
         }).join("") : `<p class="newsfeed-comment-loading">${escapeHTML(getCurrentText("No comments yet. Start the conversation.", "এখনও মন্তব্য নেই। আলোচনা শুরু করুন।"))}</p>`;
+        bindSenderAvatarFallbacks(commentList);
         panel.dataset.loaded = "true";
     } catch (error) {
         commentList.innerHTML = `<p class="newsfeed-comment-loading">${escapeHTML(error.message || getCurrentText("Unable to load comments.", "মন্তব্য লোড করা যায়নি।"))}</p>`;
@@ -2011,7 +2022,7 @@ async function loadCitizenNotifications() {
             const imageUrl = senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image;
             const initials = senderType === "system" ? "CF" : String(senderName).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
             const avatar = imageUrl
-                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='${escapeHTML(initials || "CF")}'">`
+                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials || "CF")}">`
                 : escapeHTML(initials || "CF");
             const senderLabel = senderType === "institution" ? getCurrentText("Official institution", "সরকারি প্রতিষ্ঠান")
                 : senderType === "admin" ? getCurrentText("Administrator", "প্রশাসক")
@@ -2027,6 +2038,7 @@ async function loadCitizenNotifications() {
                 ${item.is_read ? `<span class="citizen-notification-read-label">${escapeHTML(getCurrentText("Read", "পঠিত"))}</span>` : `<button type="button" class="small-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(getCurrentText("Mark read", "পড়া হিসেবে চিহ্নিত করুন"))}</button>`}
             </article>`;
         }).join("");
+        bindSenderAvatarFallbacks(target);
     } catch (error) {
         if (!hasLoadedCitizenNotifications) target.innerHTML = `<div class="notification-empty" data-notification-state="error"><p>${escapeHTML(getCurrentText("Unable to load notifications. Please try again.", "নোটিফিকেশন লোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"))}</p></div>`;
     } finally {
