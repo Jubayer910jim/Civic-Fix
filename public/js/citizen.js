@@ -1666,15 +1666,96 @@ async function loadCitizenReports() {
     }
 }
 
+
+function complaintHistoryDate(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    if (!Number.isFinite(date.getTime())) return "";
+    return date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", {
+        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+        hour12: true, timeZone: "Asia/Dhaka"
+    });
+}
+
+function complaintStatusKey(value) {
+    const key = String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (["submitted", "pending"].includes(key)) return "submitted";
+    if (["under_review", "review"].includes(key)) return "under_review";
+    if (["forwarded", "approved"].includes(key)) return "forwarded";
+    if (["in_progress", "inprogress", "reopened", "on_hold"].includes(key)) return "in_progress";
+    if (["resolved", "completed", "closed"].includes(key)) return "resolved";
+    return key || "submitted";
+}
+
+function renderComplaintHistory(report, events) {
+    const content = $("reportHistoryContent");
+    const stages = [
+        { key: "submitted", title: getCurrentText("Complaint submitted", "অভিযোগ জমা হয়েছে"), description: getCurrentText("Your complaint was received by Civic Fix.", "আপনার অভিযোগ Civic Fix গ্রহণ করেছে।"), icon: "↗" },
+        { key: "under_review", title: getCurrentText("Administrative review", "প্রশাসনিক পর্যালোচনা"), description: getCurrentText("The complaint is checked before it is sent to the responsible institution.", "দায়িত্বপ্রাপ্ত প্রতিষ্ঠানে পাঠানোর আগে অভিযোগ যাচাই করা হয়।"), icon: "⌕" },
+        { key: "forwarded", title: getCurrentText("Forwarded to institution", "প্রতিষ্ঠানে পাঠানো হয়েছে"), description: getCurrentText("The complaint has been assigned to the responsible institution.", "অভিযোগটি দায়িত্বপ্রাপ্ত প্রতিষ্ঠানে বরাদ্দ করা হয়েছে।"), icon: "⇢" },
+        { key: "in_progress", title: getCurrentText("Work in progress", "কাজ চলমান"), description: getCurrentText("The institution has started working on the reported issue.", "প্রতিষ্ঠানটি সমস্যার সমাধানে কাজ শুরু করেছে।"), icon: "⚒" },
+        { key: "resolved", title: getCurrentText("Complaint resolved", "অভিযোগ সমাধান হয়েছে"), description: getCurrentText("The institution has marked the reported issue as resolved.", "প্রতিষ্ঠানটি সমস্যাটি সমাধান হয়েছে বলে চিহ্নিত করেছে।"), icon: "✓" }
+    ];
+    const latest = events.length ? events[events.length - 1] : null;
+    const rawCurrentStatus = latest?.new_status || report?.status || "submitted";
+    const rawStatusKey = String(rawCurrentStatus).toLowerCase().replace(/[\s-]+/g, "_");
+    const currentKey = complaintStatusKey(rawCurrentStatus);
+    const rejected = currentKey === "rejected";
+    const foundIndex = stages.findIndex(stage => stage.key === currentKey);
+    const currentIndex = rejected ? 2 : Math.max(0, foundIndex);
+    const progress = Math.round((currentIndex / (stages.length - 1)) * 100);
+    const completedCount = currentIndex;
+    const latestTime = latest ? complaintHistoryDate(latest.created_at) : "";
+    const stageEvent = key => [...events].reverse().find(item => complaintStatusKey(item.new_status) === key);
+    const currentStatusLabel = rejected ? getCurrentText("Rejected", "বাতিল") : getTranslatedStatus(["on_hold", "reopened", "closed"].includes(rawStatusKey) ? rawStatusKey : currentKey);
+    const stageMarkup = stages.map((stage, index) => {
+        const event = stageEvent(stage.key);
+        const state = index < currentIndex ? "complete" : index === currentIndex && !rejected ? "current" : "upcoming";
+        const eventDate = event ? complaintHistoryDate(event.created_at) : "";
+        const details = event ? (event.remarks || "") : "";
+        const actor = event ? (event.actor_name || "System") : "";
+        const label = state === "complete" ? getCurrentText("Completed", "সম্পন্ন") :
+            state === "current" ? getCurrentText("Current stage", "বর্তমান ধাপ") :
+            event ? getCurrentText("Recorded", "রেকর্ড করা হয়েছে") : getCurrentText("Awaiting update", "আপডেটের অপেক্ষায়");
+        let detailMarkup = "";
+        if (event) {
+            detailMarkup = '<details class="cf-track-detail"><summary>' + escapeHTML(getCurrentText("View update details", "আপডেটের বিস্তারিত দেখুন")) + '</summary>' +
+                (eventDate ? '<time>' + escapeHTML(eventDate) + '</time>' : '') +
+                (details ? '<p>' + escapeHTML(details) + '</p>' : '') +
+                '<small>' + escapeHTML(getCurrentText("Updated by", "আপডেট করেছেন")) + ' ' + escapeHTML(actor) + (event.actor_role ? ' · ' + escapeHTML(event.actor_role) : '') + '</small></details>';
+        } else {
+            detailMarkup = '<small class="cf-track-not-recorded">' + escapeHTML(getCurrentText("No separate event has been recorded for this stage.", "এই ধাপের আলাদা কোনো কার্যক্রম রেকর্ড করা হয়নি।")) + '</small>';
+        }
+        return '<li class="cf-track-step ' + state + '"><span class="cf-track-marker" aria-hidden="true">' + (state === "complete" ? "✓" : stage.icon) + '</span><div class="cf-track-step-body"><div class="cf-track-step-heading"><h3>' + escapeHTML(stage.title) + '</h3><span class="cf-track-state">' + escapeHTML(label) + '</span></div><p>' + escapeHTML(stage.description) + '</p>' + detailMarkup + '</div></li>';
+    }).join("");
+    const activityMarkup = [...events].reverse().map((item, index) => {
+        const when = complaintHistoryDate(item.created_at);
+        const statusText = item.new_status ? getTranslatedStatus(item.new_status) : "";
+        return '<article class="cf-history-activity ' + (index === 0 ? "latest" : "") + '"><span class="cf-history-activity-icon" aria-hidden="true">' + (index === 0 ? "●" : "•") + '</span><div class="cf-history-activity-main"><div class="cf-history-activity-heading"><h4>' + escapeHTML(item.action_label || statusText || getCurrentText("Complaint update", "অভিযোগের আপডেট")) + '</h4>' + (statusText ? '<span class="cf-history-status">' + escapeHTML(statusText) + '</span>' : '') + '</div>' + (item.remarks ? '<p>' + escapeHTML(item.remarks) + '</p>' : '') + '<footer>' + (when ? '<time>' + escapeHTML(when) + '</time>' : '') + '<span>' + escapeHTML(item.actor_name || "System") + (item.actor_role ? ' · ' + escapeHTML(item.actor_role) : '') + '</span></footer></div></article>';
+    }).join("");
+    const reportId = report?.id || ("CF-" + (report?.report_id || ""));
+    const title = report?.title || getCurrentText("Complaint details", "অভিযোগের বিবরণ");
+    content.innerHTML =
+        '<section class="cf-track-summary"><div class="cf-track-summary-top"><div><span class="cf-track-eyebrow">' + escapeHTML(getCurrentText("COMPLAINT PROGRESS", "অভিযোগের অগ্রগতি")) + '</span><h3>' + escapeHTML(title) + '</h3><p>' + escapeHTML(reportId) + (report?.category ? ' · ' + escapeHTML(report.category) : '') + '</p></div><span class="cf-track-status-badge ' + (rejected ? "rejected" : "") + '">' + escapeHTML(currentStatusLabel) + '</span></div>' +
+        '<div class="cf-track-progress-meta"><strong>' + progress + '%</strong><span>' + completedCount + ' ' + escapeHTML(getCurrentText("of", "এর মধ্যে")) + ' 4 ' + escapeHTML(getCurrentText("stages completed", "টি ধাপ সম্পন্ন")) + '</span></div><div class="cf-track-progress" role="progressbar" aria-label="' + escapeHTML(getCurrentText("Complaint progress", "অভিযোগের অগ্রগতি")) + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progress + '"><span style="--cf-progress:' + progress + '%"></span></div><div class="cf-track-latest">' + (latestTime ? escapeHTML(getCurrentText("Latest recorded activity", "সর্বশেষ কার্যক্রম")) + ': <strong>' + escapeHTML(latestTime) + '</strong>' : escapeHTML(getCurrentText("No activity has been recorded yet.", "এখনো কোনো কার্যক্রম রেকর্ড করা হয়নি।"))) + '</div></section>' +
+        (rejected ? '<div class="cf-track-rejection"><strong>' + escapeHTML(getCurrentText("This complaint was rejected", "এই অভিযোগটি বাতিল করা হয়েছে")) + '</strong>' + (latest?.remarks ? '<p>' + escapeHTML(latest.remarks) + '</p>' : '') + '</div>' : '') +
+        (report?.resolution_note ? '<section class="cf-track-resolution"><span class="cf-track-eyebrow">' + escapeHTML(getCurrentText("RESOLUTION DETAILS", "সমাধানের বিবরণ")) + '</span><h3>' + escapeHTML(getCurrentText("Institution update", "প্রতিষ্ঠানের আপডেট")) + '</h3>' + (report.resolution_institution_name ? '<strong>' + escapeHTML(report.resolution_institution_name) + '</strong>' : '') + '<p>' + escapeHTML(report.resolution_note) + '</p></section>' : '') +
+        '<div class="cf-track-layout"><section class="cf-track-journey"><div class="cf-track-section-heading"><div><span>' + escapeHTML(getCurrentText("THE JOURNEY", "অভিযোগের যাত্রা")) + '</span><h3>' + escapeHTML(getCurrentText("From submission to resolution", "জমা থেকে সমাধান")) + '</h3></div><small>' + escapeHTML(getCurrentText("All workflow stages", "সব প্রক্রিয়ার ধাপ")) + '</small></div><ol class="cf-track-steps">' + stageMarkup +
+        (rejected ? '<li class="cf-track-step rejected current"><span class="cf-track-marker" aria-hidden="true">!</span><div class="cf-track-step-body"><div class="cf-track-step-heading"><h3>' + escapeHTML(getCurrentText("Complaint rejected", "অভিযোগ বাতিল")) + '</h3><span class="cf-track-state">' + escapeHTML(getCurrentText("Final status", "চূড়ান্ত অবস্থা")) + '</span></div><p>' + escapeHTML(getCurrentText("The administrator has rejected this complaint.", "প্রশাসক এই অভিযোগটি বাতিল করেছেন।")) + '</p></div></li>' : '') +
+        '</ol></section><aside class="cf-track-sidecard"><span class="cf-track-side-icon">⌖</span><span class="cf-track-eyebrow">' + escapeHTML(getCurrentText("COMPLAINT INFORMATION", "অভিযোগের তথ্য")) + '</span><h3>' + escapeHTML(title) + '</h3><dl><div><dt>' + escapeHTML(getCurrentText("Complaint ID", "অভিযোগ আইডি")) + '</dt><dd>' + escapeHTML(reportId) + '</dd></div><div><dt>' + escapeHTML(getCurrentText("Category", "বিভাগ")) + '</dt><dd>' + escapeHTML(report?.category || "—") + '</dd></div><div><dt>' + escapeHTML(getCurrentText("Location", "অবস্থান")) + '</dt><dd>' + escapeHTML(report?.location || "—") + '</dd></div>' + (report?.handling_institution ? '<div><dt>' + escapeHTML(getCurrentText("Responsible institution", "দায়িত্বপ্রাপ্ত প্রতিষ্ঠান")) + '</dt><dd>' + escapeHTML(report.handling_institution) + '</dd></div>' : '') + '<div><dt>' + escapeHTML(getCurrentText("Current status", "বর্তমান অবস্থা")) + '</dt><dd>' + escapeHTML(currentStatusLabel) + '</dd></div></dl></aside></div>' +
+        '<section class="cf-track-history"><div class="cf-track-section-heading"><div><span>' + escapeHTML(getCurrentText("VERIFIED RECORD", "যাচাইকৃত রেকর্ড")) + '</span><h3>' + escapeHTML(getCurrentText("Detailed activity history", "বিস্তারিত কার্যক্রমের ইতিহাস")) + '</h3></div><small>' + events.length + ' ' + escapeHTML(getCurrentText("recorded updates", "টি রেকর্ডকৃত আপডেট")) + '</small></div>' + (activityMarkup || '<div class="report-history-empty">' + escapeHTML(getCurrentText("No historical activity is available yet. New updates will appear here as they happen.", "এখনো কোনো কার্যক্রমের ইতিহাস নেই। নতুন আপডেট এখানে দেখা যাবে।")) + '</div>') + '</section>';
+}
+
 async function openReportHistory(reportId) {
     const modal = $("reportHistoryModal"), content = $("reportHistoryContent");
     if (!modal || !content) return;
     const report = citizenReports.find(item => Number(item.report_id) === Number(reportId));
-    $("reportHistorySubtitle").textContent = report ? `${report.title} · ${report.id}` : `Report #${reportId}`;
-    content.innerHTML = '<div class="report-history-loading">Loading verified activity…</div>';
-    modal.hidden = false; modal.setAttribute("aria-hidden", "false"); modal.classList.add("show");
+    $("reportHistorySubtitle").textContent = report ? report.title + " · " + report.id : "Report #" + reportId;
+    content.innerHTML = '<div class="cf-track-skeleton"><span></span><span></span><span></span></div>';
+    modal.hidden = false;
+    modal.setAttribute("aria-hidden", "false");
+    modal.classList.add("show");
     try {
-        const response = await fetch(`/api/reports/${Number(reportId)}/history`, { credentials: "same-origin" });
+        const response = await fetch('/api/reports/' + Number(reportId) + '/history', { credentials: "same-origin", headers: { Accept: "application/json" } });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load report history.");
         const events = Array.isArray(data.history) ? data.history : [];

@@ -2487,9 +2487,12 @@ app.get(
                     END AS status,
                     r.created_at,
                     r.updated_at,
+                    hi.institution_name AS handling_institution,
                     rn.resolution_note,
                     i.institution_name AS resolution_institution_name
                 FROM reports r
+                LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id
+                LEFT JOIN institutions hi ON hi.institution_id = a.institution_id
                 LEFT JOIN institution_report_resolution_notes rn ON rn.report_id = r.report_id
                 LEFT JOIN institutions i ON i.institution_id = rn.institution_id
                 WHERE r.user_id = ?
