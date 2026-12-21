@@ -57,3 +57,24 @@ body.dark .authority-person-avatar.institution-avatar{background:#103a30;color:#
 
 .authority-institution-cell{display:flex;align-items:center;gap:9px;min-width:145px}
 .authority-institution-cell .authority-person-avatar{width:30px;height:30px;flex:none;font-size:9px}
+
+/* Authority Case Delays: keep long case lists inside a vertically scrollable panel. */
+#caseDelaysPage .delay-card .table-wrap{
+  max-height:min(62vh, 620px);
+  min-height:220px;
+  overflow-x:auto;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+#caseDelaysPage .delay-card .table-wrap thead th{
+  position:sticky;
+  top:0;
+  z-index:2;
+}
+#caseDelaysPage .delay-card .table-wrap::-webkit-scrollbar{width:10px;height:10px}
+#caseDelaysPage .delay-card .table-wrap::-webkit-scrollbar-thumb{border:2px solid var(--cf-surface);border-radius:999px;background:var(--cf-muted)}
+#caseDelaysPage .delay-card .table-wrap::-webkit-scrollbar-track{background:var(--cf-surface-raised)}
+@media(max-width:720px){
+  #caseDelaysPage .delay-card .table-wrap{max-height:65vh;min-height:200px}
+}
