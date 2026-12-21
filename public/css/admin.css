@@ -2765,7 +2765,10 @@ body.dark-admin .analytics-v2-map{background:#1d2c38;border-color:#3a4b59}
 @media(max-width:520px){.analytics-v2-status-visual{grid-template-columns:1fr;gap:14px}.analytics-v2-donut{width:132px}}
 
 /* Analytics status counts: keep figures readable in dark mode. */
-body.dark-admin .analytics-v2-status-row>b,
+body.dark-admin .analytics-v2-status-row>b {
+    color: #ff8585 !important;
+    -webkit-text-fill-color: #ff8585;
+}
 body.dark-admin .analytics-v2-donut strong,
 body.dark-admin .analytics-v2-trend-row strong,
 body.dark-admin .analytics-v2-curve-summary strong {
