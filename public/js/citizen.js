@@ -1679,8 +1679,8 @@ function complaintStatusKey(value) {
     if (["submitted", "pending"].includes(key)) return "submitted";
     if (["under_review", "review"].includes(key)) return "under_review";
     if (["forwarded", "approved"].includes(key)) return "forwarded";
-    if (["in_progress", "inprogress"].includes(key)) return "in_progress";
-    if (["resolved", "completed"].includes(key)) return "resolved";
+    if (["in_progress", "inprogress", "reopened", "on_hold"].includes(key)) return "in_progress";
+    if (["resolved", "completed", "closed"].includes(key)) return "resolved";
     return key || "submitted";
 }
 
@@ -1694,7 +1694,9 @@ function renderComplaintHistory(report, events) {
         { key: "resolved", title: getCurrentText("Complaint resolved", "অভিযোগ সমাধান হয়েছে"), description: getCurrentText("The institution has marked the reported issue as resolved.", "প্রতিষ্ঠানটি সমস্যাটি সমাধান হয়েছে বলে চিহ্নিত করেছে।"), icon: "✓" }
     ];
     const latest = events.length ? events[events.length - 1] : null;
-    const currentKey = complaintStatusKey(latest?.new_status || report?.status || "submitted");
+    const rawCurrentStatus = latest?.new_status || report?.status || "submitted";
+    const rawStatusKey = String(rawCurrentStatus).toLowerCase().replace(/[\\s-]+/g, "_");
+    const currentKey = complaintStatusKey(rawCurrentStatus);
     const rejected = currentKey === "rejected";
     const foundIndex = stages.findIndex(stage => stage.key === currentKey);
     const currentIndex = rejected ? 2 : Math.max(0, foundIndex);
@@ -1702,7 +1704,7 @@ function renderComplaintHistory(report, events) {
     const completedCount = currentIndex;
     const latestTime = latest ? complaintHistoryDate(latest.created_at) : "";
     const stageEvent = key => [...events].reverse().find(item => complaintStatusKey(item.new_status) === key);
-    const currentStatusLabel = rejected ? getCurrentText("Rejected", "বাতিল") : getTranslatedStatus(currentKey);
+    const currentStatusLabel = rejected ? getCurrentText("Rejected", "বাতিল") : getTranslatedStatus(["on_hold", "reopened", "closed"].includes(rawStatusKey) ? rawStatusKey : currentKey);
     const stageMarkup = stages.map((stage, index) => {
         const event = stageEvent(stage.key);
         const state = index < currentIndex ? "complete" : index === currentIndex && !rejected ? "current" : "upcoming";
