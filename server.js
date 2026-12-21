@@ -3242,9 +3242,12 @@ app.get("/api/messages/conversations", requireLogin, async (req, res) => {
             `SELECT m.message_id, m.sender_id, m.recipient_id, m.message_text, m.created_at,
                     CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END AS other_user_id,
                     CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END AS user_id,
-                    u.full_name, u.username, u.role, u.profile_image
+                    u.full_name, u.username, u.role, u.profile_image,
+                    i.institution_name, i.logo_url AS institution_logo
              FROM civic_messages m
              JOIN users u ON u.user_id = CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END
+             LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+             LEFT JOIN institutions i ON i.institution_id = iu.institution_id
              WHERE (m.sender_id = ? OR m.recipient_id = ?) AND u.account_status = 'active'
              ORDER BY m.message_id DESC LIMIT 500`,
             [userId, userId, userId, userId, userId]
@@ -3266,9 +3269,16 @@ app.get("/api/messages/conversations/:userId", requireLogin, async (req, res) =>
         const [users] = await db.query("SELECT user_id FROM users WHERE user_id = ? AND account_status = 'active' LIMIT 1", [otherId]);
         if (!users.length) return res.status(404).json({ success: false, message: "User not found." });
         const [messages] = await db.query(
-            `SELECT message_id, sender_id, recipient_id, message_text, created_at FROM civic_messages
-             WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
-             ORDER BY message_id DESC LIMIT 100`, [userId, otherId, otherId, userId]
+            `SELECT m.message_id, m.sender_id, m.recipient_id, m.message_text, m.created_at,
+                    u.full_name AS sender_name, u.username AS sender_username, u.role AS sender_role,
+                    u.profile_image AS sender_profile_image, i.institution_name AS sender_institution_name,
+                    i.logo_url AS sender_institution_logo
+             FROM civic_messages m
+             LEFT JOIN users u ON u.user_id = m.sender_id
+             LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+             LEFT JOIN institutions i ON i.institution_id = iu.institution_id
+             WHERE (m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?)
+             ORDER BY m.message_id DESC LIMIT 100`, [userId, otherId, otherId, userId]
         );
         return res.json({ success: true, messages: messages.reverse() });
     } catch (error) {
