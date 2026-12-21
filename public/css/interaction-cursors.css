@@ -91,7 +91,10 @@
   }
 
   :where([data-clickable="true"], [data-status-filter], [data-citizen-report-filter], [data-metric-target], [data-report-filter], [data-admin-profile-card], .clickable, .is-clickable):not(:disabled):hover {
-    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+    border-color: rgba(100, 116, 139, 0.42);
+    box-shadow: 0 5px 18px rgba(15, 23, 42, 0.08);
+    transform: translateY(-1px);
+    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease, transform 160ms ease;
   }
 }
 
