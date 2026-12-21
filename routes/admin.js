@@ -708,10 +708,40 @@ router.get("/stats", async (_req, res) => {
     }
 });
 
+router.patch("/institutions/:institutionId/logo", async (req, res) => {
+    const institutionId = Number(req.params.institutionId);
+    const rawLogoUrl = String(req.body?.logo_url || "").trim();
+    if (!Number.isSafeInteger(institutionId) || institutionId < 1) {
+        return res.status(400).json({ success: false, message: "Invalid institution." });
+    }
+    if (rawLogoUrl && rawLogoUrl.length > 500) {
+        return res.status(400).json({ success: false, message: "Logo URL is too long." });
+    }
+    if (rawLogoUrl) {
+        try {
+            const parsed = new URL(rawLogoUrl);
+            if (parsed.protocol !== "https:") throw new Error("HTTPS required");
+        } catch {
+            return res.status(400).json({ success: false, message: "Enter a valid HTTPS logo URL." });
+        }
+    }
+    try {
+        const [result] = await db.query(
+            "UPDATE institutions SET logo_url = ? WHERE institution_id = ?",
+            [rawLogoUrl || null, institutionId]
+        );
+        if (!result.affectedRows) return res.status(404).json({ success: false, message: "Institution not found." });
+        return res.json({ success: true, institution_id: institutionId, logo_url: rawLogoUrl || null });
+    } catch (error) {
+        console.error("Update institution logo error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to update institution logo. Apply the sender identity migration first." });
+    }
+});
+
 router.get("/institutions", async (_req, res) => {
     try {
         const [institutions] = await db.query(
-            `SELECT i.institution_id, i.institution_name, ua.user_id AS account_user_id,
+            `SELECT i.institution_id, i.institution_name, i.logo_url, ua.user_id AS account_user_id,
                     u.full_name AS account_name, u.username AS account_username,
                     COALESCE(report_counts.reports_forwarded, 0) AS reports_forwarded,
                     COALESCE(report_counts.reports_completed, 0) AS reports_completed
