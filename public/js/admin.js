@@ -552,7 +552,7 @@ function updateStatistics() {
     const total = historicalTotalReports === null ? reports.length : historicalTotalReports;
     const totalReportsElement = document.getElementById("totalReports");
     if (totalReportsElement) totalReportsElement.textContent = Number(total).toLocaleString();
-    if (historicalTotalReports === null && !historicalTotalReportsLoading) {
+    if (!historicalTotalReportsLoading) {
         historicalTotalReportsLoading = true;
         fetch("/api/admin/stats", { headers: { Accept: "application/json" } })
             .then(response => response.json())
