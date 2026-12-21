@@ -60,6 +60,9 @@ test("existing report totals are seeded once from legacy report rows", async () 
                 state.initializedAt = new Date();
                 return [{ affectedRows: 1 }];
             }
+            if (sql.includes("INSERT IGNORE INTO report_submission_idempotency")) {
+                return [{ affectedRows: 0 }];
+            }
             throw new Error(`Unexpected statistics SQL: ${sql}`);
         }
     };
