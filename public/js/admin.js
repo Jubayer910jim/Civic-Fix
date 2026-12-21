@@ -1634,7 +1634,7 @@ function navigateToAdminSection(targetId) {
     });
     sidebar.classList.remove("open");
     if (targetId === "admin-notifications") loadAdminNotifications();
-    if (targetId === "analytics") window.loadAdminAnalytics?.();
+    if (targetId === "analytics") { window.loadAdminAnalytics?.(); window.refreshAdminAnalyticsMap?.(); }
 }
 
 window.openAdminAnalyticsReport = async reportId => {
