@@ -710,23 +710,31 @@ router.get("/stats", async (_req, res) => {
 
 router.patch("/institutions/:institutionId/logo", async (req, res) => {
     const institutionId = Number(req.params.institutionId);
-    const logoUrl = typeof req.body?.logo_url === "string" ? req.body.logo_url.trim() : "";
+    const rawLogoUrl = String(req.body?.logo_url || "").trim();
     if (!Number.isSafeInteger(institutionId) || institutionId < 1) {
-        return res.status(400).json({ success: false, message: "Choose a valid institution." });
+        return res.status(400).json({ success: false, message: "Invalid institution." });
     }
-    const safeRelative = /^\/uploads\/[a-zA-Z0-9_./-]+$/.test(logoUrl) && !logoUrl.includes("..");
-    const safeHttps = /^https:\/\/[^\s]+$/i.test(logoUrl);
-    if (logoUrl && ((!safeRelative && !safeHttps) || logoUrl.length > 500)) {
-        return res.status(400).json({ success: false, message: "Use a secure HTTPS image URL or an existing Civic Fix upload path." });
+    if (rawLogoUrl && rawLogoUrl.length > 500) {
+        return res.status(400).json({ success: false, message: "Logo URL is too long." });
+    }
+    if (rawLogoUrl) {
+        try {
+            const parsed = new URL(rawLogoUrl);
+            if (parsed.protocol !== "https:") throw new Error("HTTPS required");
+        } catch {
+            return res.status(400).json({ success: false, message: "Enter a valid HTTPS logo URL." });
+        }
     }
     try {
-        await db.query("UPDATE institutions SET logo_url = ? WHERE institution_id = ?", [logoUrl || null, institutionId]);
-        const [[institution]] = await db.query("SELECT institution_id, institution_name, logo_url FROM institutions WHERE institution_id = ? LIMIT 1", [institutionId]);
-        if (!institution) return res.status(404).json({ success: false, message: "Institution not found." });
-        return res.json({ success: true, institution });
+        const [result] = await db.query(
+            "UPDATE institutions SET logo_url = ? WHERE institution_id = ?",
+            [rawLogoUrl || null, institutionId]
+        );
+        if (!result.affectedRows) return res.status(404).json({ success: false, message: "Institution not found." });
+        return res.json({ success: true, institution_id: institutionId, logo_url: rawLogoUrl || null });
     } catch (error) {
-        console.error("Institution logo update error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to update the institution logo. Apply the institution logo migration first." });
+        console.error("Update institution logo error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to update institution logo. Apply the sender identity migration first." });
     }
 });
 
