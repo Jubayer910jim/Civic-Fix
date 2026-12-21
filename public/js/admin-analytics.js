@@ -58,9 +58,18 @@
     function renderMap(data) {
         const host=$("analyticsMap"),empty=$("analyticsLocationEmpty");
         const points=(Array.isArray(data)?data:[]).filter(x=>Number.isFinite(Number(x.latitude))&&Number.isFinite(Number(x.longitude))&&Number(x.latitude)>=-90&&Number(x.latitude)<=90&&Number(x.longitude)>=-180&&Number(x.longitude)<=180&&Number(x.total)>0);
-        if(!window.L){host.hidden=true;empty.hidden=false;empty.textContent="Map could not load. Check your internet connection and allow the Leaflet map service.";return;}
-        if(!points.length){host.hidden=true;empty.hidden=false;empty.textContent="No privacy-safe report clusters with valid coordinates match these filters.";if(markers)markers.clearLayers();return;}
-        host.hidden=false;empty.hidden=true;
+        // Keep the map region mounted when filters return no mappable points.
+        // Hiding a Leaflet container can leave it with a zero-size layout on the next update.
+        host.hidden=false;
+        if(!window.L){empty.hidden=false;empty.textContent="Map tiles could not load. Check your internet connection and refresh the page.";return;}
+        if(!points.length){
+            if(markers)markers.clearLayers();
+            empty.hidden=false;
+            empty.textContent="No mapped hotspots match these filters. Try another date range or clear the area and issue filters.";
+            if(map)requestAnimationFrame(()=>map&&map.invalidateSize({pan:false}));
+            return;
+        }
+        empty.hidden=true;
         if(!map){
             map=L.map(host,{scrollWheelZoom:true}).setView([points[0].latitude,points[0].longitude],11);
             L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);
