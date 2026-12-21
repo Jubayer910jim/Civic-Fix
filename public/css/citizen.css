@@ -730,3 +730,51 @@ body.dark.citizen-page .cf-track-rejection{background:#3a2423;border-color:#7040
 .cf-track-resolution p{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.65;white-space:pre-wrap}
 body.dark.citizen-page .cf-track-resolution{background:#18352a;border-color:#315e48;color:#e4f5eb}
 body.dark.citizen-page .cf-track-resolution strong{color:#a9e6c2}
+
+
+/* Smooth, accessible complaint activity modal and timeline entrance. */
+.report-history-backdrop{
+    opacity:0;
+    transition:opacity .19s ease;
+}
+.report-history-backdrop.show{opacity:1}
+.report-history-backdrop.is-closing{opacity:0;pointer-events:none}
+.report-history-modal{
+    opacity:0;
+    transform:translateY(14px) scale(.985);
+    transition:opacity .2s ease,transform .24s cubic-bezier(.2,.75,.25,1);
+    overscroll-behavior:contain;
+    -webkit-overflow-scrolling:touch;
+}
+.report-history-backdrop.show .report-history-modal{
+    opacity:1;
+    transform:translateY(0) scale(1);
+}
+.report-history-backdrop.is-closing .report-history-modal{
+    opacity:0;
+    transform:translateY(8px) scale(.99);
+}
+.cf-track-summary,.cf-track-journey,.cf-track-sidecard,.cf-track-history,.cf-track-resolution,.cf-track-rejection{
+    animation:cf-track-enter .36s ease both;
+}
+.cf-track-layout{animation-delay:.05s}
+.cf-track-history{animation-delay:.09s}
+.cf-track-step{animation:cf-track-enter .32s ease both}
+.cf-track-step:nth-child(2){animation-delay:.035s}
+.cf-track-step:nth-child(3){animation-delay:.07s}
+.cf-track-step:nth-child(4){animation-delay:.105s}
+.cf-track-step:nth-child(5){animation-delay:.14s}
+.cf-history-activity{animation:cf-track-enter .28s ease both}
+.cf-history-activity:nth-child(2){animation-delay:.035s}
+.cf-history-activity:nth-child(3){animation-delay:.07s}
+.cf-history-activity:nth-child(4){animation-delay:.105s}
+@keyframes cf-track-enter{
+    from{opacity:0;transform:translateY(7px)}
+    to{opacity:1;transform:translateY(0)}
+}
+@media(prefers-reduced-motion:reduce){
+    .report-history-backdrop,.report-history-modal,.cf-track-summary,.cf-track-journey,.cf-track-sidecard,
+    .cf-track-history,.cf-track-resolution,.cf-track-rejection,.cf-track-step,.cf-history-activity{
+        animation:none!important;transition:none!important;transform:none!important
+    }
+}

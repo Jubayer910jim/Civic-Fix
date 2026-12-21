@@ -1686,7 +1686,7 @@ function complaintStatusKey(value) {
     return key || "submitted";
 }
 
-function renderComplaintHistory(report, events) {
+function renderComplaintHistory(report, events, currentStatus) {
     const content = $("reportHistoryContent");
     const stages = [
         { key: "submitted", title: getCurrentText("Complaint submitted", "অভিযোগ জমা হয়েছে"), description: getCurrentText("Your complaint was received by Civic Fix.", "আপনার অভিযোগ Civic Fix গ্রহণ করেছে।"), icon: "↗" },
@@ -1696,7 +1696,7 @@ function renderComplaintHistory(report, events) {
         { key: "resolved", title: getCurrentText("Complaint resolved", "অভিযোগ সমাধান হয়েছে"), description: getCurrentText("The institution has marked the reported issue as resolved.", "প্রতিষ্ঠানটি সমস্যাটি সমাধান হয়েছে বলে চিহ্নিত করেছে।"), icon: "✓" }
     ];
     const latest = events.length ? events[events.length - 1] : null;
-    const rawCurrentStatus = latest?.new_status || report?.status || "submitted";
+    const rawCurrentStatus = currentStatus || report?.status || latest?.new_status || "submitted";
     const rawStatusKey = String(rawCurrentStatus).toLowerCase().replace(/[\s-]+/g, "_");
     const currentKey = complaintStatusKey(rawCurrentStatus);
     const rejected = currentKey === "rejected";
@@ -1736,44 +1736,124 @@ function renderComplaintHistory(report, events) {
     const title = report?.title || getCurrentText("Complaint details", "অভিযোগের বিবরণ");
     content.innerHTML =
         '<section class="cf-track-summary"><div class="cf-track-summary-top"><div><span class="cf-track-eyebrow">' + escapeHTML(getCurrentText("COMPLAINT PROGRESS", "অভিযোগের অগ্রগতি")) + '</span><h3>' + escapeHTML(title) + '</h3><p>' + escapeHTML(reportId) + (report?.category ? ' · ' + escapeHTML(report.category) : '') + '</p></div><span class="cf-track-status-badge ' + (rejected ? "rejected" : "") + '">' + escapeHTML(currentStatusLabel) + '</span></div>' +
-        '<div class="cf-track-progress-meta"><strong>' + progress + '%</strong><span>' + completedCount + ' ' + escapeHTML(getCurrentText("of", "এর মধ্যে")) + ' 4 ' + escapeHTML(getCurrentText("stages completed", "টি ধাপ সম্পন্ন")) + '</span></div><div class="cf-track-progress" role="progressbar" aria-label="' + escapeHTML(getCurrentText("Complaint progress", "অভিযোগের অগ্রগতি")) + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progress + '"><span style="--cf-progress:' + progress + '%"></span></div><div class="cf-track-latest">' + (latestTime ? escapeHTML(getCurrentText("Latest recorded activity", "সর্বশেষ কার্যক্রম")) + ': <strong>' + escapeHTML(latestTime) + '</strong>' : escapeHTML(getCurrentText("No activity has been recorded yet.", "এখনো কোনো কার্যক্রম রেকর্ড করা হয়নি।"))) + '</div></section>' +
+        '<div class="cf-track-progress-meta"><strong>' + progress + '%</strong><span>' + completedCount + ' ' + escapeHTML(getCurrentText("of", "এর মধ্যে")) + ' 4 ' + escapeHTML(getCurrentText("stages completed", "টি ধাপ সম্পন্ন")) + '</span></div><div class="cf-track-progress" role="progressbar" aria-label="' + escapeHTML(getCurrentText("Complaint progress", "অভিযোগের অগ্রগতি")) + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progress + '"><span data-progress="' + progress + '" style="--cf-progress:0%"></span></div><div class="cf-track-latest">' + (latestTime ? escapeHTML(getCurrentText("Latest recorded activity", "সর্বশেষ কার্যক্রম")) + ': <strong>' + escapeHTML(latestTime) + '</strong>' : escapeHTML(getCurrentText("No activity has been recorded yet.", "এখনো কোনো কার্যক্রম রেকর্ড করা হয়নি।"))) + '</div></section>' +
         (rejected ? '<div class="cf-track-rejection"><strong>' + escapeHTML(getCurrentText("This complaint was rejected", "এই অভিযোগটি বাতিল করা হয়েছে")) + '</strong>' + (latest?.remarks ? '<p>' + escapeHTML(latest.remarks) + '</p>' : '') + '</div>' : '') +
         (report?.resolution_note ? '<section class="cf-track-resolution"><span class="cf-track-eyebrow">' + escapeHTML(getCurrentText("RESOLUTION DETAILS", "সমাধানের বিবরণ")) + '</span><h3>' + escapeHTML(getCurrentText("Institution update", "প্রতিষ্ঠানের আপডেট")) + '</h3>' + (report.resolution_institution_name ? '<strong>' + escapeHTML(report.resolution_institution_name) + '</strong>' : '') + '<p>' + escapeHTML(report.resolution_note) + '</p></section>' : '') +
         '<div class="cf-track-layout"><section class="cf-track-journey"><div class="cf-track-section-heading"><div><span>' + escapeHTML(getCurrentText("THE JOURNEY", "অভিযোগের যাত্রা")) + '</span><h3>' + escapeHTML(getCurrentText("From submission to resolution", "জমা থেকে সমাধান")) + '</h3></div><small>' + escapeHTML(getCurrentText("All workflow stages", "সব প্রক্রিয়ার ধাপ")) + '</small></div><ol class="cf-track-steps">' + stageMarkup +
         (rejected ? '<li class="cf-track-step rejected current"><span class="cf-track-marker" aria-hidden="true">!</span><div class="cf-track-step-body"><div class="cf-track-step-heading"><h3>' + escapeHTML(getCurrentText("Complaint rejected", "অভিযোগ বাতিল")) + '</h3><span class="cf-track-state">' + escapeHTML(getCurrentText("Final status", "চূড়ান্ত অবস্থা")) + '</span></div><p>' + escapeHTML(getCurrentText("The administrator has rejected this complaint.", "প্রশাসক এই অভিযোগটি বাতিল করেছেন।")) + '</p></div></li>' : '') +
         '</ol></section><aside class="cf-track-sidecard"><span class="cf-track-side-icon">⌖</span><span class="cf-track-eyebrow">' + escapeHTML(getCurrentText("COMPLAINT INFORMATION", "অভিযোগের তথ্য")) + '</span><h3>' + escapeHTML(title) + '</h3><dl><div><dt>' + escapeHTML(getCurrentText("Complaint ID", "অভিযোগ আইডি")) + '</dt><dd>' + escapeHTML(reportId) + '</dd></div><div><dt>' + escapeHTML(getCurrentText("Category", "বিভাগ")) + '</dt><dd>' + escapeHTML(report?.category || "—") + '</dd></div><div><dt>' + escapeHTML(getCurrentText("Location", "অবস্থান")) + '</dt><dd>' + escapeHTML(report?.location || "—") + '</dd></div>' + (report?.handling_institution ? '<div><dt>' + escapeHTML(getCurrentText("Responsible institution", "দায়িত্বপ্রাপ্ত প্রতিষ্ঠান")) + '</dt><dd>' + escapeHTML(report.handling_institution) + '</dd></div>' : '') + '<div><dt>' + escapeHTML(getCurrentText("Current status", "বর্তমান অবস্থা")) + '</dt><dd>' + escapeHTML(currentStatusLabel) + '</dd></div></dl></aside></div>' +
         '<section class="cf-track-history"><div class="cf-track-section-heading"><div><span>' + escapeHTML(getCurrentText("VERIFIED RECORD", "যাচাইকৃত রেকর্ড")) + '</span><h3>' + escapeHTML(getCurrentText("Detailed activity history", "বিস্তারিত কার্যক্রমের ইতিহাস")) + '</h3></div><small>' + events.length + ' ' + escapeHTML(getCurrentText("recorded updates", "টি রেকর্ডকৃত আপডেট")) + '</small></div>' + (activityMarkup || '<div class="report-history-empty">' + escapeHTML(getCurrentText("No historical activity is available yet. New updates will appear here as they happen.", "এখনো কোনো কার্যক্রমের ইতিহাস নেই। নতুন আপডেট এখানে দেখা যাবে।")) + '</div>') + '</section>';
+    const progressFill = content.querySelector(".cf-track-progress > span");
+    if (progressFill) {
+        window.requestAnimationFrame(() => {
+            progressFill.style.setProperty("--cf-progress", progressFill.dataset.progress + "%");
+        });
+    }
 }
+
+let reportHistoryRequestId = 0;
+let reportHistoryFocusReturn = null;
+let reportHistoryPreviousBodyOverflow = "";
+let reportHistoryCloseTimer = null;
 
 async function openReportHistory(reportId) {
     const modal = $("reportHistoryModal"), content = $("reportHistoryContent");
-    if (!modal || !content) return;
-    const report = citizenReports.find(item => Number(item.report_id) === Number(reportId));
-    $("reportHistorySubtitle").textContent = report ? report.title + " · " + report.id : "Report #" + reportId;
-    content.innerHTML = '<div class="cf-track-skeleton"><span></span><span></span><span></span></div>';
+    const numericReportId = Number(reportId);
+    if (!modal || !content || !Number.isSafeInteger(numericReportId) || numericReportId < 1) return;
+
+    if (reportHistoryCloseTimer) window.clearTimeout(reportHistoryCloseTimer);
+    if (openReportHistory.controller) openReportHistory.controller.abort();
+    const controller = new AbortController();
+    openReportHistory.controller = controller;
+    const requestId = ++reportHistoryRequestId;
+    const report = citizenReports.find(item => Number(item.report_id) === numericReportId);
+
+    if (modal.hidden) {
+        reportHistoryFocusReturn = document.activeElement;
+        reportHistoryPreviousBodyOverflow = document.body.style.overflow;
+    }
+    document.body.style.overflow = "hidden";
     modal.hidden = false;
+    modal.classList.remove("is-closing");
     modal.setAttribute("aria-hidden", "false");
-    modal.classList.add("show");
+    content.innerHTML = '<div class="cf-track-skeleton" role="status" aria-label="' +
+        escapeHTML(getCurrentText("Loading complaint activity", "অভিযোগের কার্যক্রম লোড হচ্ছে")) +
+        '"><span></span><span></span><span></span></div>';
+    $("reportHistorySubtitle").textContent = report
+        ? report.title + " · " + report.id
+        : "Report #" + numericReportId;
+    window.requestAnimationFrame(() => {
+        if (!modal.hidden && requestId === reportHistoryRequestId) modal.classList.add("show");
+    });
+    $("closeReportHistory")?.focus();
+
     try {
-        const response = await fetch('/api/reports/' + Number(reportId) + '/history', { credentials: "same-origin", headers: { Accept: "application/json" } });
+        const response = await fetch("/api/reports/" + numericReportId + "/history", {
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: { Accept: "application/json" },
+            signal: controller.signal
+        });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load report history.");
+        if (requestId !== reportHistoryRequestId || modal.hidden) return;
         const events = Array.isArray(data.history) ? data.history : [];
-        renderComplaintHistory(report, events);
-    } catch (error) { content.innerHTML = `<div class="report-history-empty error">${escapeHTML(error.message || "Unable to load report history.")}</div>`; }
+        renderComplaintHistory(report, events, data.current_status);
+    } catch (error) {
+        if (error.name === "AbortError" || requestId !== reportHistoryRequestId || modal.hidden) return;
+        content.innerHTML = '<div class="report-history-empty error" role="alert">' +
+            escapeHTML(error.message || "Unable to load report history.") + '</div>';
+    }
 }
+
 function closeReportHistory() {
     const modal = $("reportHistoryModal");
-    if (!modal) return;
-    modal.classList.remove("show"); modal.hidden = true; modal.setAttribute("aria-hidden", "true");
+    if (!modal || modal.hidden || modal.classList.contains("is-closing")) return;
+    ++reportHistoryRequestId;
+    if (openReportHistory.controller) openReportHistory.controller.abort();
+    modal.classList.remove("show");
+    modal.classList.add("is-closing");
+    modal.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = reportHistoryPreviousBodyOverflow;
+    reportHistoryCloseTimer = window.setTimeout(() => {
+        modal.hidden = true;
+        modal.classList.remove("is-closing");
+        reportHistoryCloseTimer = null;
+        const focusTarget = reportHistoryFocusReturn;
+        reportHistoryFocusReturn = null;
+        if (focusTarget instanceof HTMLElement && focusTarget.isConnected) focusTarget.focus();
+    }, 190);
 }
+
 $("allReportsList")?.addEventListener("click", event => {
     const history = event.target.closest("[data-report-history]");
     if (history) { openReportHistory(history.dataset.reportHistory); return; }
 });
 $("closeReportHistory")?.addEventListener("click", closeReportHistory);
-$("reportHistoryModal")?.addEventListener("click", event => { if (event.target.id === "reportHistoryModal") closeReportHistory(); });
-document.addEventListener("keydown", event => { if (event.key === "Escape") closeReportHistory(); });
+$("reportHistoryModal")?.addEventListener("click", event => {
+    if (event.target.id === "reportHistoryModal") closeReportHistory();
+});
+document.addEventListener("keydown", event => {
+    const modal = $("reportHistoryModal");
+    if (!modal || modal.hidden) return;
+    if (event.key === "Escape") {
+        event.preventDefault();
+        closeReportHistory();
+        return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = [...modal.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        .filter(element => element.getClientRects().length > 0);
+    if (!focusable.length) { event.preventDefault(); return; }
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+    }
+});
 
 document.querySelectorAll("[data-citizen-report-filter]").forEach(card => {
     const openFilteredReports = () => {

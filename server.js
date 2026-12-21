@@ -2573,7 +2573,7 @@ app.get("/api/reports/:reportId/history", async (req, res) => {
     if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
     try {
         const role = String(actor.role || "").toLowerCase();
-        let sql = "SELECT r.report_id FROM reports r WHERE r.report_id = ?";
+        let sql = "SELECT r.report_id, r.status AS current_status FROM reports r WHERE r.report_id = ?";
         const params = [reportId];
         if (role === "citizen") { sql += " AND r.user_id = ?"; params.push(Number(actor.user_id)); }
         else if (role === "institution") { sql += " AND EXISTS (SELECT 1 FROM admin_report_assignments a JOIN institution_user_accounts m ON m.institution_id = a.institution_id WHERE a.report_id = r.report_id AND m.user_id = ?)"; params.push(Number(actor.user_id)); }
@@ -2587,7 +2587,7 @@ app.get("/api/reports/:reportId/history", async (req, res) => {
              WHERE h.report_id = ? ORDER BY h.created_at ASC, h.history_id ASC`,
             [reportId]
         );
-        return res.json({ success: true, history });
+        return res.json({ success: true, current_status: allowed[0].current_status, history });
     } catch (error) {
         console.error("Report history error:", error.message);
         return res.status(500).json({ success: false, message: "Unable to load report history. Apply the report status-history migration first." });
