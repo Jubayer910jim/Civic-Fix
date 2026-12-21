@@ -53,7 +53,7 @@ async function apiRequest(url, options = {}) {
     return data;
 }
 function initials(value) {
-    return String(value || "Civic Fix").trim().split(/\\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "CF";
+    return String(value || "Civic Fix").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "CF";
 }
 function avatarMarkup({ name, profileImage, institutionLogo, type = "citizen" } = {}) {
     const image = type === "institution" ? institutionLogo : profileImage;
@@ -86,7 +86,7 @@ function renderCases() {
     if (!cases.length) { body.innerHTML = `<tr><td colspan="7" class="table-state">${escapeHTML(t("noDelayed"))}</td></tr>`; return; }
     body.innerHTML = cases.map(item => {
         const signalKey = item.is_forwarding_sla_breached ? "forwardingBreach" : item.is_overdue && item.is_sla_breached ? "both" : item.is_sla_breached ? "breach" : "overdue";
-        const signalClass = signalKey === "both" ? "both" : signalKey;
+        const signalClass = signalKey === "both" ? "both" : item.is_forwarding_sla_breached ? "forwarding" : signalKey;
         const age = Number(item.age_days).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US");
         const since = Number(item.days_since_update).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US");
         const dateText = String(item.awaiting_admin_forward ? item.forwarding_deadline_at || "" : item.institution_target_end_date || "").slice(0, 10);
@@ -108,7 +108,7 @@ function renderFeedback() {
     $("feedbackList").innerHTML = feedback.map(item => {
         let images = [];
         try { images = Array.isArray(item.comment_image_urls) ? item.comment_image_urls : JSON.parse(item.comment_image_urls || "[]"); } catch (_error) {}
-        const photos = images.filter(url => typeof url === "string" && (/^https:\\/\\//i.test(url) || /^\\/uploads\\//i.test(url))).map(url => `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer"><img class="authority-feedback-photo" src="${escapeHTML(url)}" alt="Citizen report photo" loading="lazy"></a>`).join("");
+        const photos = images.filter(url => typeof url === "string" && (url.startsWith("https://") || url.startsWith("/uploads/"))).map(url => `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer"><img class="authority-feedback-photo" src="${escapeHTML(url)}" alt="Citizen report photo" loading="lazy"></a>`).join("");
         return `<article class="feedback-item"><header class="authority-feedback-author">${avatarMarkup({name:item.citizen_name,profileImage:item.citizen_profile_image})}<strong>${escapeHTML(item.citizen_name || "Citizen")}</strong><span>${escapeHTML(item.institution_name || t("unknownInstitution"))}</span></header><p>${escapeHTML(item.comment_text || "")}</p>${photos ? `<div class="authority-feedback-photos">${photos}</div>` : ""}<footer><span>${escapeHTML(item.tracking_code || `#${item.report_id}`)}</span><span>${escapeHTML(new Date(item.created_at).toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {day:"2-digit",month:"short",year:"numeric",timeZone:"Asia/Dhaka"}))}</span></footer></article>`;
     }).join("");
 }
