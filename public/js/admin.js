@@ -319,6 +319,9 @@ function convertDatabaseReport(databaseReport) {
 
         longitude: databaseReport.longitude,
         createdAt: databaseReport.created_at,
+        adminForwardDeadline: databaseReport.admin_forward_deadline || null,
+        adminForwardSlaBreached: Number(databaseReport.admin_forward_sla_breached) === 1,
+        awaitingAdminForward: !databaseReport.assignment_id && ["submitted","under_review","pending"].includes(String(databaseReport.status || "").toLowerCase()),
         images: Array.isArray(databaseReport.images) ? databaseReport.images : []
 
     };
@@ -755,6 +758,8 @@ function renderReports() {
             <td>${escapeHTML(flagText)}</td>
 
             <td>${escapeHTML(report.aiInstitution)}</td>
+
+            <td>${report.awaitingAdminForward ? `<span class="admin-forward-sla ${report.adminForwardSlaBreached ? "breached" : "pending"}">${report.adminForwardSlaBreached ? "SLA BREACHED" : "Due " + escapeHTML(new Date(report.adminForwardDeadline).toLocaleDateString("en-GB", {day:"2-digit",month:"short",year:"numeric"}))}</span>` : '<span class="admin-forward-sla assigned">Forwarded / assigned</span>'}</td>
 
             <td>
                 <span class="status ${getStatusClass(report.status)}">

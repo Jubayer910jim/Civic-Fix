@@ -1652,14 +1652,41 @@ app.get(
 // INSTITUTION PORTAL
 // ==========================================
 
+app.get("/api/authority/profile", requireRole("authority"), async (req, res) => {
+    try {
+        const userId = getLoggedInUserId(req);
+        const [rows] = await db.query(
+            `SELECT u.user_id, u.full_name, u.username, u.role, u.profile_image,
+                    i.institution_name, i.logo_url AS institution_logo
+             FROM users u
+             LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+             LEFT JOIN institutions i ON i.institution_id = iu.institution_id
+             WHERE u.user_id = ? AND LOWER(u.role) = 'authority' LIMIT 1`,
+            [userId]
+        );
+        if (!rows.length) return res.status(404).json({ success: false, message: "Authority profile not found." });
+        return res.json({ success: true, profile: rows[0] });
+    } catch (error) {
+        console.error("Authority profile load error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load authority profile." });
+    }
+});
+
 app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) => {
     try {
         const [rows] = await db.query(
             `SELECT r.report_id, CONCAT('CF-', r.report_id) AS tracking_code,
                     r.title, r.status, a.priority, r.created_at, r.updated_at,
+                    a.report_id AS assignment_id, a.assigned_at,
                     COALESCE(i.institution_name, 'Unassigned') AS institution_name,
+                    i.logo_url AS institution_logo,
                     GREATEST(r.updated_at, COALESCE(s.updated_at, r.updated_at)) AS latest_activity_at,
                     s.end_date AS institution_target_end_date,
+                    CASE WHEN a.report_id IS NULL
+                              AND LOWER(r.status) IN ('submitted', 'under_review', 'pending')
+                              AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) >= 120
+                         THEN 1 ELSE 0 END AS forwarding_sla_breached,
+                    DATE_ADD(r.created_at, INTERVAL 5 DAY) AS forwarding_deadline_at,
                     CASE WHEN s.end_date < CURRENT_DATE
                               AND r.status NOT IN ('resolved', 'closed', 'rejected')
                          THEN 1 ELSE 0 END AS schedule_overdue
@@ -1672,9 +1699,10 @@ app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) =
              ORDER BY r.created_at ASC LIMIT 1000`
         );
         const [feedback] = await db.query(
-            `SELECT c.comment_id, c.comment_text, c.created_at, r.report_id,
+            `SELECT c.comment_id, c.comment_text, c.comment_image_urls, c.created_at, r.report_id,
                     CONCAT('CF-', r.report_id) AS tracking_code, r.title,
-                    u.full_name AS citizen_name, i.institution_name
+                    u.full_name AS citizen_name, u.profile_image AS citizen_profile_image,
+                    i.institution_name, i.logo_url AS institution_logo
              FROM report_comments c
              JOIN reports r ON r.report_id = c.report_id
              JOIN users u ON u.user_id = c.user_id
@@ -1687,16 +1715,20 @@ app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) =
         const dayCount = value => Math.max(0, Math.floor((today - new Date(value || today).getTime()) / 86400000));
         const cases = rows.map(report => {
             const status = String(report.status || "").toLowerCase();
+            const awaitingAdminForward = !report.assignment_id && ["submitted", "under_review", "pending"].includes(status);
             const targetDays = status === "in_progress" ? 14 : 7;
             const ageDays = dayCount(report.created_at);
             const daysSinceUpdate = dayCount(report.latest_activity_at || report.updated_at || report.created_at);
             const hasInstitutionSchedule = Boolean(report.institution_target_end_date);
-            return { ...report, target_days: targetDays, age_days: ageDays, days_since_update: daysSinceUpdate,
-                is_overdue: Number(report.schedule_overdue) === 1 || (!hasInstitutionSchedule && ageDays > targetDays),
-                is_sla_breached: daysSinceUpdate > targetDays };
+            const forwardingSlaBreached = Number(report.forwarding_sla_breached) === 1;
+            return { ...report, awaiting_admin_forward: awaitingAdminForward,
+                target_days: targetDays, age_days: ageDays, days_since_update: daysSinceUpdate,
+                is_forwarding_sla_breached: forwardingSlaBreached,
+                is_overdue: Number(report.schedule_overdue) === 1 || (!hasInstitutionSchedule && !awaitingAdminForward && ageDays > targetDays),
+                is_sla_breached: forwardingSlaBreached || (!awaitingAdminForward && daysSinceUpdate > targetDays) };
         });
         const institutionMap = new Map();
-        cases.filter(report => report.is_overdue).forEach(report => {
+        cases.filter(report => report.is_overdue || report.is_forwarding_sla_breached).forEach(report => {
             const key = report.institution_name || "Unassigned";
             const value = institutionMap.get(key) || { institution_name: key, overdue_cases: 0, oldest_case_days: 0 };
             value.overdue_cases += 1;
@@ -1705,11 +1737,15 @@ app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) =
         });
         const repeatedDelays = [...institutionMap.values()].filter(item => item.overdue_cases > 1)
             .sort((a, b) => b.overdue_cases - a.overdue_cases || b.oldest_case_days - a.oldest_case_days);
-        return res.json({ success: true, sla_policy: { awaiting_days: 7, in_progress_days: 14 },
+        const forwardingBreaches = cases.filter(report => report.is_forwarding_sla_breached);
+        return res.json({ success: true,
+            sla_policy: { admin_forward_days: 5, awaiting_days: 7, in_progress_days: 14 },
             stats: { overdue_cases: cases.filter(report => report.is_overdue).length,
                 sla_breaches: cases.filter(report => report.is_sla_breached).length,
+                admin_forwarding_breaches: forwardingBreaches.length,
+                awaiting_admin_forward: cases.filter(report => report.awaiting_admin_forward).length,
                 citizen_feedback: feedback.length, repeated_delays: repeatedDelays.length },
-            cases: cases.sort((a, b) => Number(b.is_sla_breached) - Number(a.is_sla_breached) || b.age_days - a.age_days),
+            cases: cases.sort((a, b) => Number(b.is_forwarding_sla_breached) - Number(a.is_forwarding_sla_breached) || Number(b.is_sla_breached) - Number(a.is_sla_breached) || b.age_days - a.age_days),
             feedback, repeated_delays: repeatedDelays });
     } catch (error) {
         console.error("Authority dashboard error:", error.message);
