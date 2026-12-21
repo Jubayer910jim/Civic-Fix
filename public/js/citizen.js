@@ -1695,7 +1695,7 @@ function renderComplaintHistory(report, events) {
     ];
     const latest = events.length ? events[events.length - 1] : null;
     const rawCurrentStatus = latest?.new_status || report?.status || "submitted";
-    const rawStatusKey = String(rawCurrentStatus).toLowerCase().replace(/[\\s-]+/g, "_");
+    const rawStatusKey = String(rawCurrentStatus).toLowerCase().replace(/[\s-]+/g, "_");
     const currentKey = complaintStatusKey(rawCurrentStatus);
     const rejected = currentKey === "rejected";
     const foundIndex = stages.findIndex(stage => stage.key === currentKey);
