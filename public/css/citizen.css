@@ -639,3 +639,10 @@ body.citizen-page:not(.dark) .footer{color:#718276}
 @media(prefers-reduced-motion:no-preference){
  body.citizen-page:not(.dark) :is(.panel,.stat-card,.full-report,.mini-report,.complaint-form){transition:background-color .2s,border-color .2s,box-shadow .2s,transform .2s}
 }
+
+
+/* Citizen Analytics: modern vertical activity bars */
+.citizen-analytics-activity-bar{fill:#0b8b74;transition:opacity .18s ease,filter .18s ease;vector-effect:non-scaling-stroke}
+.citizen-analytics-activity-bar:hover{fill:#16a085;filter:drop-shadow(0 2px 4px rgba(11,139,116,.22))}
+body.dark .citizen-analytics-activity-bar{fill:#35b99e}
+body.dark .citizen-analytics-activity-bar:hover{fill:#62d5bd}
