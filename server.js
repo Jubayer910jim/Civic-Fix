@@ -2808,6 +2808,11 @@ app.post(
                     "UPDATE report_submission_idempotency SET report_id = ? WHERE user_id = ? AND request_key = ?",
                     [reportId, citizenId, idempotencyKey]
                 );
+            } else {
+                await connection.query(
+                    "INSERT IGNORE INTO report_submission_idempotency (user_id, request_key, report_id) VALUES (?, ?, ?)",
+                    [citizenId, "report-" + reportId, reportId]
+                );
             }
             for (let index = 0; index < uploadedFiles.length; index++) {
                 const file = uploadedFiles[index];
