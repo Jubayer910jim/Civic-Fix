@@ -115,7 +115,6 @@ function renderFeedback() {
 function renderDashboard() {
     const locale = currentLanguage === "bn" ? "bn-BD" : "en-US";
     $("overdueCount").textContent = Number(dashboardData.stats?.overdue_cases || 0).toLocaleString(locale);
-    $("breachCount").textContent = Number(dashboardData.stats?.sla_breaches || 0).toLocaleString(locale);
     $("feedbackCount").textContent = Number(dashboardData.stats?.citizen_feedback || 0).toLocaleString(locale);
     $("repeatCount").textContent = Number(dashboardData.stats?.repeated_delays || 0).toLocaleString(locale);
     $("forwardingBreachCount").textContent = Number(dashboardData.stats?.admin_forwarding_breaches || 0).toLocaleString(locale);
