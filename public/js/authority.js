@@ -120,7 +120,7 @@ async function loadAuthoritySentAnnouncements() {
         target.innerHTML = (data.announcements || []).map(item => {
             const audienceNames = String(item.audiences || "").split(",").filter(Boolean).map(value => t(labels[value] || value));
             if (item.institution_names) audienceNames.push(`${t("institutions")}: ${item.institution_names}`);
-            return `<article class="authority-sent-announcement"><div><strong>${escapeHTML(item.title)}</strong><p>${escapeHTML(item.message)}</p><small>${escapeHTML(audienceNames.join(", "))}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB"))}</time></div></article>`;
+            return `<article class="authority-sent-announcement"><div><strong>${escapeHTML(item.title)}</strong><p>${escapeHTML(item.message)}</p><small>${escapeHTML(audienceNames.join(", "))}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", { day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true, timeZone:"Asia/Dhaka" }))}</time></div></article>`;
         }).join("") || `<div class="table-state">${escapeHTML(t("noSentAnnouncements"))}</div>`;
     } catch (error) { target.innerHTML = `<div class="table-state">${escapeHTML(error.message || t("loadError"))}</div>`; }
 }
@@ -132,7 +132,7 @@ async function loadAuthorityNotifications() {
         const unread = authorityAnnouncements.filter(item => !item.is_read).length;
         const badge = $("navNotificationCount"); badge.textContent = String(unread); badge.hidden = unread === 0;
         if (!authorityAnnouncements.length) { list.innerHTML = `<div class="table-state">${escapeHTML(t("noNotifications"))}</div>`; return; }
-        list.innerHTML = authorityAnnouncements.map(item => `<article class="authority-notification ${item.is_read ? "read" : "unread"}"><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB"))}</time></div>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`).join("");
+        list.innerHTML = authorityAnnouncements.map(item => `<article class="authority-notification ${item.is_read ? "read" : "unread"}"><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", { day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true, timeZone:"Asia/Dhaka" }))}</time></div>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`).join("");
     } catch (error) { list.innerHTML = `<div class="table-state">${escapeHTML(error.message || t("loadError"))}</div>`; }
 }
 async function loadDashboard(showSuccess = false) {
@@ -149,7 +149,7 @@ async function loadDashboard(showSuccess = false) {
         $("accountName").textContent = "CivicFix Authority";
         renderDashboard();
         await loadAuthorityNotifications();
-        $("lastRefreshed").textContent = `${t("updated")}: ${new Date().toLocaleTimeString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {hour:"2-digit",minute:"2-digit"})}`;
+        $("lastRefreshed").textContent = `${t("updated")}: ${new Date().toLocaleTimeString(currentLanguage === "bn" ? "bn-BD" : "en-US", {hour:"2-digit",minute:"2-digit",hour12:true,timeZone:"Asia/Dhaka"})}`;
         if (showSuccess) showToast(t("refreshComplete"));
     } catch (error) {
         if (error.message !== t("signIn")) showToast(error.message || t("loadError"));
