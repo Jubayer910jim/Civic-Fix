@@ -1675,7 +1675,7 @@ function complaintHistoryDate(value) {
 }
 
 function complaintStatusKey(value) {
-    const key = String(value || "").trim().toLowerCase().replace(/[\\s-]+/g, "_");
+    const key = String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
     if (["submitted", "pending"].includes(key)) return "submitted";
     if (["under_review", "review"].includes(key)) return "under_review";
     if (["forwarded", "approved"].includes(key)) return "forwarded";
