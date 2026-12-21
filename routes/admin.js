@@ -708,10 +708,32 @@ router.get("/stats", async (_req, res) => {
     }
 });
 
+router.patch("/institutions/:institutionId/logo", async (req, res) => {
+    const institutionId = Number(req.params.institutionId);
+    const logoUrl = typeof req.body?.logo_url === "string" ? req.body.logo_url.trim() : "";
+    if (!Number.isSafeInteger(institutionId) || institutionId < 1) {
+        return res.status(400).json({ success: false, message: "Choose a valid institution." });
+    }
+    const safeRelative = /^\/uploads\/[a-zA-Z0-9_./-]+$/.test(logoUrl) && !logoUrl.includes("..");
+    const safeHttps = /^https:\/\/[^\s]+$/i.test(logoUrl);
+    if (logoUrl && ((!safeRelative && !safeHttps) || logoUrl.length > 500)) {
+        return res.status(400).json({ success: false, message: "Use a secure HTTPS image URL or an existing Civic Fix upload path." });
+    }
+    try {
+        await db.query("UPDATE institutions SET logo_url = ? WHERE institution_id = ?", [logoUrl || null, institutionId]);
+        const [[institution]] = await db.query("SELECT institution_id, institution_name, logo_url FROM institutions WHERE institution_id = ? LIMIT 1", [institutionId]);
+        if (!institution) return res.status(404).json({ success: false, message: "Institution not found." });
+        return res.json({ success: true, institution });
+    } catch (error) {
+        console.error("Institution logo update error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to update the institution logo. Apply the institution logo migration first." });
+    }
+});
+
 router.get("/institutions", async (_req, res) => {
     try {
         const [institutions] = await db.query(
-            `SELECT i.institution_id, i.institution_name, ua.user_id AS account_user_id,
+            `SELECT i.institution_id, i.institution_name, i.logo_url, ua.user_id AS account_user_id,
                     u.full_name AS account_name, u.username AS account_username,
                     COALESCE(report_counts.reports_forwarded, 0) AS reports_forwarded,
                     COALESCE(report_counts.reports_completed, 0) AS reports_completed
