@@ -1769,6 +1769,16 @@ document.getElementById("announcementDetailDialog")?.addEventListener("click", e
     if (event.target === event.currentTarget) event.currentTarget.close();
 });
 
+function bindAdminNotificationAvatarFallbacks(root) {
+    root?.querySelectorAll("img[data-avatar-fallback]").forEach(image => {
+        image.addEventListener("error", () => {
+            const fallback = image.dataset.avatarFallback || "CF";
+            image.remove();
+            if (image.parentElement) image.parentElement.textContent = fallback;
+        }, { once: true });
+    });
+}
+
 async function loadAdminNotifications() {
     const container = document.getElementById("adminReceivedNotifications");
     if (!container) return;
@@ -1786,7 +1796,7 @@ async function loadAdminNotifications() {
             const imageUrl = senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image;
             const initials = senderType === "system" ? "CF" : String(senderName).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
             const avatar = imageUrl
-                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='${escapeHTML(initials || "CF")}'">`
+                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials || "CF")}">`
                 : escapeHTML(initials || "CF");
             const roleLabel = senderType === "institution" ? "Official institution" : senderType === "admin" ? "Administrator" : senderType === "system" ? "Civic Fix System" : senderType;
             return `<article class="admin-announcement-item ${item.is_read ? "read" : "unread"} admin-announcement-item--${escapeHTML(senderType)}">
@@ -1797,6 +1807,7 @@ async function loadAdminNotifications() {
                 ${item.is_read ? `<span class="admin-notification-read-label">Read</span>` : `<button type="button" class="action-btn" data-admin-notification-read="${Number(item.announcement_id)}">Mark read</button>`}
             </article>`;
         }).join("") || '<p class="empty-state">No notifications for this account.</p>';
+        bindAdminNotificationAvatarFallbacks(container);
     } catch (error) { container.textContent = error.message || "Unable to load notifications."; }
 }
 
