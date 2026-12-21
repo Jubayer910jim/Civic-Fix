@@ -636,6 +636,11 @@ router.get("/reports", async (req, res) => {
         const [reports] = await db.query(
             `SELECT r.report_id, CONCAT('CF-', r.report_id) AS tracking_code, r.title, r.description, r.category,
                     r.location, r.latitude, r.longitude, r.status, r.created_at,
+                    DATE_ADD(r.created_at, INTERVAL 5 DAY) AS admin_forward_deadline,
+                    CASE WHEN a.report_id IS NULL AND LOWER(r.status) IN ('submitted','under_review','pending')
+                              AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) >= 120
+                         THEN 1 ELSE 0 END AS admin_forward_sla_breached,
+                    a.report_id AS assignment_id,
                     r.user_id, u.full_name AS citizen_name, u.username AS citizen_username,
                     a.institution_id, a.priority, i.institution_name,
                     r.category AS category_name, r.location AS location_address,
