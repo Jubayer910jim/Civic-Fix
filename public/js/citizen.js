@@ -3302,7 +3302,11 @@ async function refreshMessageHistory() {
         list.innerHTML = (data.messages || []).map(message => {
             const mine = Number(message.sender_id) === Number(citizenProfile.user_id);
             const sender = { full_name: message.sender_name || (mine ? citizenProfile.full_name : "User"), username: message.sender_username, role: message.sender_role, profile_image: message.sender_profile_image, institution_logo: message.sender_institution_logo };
-            return `<article class="inbox-message ${mine ? "mine" : "theirs"}">${userAvatarMarkup(sender, "inbox-message-avatar")}<div class="inbox-message-content"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatReportDateTime(message.created_at))}</time></div></article>`;
+            const imageMarkup = message.image_url
+                ? `<a class="inbox-message-image-link" href="${escapeHTML(message.image_url)}" target="_blank" rel="noopener noreferrer"><img class="inbox-message-image" src="${escapeHTML(message.image_url)}" alt="Shared image" loading="lazy"></a>`
+                : "";
+            const textMarkup = message.message_text ? `<p>${escapeHTML(message.message_text)}</p>` : "";
+            return `<article class="inbox-message ${mine ? "mine" : "theirs"}">${userAvatarMarkup(sender, "inbox-message-avatar")}<div class="inbox-message-content">${textMarkup}${imageMarkup}<time>${escapeHTML(formatReportDateTime(message.created_at))}</time></div></article>`;
         }).join("") || `<p class="inbox-list-empty">${escapeHTML(getCurrentText("No messages yet. Say hello!", "কোনো বার্তা নেই। শুভেচ্ছা জানান!"))}</p>`;
         list.scrollTop = list.scrollHeight;
     } catch (error) {
@@ -3359,13 +3363,21 @@ $("inboxConversationList")?.addEventListener("click", event => {
 $("inboxCompose")?.addEventListener("submit", async event => {
     event.preventDefault();
     const input = $("inboxMessageInput");
+    const imageInput = $("inboxMessageImage");
     const message = input.value.trim();
-    if (!activeMessageUser || !message) return;
+    const image = imageInput?.files?.[0] || null;
+    if (!activeMessageUser || (!message && !image)) return;
     const button = event.currentTarget.querySelector("button[type=submit]");
     button.disabled = true;
     try {
-        await apiRequest(`/api/messages/conversations/${activeMessageUser}`, { method: "POST", body: JSON.stringify({ message }) });
+        const formData = new FormData();
+        formData.append("message", message);
+        if (image) formData.append("image", image);
+        await apiRequest(`/api/messages/conversations/${activeMessageUser}`, { method: "POST", body: formData });
         input.value = "";
+        if (imageInput) imageInput.value = "";
+        const imageName = $("inboxImageFileName");
+        if (imageName) imageName.textContent = "";
         await refreshMessageHistory();
         await loadInboxConversations();
     } catch (error) {
@@ -3373,6 +3385,18 @@ $("inboxCompose")?.addEventListener("submit", async event => {
     } finally {
         button.disabled = false;
     }
+});
+$("inboxMessageImage")?.addEventListener("change", event => {
+    const file = event.currentTarget.files?.[0];
+    const label = $("inboxImageFileName");
+    if (!label) return;
+    if (file && (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+        event.currentTarget.value = "";
+        label.textContent = "";
+        showToast("Choose a JPG, PNG or WebP image up to 5 MB.");
+        return;
+    }
+    label.textContent = file ? file.name : "";
 });
 $("closePublicProfile")?.addEventListener("click", closePublicProfile);
 $("publicProfileModal")?.addEventListener("click", event => { if (event.target === $("publicProfileModal")) closePublicProfile(); });

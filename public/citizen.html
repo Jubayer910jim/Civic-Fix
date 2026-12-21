@@ -456,7 +456,12 @@
                                 <div id="inboxMessages" class="inbox-messages" aria-live="polite"></div>
                                 <form id="inboxCompose" class="inbox-compose">
                                     <label class="visually-hidden" for="inboxMessageInput">Write a message</label>
-                                    <textarea id="inboxMessageInput" maxlength="2000" required placeholder="Write a message…"></textarea>
+                                    <textarea id="inboxMessageInput" maxlength="2000" placeholder="Write a message…"></textarea>
+                                    <div class="inbox-compose-tools">
+                                        <label class="inbox-attach-image" for="inboxMessageImage" title="Attach an image" aria-label="Attach an image">▧</label>
+                                        <input id="inboxMessageImage" class="inbox-image-input" type="file" accept="image/jpeg,image/png,image/webp">
+                                        <span id="inboxImageFileName" class="inbox-image-file-name" aria-live="polite"></span>
+                                    </div>
                                     <button type="submit" class="submit-button"><span aria-hidden="true">➤</span><span data-en="Send" data-bn="পাঠান">Send</span></button>
                                 </form>
                             </div>
@@ -1036,7 +1041,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
             integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
-    <script src="/js/citizen.js?v=verified-history-photos-20261221"></script>
+    <script src="/js/citizen.js?v=inbox-image-20261221"></script>
 
 </body>
 </html>
