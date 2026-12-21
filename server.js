@@ -153,10 +153,33 @@ app.get("/api/notifications", requireRole("citizen", "admin", "authority", "inst
         const [notificationResult, countResult] = await Promise.all([
             db.query(
                 `SELECT a.announcement_id, a.title, a.message, a.audience, a.report_id, a.created_at,
-                        u.full_name AS sender_name, r.title AS report_title,
+                        r.title AS report_title,
+                        CASE
+                            WHEN a.created_by_user_id IS NULL THEN 'system'
+                            WHEN LOWER(COALESCE(u.role, '')) = 'institution' THEN 'institution'
+                            WHEN LOWER(COALESCE(u.role, '')) = 'admin' THEN 'admin'
+                            WHEN LOWER(COALESCE(u.role, '')) = 'authority' THEN 'authority'
+                            ELSE 'citizen'
+                        END AS sender_type,
+                        CASE
+                            WHEN a.created_by_user_id IS NULL THEN 'Civic Fix System'
+                            WHEN LOWER(COALESCE(u.role, '')) = 'institution' THEN COALESCE(NULLIF(i.institution_name, ''), u.full_name, 'Official Institution')
+                            ELSE COALESCE(NULLIF(u.full_name, ''), u.username, 'Civic Fix')
+                        END AS sender_name,
+                        CASE WHEN LOWER(COALESCE(u.role, '')) = 'institution' THEN i.logo_url ELSE u.profile_image END AS sender_avatar_url,
+                        CASE
+                            WHEN a.created_by_user_id IS NULL THEN 'Automated notification'
+                            WHEN LOWER(COALESCE(u.role, '')) = 'institution' THEN 'Official Institution'
+                            WHEN LOWER(COALESCE(u.role, '')) = 'admin' THEN 'Administrator'
+                            WHEN LOWER(COALESCE(u.role, '')) = 'authority' THEN 'Public Authority'
+                            ELSE 'Citizen'
+                        END AS sender_role_label,
+                        CASE WHEN LOWER(COALESCE(u.role, '')) = 'institution' THEN i.institution_name ELSE NULL END AS sender_institution_name,
                         (rd.announcement_id IS NOT NULL) AS is_read
                  FROM admin_announcements a
                  LEFT JOIN users u ON u.user_id = a.created_by_user_id
+                 LEFT JOIN institution_user_accounts sender_map ON sender_map.user_id = u.user_id
+                 LEFT JOIN institutions i ON i.institution_id = sender_map.institution_id
                  LEFT JOIN reports r ON r.report_id = a.report_id
                  LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
                  WHERE a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?)
@@ -1786,7 +1809,7 @@ app.post("/api/authority/announcements", requireRole("authority"), async (req, r
 
 async function getInstitutionAccount(userId) {
     const [rows] = await db.query(
-        `SELECT i.institution_id, i.institution_name, u.user_id, u.full_name, u.email
+        `SELECT i.institution_id, i.institution_name, i.logo_url, u.user_id, u.full_name, u.email, u.profile_image, u.role
          FROM institution_user_accounts m
          JOIN institutions i ON i.institution_id = m.institution_id
          JOIN users u ON u.user_id = m.user_id
@@ -1973,7 +1996,7 @@ app.post("/api/institution/reports/:reportId/comments", requireRole("institution
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
         await connection.beginTransaction();
         const [assigned] = await connection.query(
-            `SELECT r.report_id, r.user_id, r.title
+            `SELECT r.report_id, r.user_id, r.title, r.status
              FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id
              WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE`,
             [reportId, account.institution_id]
@@ -2006,12 +2029,20 @@ app.post("/api/institution/reports/:reportId/comments", requireRole("institution
              VALUES ('Institution report update', ?, 'admin', NULL, ?, ?)`,
             [message, reportId, getLoggedInUserId(req)]
         );
+        const [[savedComment]] = await connection.query(
+            `SELECT c.comment_id, c.comment_text, c.created_at,
+                    u.user_id AS author_user_id, u.full_name AS author, u.username AS author_username,
+                    u.role AS author_role, u.profile_image AS author_profile_image,
+                    'institution' AS sender_type, i.institution_name AS sender_name,
+                    i.institution_name AS sender_institution_name, i.logo_url AS sender_institution_logo
+             FROM report_comments c JOIN users u ON u.user_id = c.user_id
+             JOIN institution_user_accounts m ON m.user_id = u.user_id
+             JOIN institutions i ON i.institution_id = m.institution_id
+             WHERE c.comment_id = ? LIMIT 1`,
+            [result.insertId]
+        );
         await connection.commit();
-        return res.status(201).json({ success: true, comment: {
-            comment_id: result.insertId, comment_text: comment,
-            author: req.session.user.full_name || account.institution_name,
-            created_at: new Date().toISOString()
-        }});
+        return res.status(201).json({ success: true, comment: savedComment });
     } catch (error) {
         await connection.rollback().catch(() => {});
         console.error("Institution report comment error:", error.message);
@@ -3398,9 +3429,19 @@ app.get(
             const [reports] = await db.query("SELECT report_id FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
             if (!reports.length) return res.status(404).json({ success: false, message: "Report not found." });
             const [comments] = await db.query(`
-                SELECT c.comment_id, c.comment_text, c.created_at, u.full_name AS author
+                SELECT c.comment_id, c.comment_text, c.created_at,
+                       u.user_id AS author_user_id, u.full_name AS author, u.username AS author_username,
+                       u.role AS author_role, u.profile_image AS author_profile_image,
+                       CASE WHEN LOWER(COALESCE(u.role, '')) = 'institution' THEN 'institution'
+                            WHEN LOWER(COALESCE(u.role, '')) = 'admin' THEN 'admin' ELSE 'citizen' END AS sender_type,
+                       CASE WHEN LOWER(COALESCE(u.role, '')) = 'institution'
+                            THEN COALESCE(NULLIF(i.institution_name, ''), u.full_name)
+                            ELSE COALESCE(NULLIF(u.full_name, ''), u.username, 'Citizen') END AS sender_name,
+                       i.institution_name AS sender_institution_name, i.logo_url AS sender_institution_logo
                 FROM report_comments c
                 INNER JOIN users u ON u.user_id = c.user_id
+                LEFT JOIN institution_user_accounts m ON m.user_id = u.user_id
+                LEFT JOIN institutions i ON i.institution_id = m.institution_id
                 WHERE c.report_id = ?
                 ORDER BY c.created_at ASC, c.comment_id ASC
             `, [reportId]);
@@ -3431,15 +3472,17 @@ app.post(
                 "INSERT INTO report_comments (report_id, user_id, comment_text) VALUES (?, ?, ?)",
                 [reportId, getLoggedInUserId(req), comment]
             );
-            return res.status(201).json({
-                success: true,
-                comment: {
-                    comment_id: result.insertId,
-                    comment_text: comment,
-                    author: req.session.user.full_name || "Citizen",
-                    created_at: new Date().toISOString()
-                }
-            });
+            const [[savedComment]] = await db.query(
+                `SELECT c.comment_id, c.comment_text, c.created_at,
+                        u.user_id AS author_user_id, u.full_name AS author, u.username AS author_username,
+                        u.role AS author_role, u.profile_image AS author_profile_image,
+                        'citizen' AS sender_type, COALESCE(NULLIF(u.full_name, ''), u.username, 'Citizen') AS sender_name,
+                        NULL AS sender_institution_name, NULL AS sender_institution_logo
+                 FROM report_comments c JOIN users u ON u.user_id = c.user_id
+                 WHERE c.comment_id = ? LIMIT 1`,
+                [result.insertId]
+            );
+            return res.status(201).json({ success: true, comment: savedComment });
         } catch (error) {
             console.error("Citizen comment submission error:", error.message);
             return res.status(500).json({ success: false, message: "Unable to post this comment." });
