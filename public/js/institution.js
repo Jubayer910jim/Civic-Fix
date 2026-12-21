@@ -276,7 +276,17 @@ function renderNotifications() {
         const name = message.full_name || message.username || "User";
         return `<article class="institution-notification">${messageAvatar(message)}<div><strong>${escapeHTML(t("notificationFrom"))} ${escapeHTML(name)}</strong><p>${escapeHTML(message.message_text || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(message.created_at))}</time></div><button type="button" class="refresh-button" data-open-institution-chat="${Number(message.other_user_id)}" data-user-name="${escapeHTML(name)}">${escapeHTML(t("openChat"))}</button></article>`;
     }).join("");
-    const announcementsHTML = institutionAnnouncements.map(item => `<article class="institution-notification official-announcement ${item.is_read ? "read" : "unread"}"><span class="institution-person-avatar" aria-hidden="true">CF</span><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div><span class="notification-read-state">${escapeHTML(t(item.is_read ? "read" : "unread"))}</span>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`).join("");
+    const announcementsHTML = institutionAnnouncements.map(item => {
+        const senderType = String(item.sender_type || (item.sender_name ? "admin" : "system")).toLowerCase();
+        const senderName = item.sender_name || "Civic Fix System";
+        const imageUrl = senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image;
+        const initials = senderType === "system" ? "CF" : String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+        const avatar = imageUrl
+            ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='${escapeHTML(initials || "CF")}'">`
+            : escapeHTML(initials || "CF");
+        const senderLabel = senderType === "institution" ? "Official institution" : senderType === "admin" ? "Administrator" : senderType === "system" ? "Civic Fix System" : senderType;
+        return `<article class="institution-notification official-announcement ${item.is_read ? "read" : "unread"} institution-notification--${escapeHTML(senderType)}"><span class="institution-person-avatar" aria-hidden="true">${avatar}</span><div><strong>${escapeHTML(senderName)}</strong><small class="institution-notification-sender-role">${escapeHTML(senderLabel)}</small><strong class="institution-notification-title">${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div><span class="notification-read-state">${escapeHTML(t(item.is_read ? "read" : "unread"))}</span>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`;
+    }).join("");
     target.innerHTML = announcementsHTML + messagesHTML;
 }
 
