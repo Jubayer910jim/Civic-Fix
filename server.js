@@ -2020,12 +2020,20 @@ app.post("/api/institution/reports/:reportId/comments", requireRole("institution
              VALUES ('Institution report update', ?, 'admin', NULL, ?, ?)`,
             [message, reportId, getLoggedInUserId(req)]
         );
+        const [[savedComment]] = await connection.query(
+            `SELECT c.comment_id, c.comment_text, c.created_at,
+                    u.user_id AS author_user_id, u.full_name AS author, u.username AS author_username,
+                    u.role AS author_role, u.profile_image AS author_profile_image,
+                    'institution' AS sender_type, i.institution_name AS sender_name,
+                    i.institution_name AS sender_institution_name, i.logo_url AS sender_institution_logo
+             FROM report_comments c JOIN users u ON u.user_id = c.user_id
+             JOIN institution_user_accounts m ON m.user_id = u.user_id
+             JOIN institutions i ON i.institution_id = m.institution_id
+             WHERE c.comment_id = ? LIMIT 1`,
+            [result.insertId]
+        );
         await connection.commit();
-        return res.status(201).json({ success: true, comment: {
-            comment_id: result.insertId, comment_text: comment,
-            author: req.session.user.full_name || account.institution_name,
-            created_at: new Date().toISOString()
-        }});
+        return res.status(201).json({ success: true, comment: savedComment });
     } catch (error) {
         await connection.rollback().catch(() => {});
         console.error("Institution report comment error:", error.message);
@@ -3455,15 +3463,17 @@ app.post(
                 "INSERT INTO report_comments (report_id, user_id, comment_text) VALUES (?, ?, ?)",
                 [reportId, getLoggedInUserId(req), comment]
             );
-            return res.status(201).json({
-                success: true,
-                comment: {
-                    comment_id: result.insertId,
-                    comment_text: comment,
-                    author: req.session.user.full_name || "Citizen",
-                    created_at: new Date().toISOString()
-                }
-            });
+            const [[savedComment]] = await db.query(
+                `SELECT c.comment_id, c.comment_text, c.created_at,
+                        u.user_id AS author_user_id, u.full_name AS author, u.username AS author_username,
+                        u.role AS author_role, u.profile_image AS author_profile_image,
+                        'citizen' AS sender_type, COALESCE(NULLIF(u.full_name, ''), u.username, 'Citizen') AS sender_name,
+                        NULL AS sender_institution_name, NULL AS sender_institution_logo
+                 FROM report_comments c JOIN users u ON u.user_id = c.user_id
+                 WHERE c.comment_id = ? LIMIT 1`,
+                [result.insertId]
+            );
+            return res.status(201).json({ success: true, comment: savedComment });
         } catch (error) {
             console.error("Citizen comment submission error:", error.message);
             return res.status(500).json({ success: false, message: "Unable to post this comment." });
