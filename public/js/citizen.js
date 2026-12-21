@@ -1372,22 +1372,36 @@ function renderCitizenAnalyticsActivity(reports) {
         host.innerHTML = `<div class="citizen-analytics-empty">${escapeHTML(getCurrentText("Your reporting activity will appear here after you submit a report.", "আপনি প্রতিবেদন জমা দিলে আপনার কার্যক্রম এখানে দেখা যাবে।"))}</div>`;
         return;
     }
-    const width = 720, height = 230, pad = { left: 34, right: 18, top: 18, bottom: 42 };
+
+    // Vertical bar chart; the underlying report aggregation and period filters remain unchanged.
+    const width = 720, height = 250, pad = { left: 42, right: 18, top: 18, bottom: 48 };
+    const plotWidth = width - pad.left - pad.right;
+    const plotHeight = height - pad.top - pad.bottom;
     const maximum = Math.max(1, ...points.map(point => point.count));
-    const x = index => pad.left + (points.length <= 1 ? 0 : index * (width - pad.left - pad.right) / (points.length - 1));
-    const y = count => height - pad.bottom - count / maximum * (height - pad.top - pad.bottom);
-    const path = points.map((point, index) => `${index ? "L" : "M"}${x(index).toFixed(1)},${y(point.count).toFixed(1)}`).join(" ");
+    const slotWidth = plotWidth / Math.max(1, points.length);
+    const barWidth = Math.max(3, Math.min(monthly ? 30 : 34, slotWidth * 0.62));
+    const y = count => pad.top + plotHeight - (count / maximum) * plotHeight;
     const labelIndexes = points.length <= 7 ? points.map((_, index) => index) : [0, ...Array.from({ length: 4 }, (_, index) => Math.round((points.length - 1) * (index + 1) / 5)), points.length - 1];
     const labels = [...new Set(labelIndexes)].map(index => {
         const point = points[index];
-        const label = monthly ? citizenAnalyticsDateLabel(point.date, { month: "short", year: period === "all" }) : citizenAnalyticsDateLabel(point.date, { month: "short", day: "numeric" });
-        return `<text x="${x(index)}" y="${height - 14}" text-anchor="middle" class="citizen-analytics-axis-label">${escapeHTML(label)}</text>`;
+        const x = pad.left + slotWidth * index + slotWidth / 2;
+        const label = monthly
+            ? citizenAnalyticsDateLabel(point.date, { month: "short", year: period === "all" })
+            : citizenAnalyticsDateLabel(point.date, { month: "short", day: "numeric" });
+        return `<text x="${x.toFixed(1)}" y="${height - 14}" text-anchor="middle" class="citizen-analytics-axis-label">${escapeHTML(label)}</text>`;
     }).join("");
-    const grid = [0, .5, 1].map(fraction => {
-        const gy = height - pad.bottom - fraction * (height - pad.top - pad.bottom);
-        return `<line x1="${pad.left}" y1="${gy}" x2="${width - pad.right}" y2="${gy}" class="citizen-analytics-grid-line"/><text x="${pad.left - 9}" y="${gy + 4}" text-anchor="end" class="citizen-analytics-axis-label">${Math.round(maximum * fraction)}</text>`;
+    const grid = [0, .25, .5, .75, 1].map(fraction => {
+        const gy = pad.top + plotHeight - fraction * plotHeight;
+        return `<line x1="${pad.left}" y1="${gy}" x2="${width - pad.right}" y2="${gy}" class="citizen-analytics-grid-line"/><text x="${pad.left - 10}" y="${gy + 4}" text-anchor="end" class="citizen-analytics-axis-label">${Math.round(maximum * fraction)}</text>`;
     }).join("");
-    host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHTML(getCurrentText("Your report submissions over time", "সময়ের সঙ্গে আপনার জমা দেওয়া প্রতিবেদন"))}" preserveAspectRatio="none">${grid}<path d="${path}" class="citizen-analytics-activity-line"/>${points.map((point, index) => `<circle cx="${x(index)}" cy="${y(point.count)}" r="3.5" class="citizen-analytics-activity-point"><title>${escapeHTML(citizenAnalyticsDateLabel(point.date, monthly ? { month: "long", year: "numeric" } : { dateStyle: "medium" }))}: ${point.count}</title></circle>`).join("")}${labels}</svg>`;
+    const bars = points.map((point, index) => {
+        const barHeight = point.count ? Math.max(3, plotHeight - (y(point.count) - pad.top)) : 0;
+        const x = pad.left + slotWidth * index + (slotWidth - barWidth) / 2;
+        const top = pad.top + plotHeight - barHeight;
+        const titleDate = citizenAnalyticsDateLabel(point.date, monthly ? { month: "long", year: "numeric" } : { dateStyle: "medium" });
+        return `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${barHeight.toFixed(1)}" rx="5" class="citizen-analytics-activity-bar"><title>${escapeHTML(titleDate)}: ${point.count} ${escapeHTML(getCurrentText("reports", "টি প্রতিবেদন"))}</title></rect>`;
+    }).join("");
+    host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHTML(getCurrentText("Your report submissions over time", "সময়ের সঙ্গে আপনার জমা দেওয়া প্রতিবেদন"))}" preserveAspectRatio="none">${grid}${bars}${labels}</svg>`;
 }
 
 function renderCitizenAnalytics() {
