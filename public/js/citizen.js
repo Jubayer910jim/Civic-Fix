@@ -130,7 +130,8 @@ function formatDate(dateValue) {
         {
             day: "2-digit",
             month: "short",
-            year: "numeric"
+            year: "numeric",
+            timeZone: "Asia/Dhaka"
         }
     );
 }
@@ -138,17 +139,15 @@ function formatDate(dateValue) {
 function formatNotificationDateTime(dateValue) {
     const date = new Date(dateValue);
     if (Number.isNaN(date.getTime())) return "";
-    const locale = currentLanguage === "bn" ? "bn-BD" : "en-GB";
-    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
+    const locale = currentLanguage === "bn" ? "bn-BD" : "en-US";
+    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Dhaka" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" })}`;
 }
 
 function formatReportTime(dateValue) {
     if (!dateValue) return "";
     const date = new Date(dateValue);
     if (Number.isNaN(date.getTime())) return "";
-    return date.toLocaleTimeString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {
-        hour: "2-digit", minute: "2-digit"
-    });
+    return date.toLocaleTimeString(currentLanguage === "bn" ? "bn-BD" : "en-US", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" });
 }
 
 function getFriendlyStatus(status) {
@@ -813,7 +812,7 @@ function formatReportDateTime(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "";
     return date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {
-        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
+        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka"
     });
 }
 
@@ -1286,7 +1285,10 @@ function citizenAnalyticsStatusKey(status) {
 function citizenAnalyticsDateLabel(value, options = {}) {
     const date = value instanceof Date ? value : new Date(value);
     if (!Number.isFinite(date.getTime())) return "—";
-    return date.toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-US", options);
+    return date.toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-US", {
+        ...options,
+        timeZone: options.timeZone || "Asia/Dhaka"
+    });
 }
 
 function renderCitizenAnalyticsActivity(reports) {
@@ -1756,10 +1758,14 @@ async function openReportHistory(reportId) {
         const response = await fetch('/api/reports/' + Number(reportId) + '/history', { credentials: "same-origin", headers: { Accept: "application/json" } });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load report history.");
-        renderComplaintHistory(report, Array.isArray(data.history) ? data.history : []);
-    } catch (error) {
-        content.innerHTML = '<div class="report-history-empty error">' + escapeHTML(error.message || "Unable to load report history.") + '</div>';
-    }
+        const events = Array.isArray(data.history) ? data.history : [];
+        if (!events.length) { content.innerHTML = '<div class="report-history-empty">No historical status events are available yet. New updates will appear here as they happen.</div>'; return; }
+        content.innerHTML = `<ol class="report-history-timeline">${events.map(item => {
+            const date = new Date(item.created_at);
+            const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", { day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true, timeZone:"Asia/Dhaka" });
+            return `<li class="report-history-event"><span class="report-history-dot" aria-hidden="true">✓</span><article><div class="report-history-event-top"><h3>${escapeHTML(item.action_label || getTranslatedStatus(item.new_status))}</h3><span class="report-history-role">${escapeHTML(item.actor_role || "system")}</span></div><time>${escapeHTML(when)}</time><p>${escapeHTML(item.remarks || "")}</p><small>Updated by ${escapeHTML(item.actor_name || "System")}</small></article></li>`;
+        }).join("")}</ol>`;
+    } catch (error) { content.innerHTML = `<div class="report-history-empty error">${escapeHTML(error.message || "Unable to load report history.")}</div>`; }
 }
 function closeReportHistory() {
     const modal = $("reportHistoryModal");
