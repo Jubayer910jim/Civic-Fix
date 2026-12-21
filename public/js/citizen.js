@@ -1740,6 +1740,16 @@ function renderComplaintHistory(report, events, currentStatus) {
     const progress = Math.round((currentIndex / (stages.length - 1)) * 100);
     const completedCount = currentIndex;
     const latestTime = latest ? complaintHistoryDate(latest.created_at) : "";
+    const historyImagesMarkup = item => {
+        let urls = [];
+        try {
+            urls = Array.isArray(item.comment_image_urls)
+                ? item.comment_image_urls
+                : JSON.parse(item.comment_image_urls || "[]");
+        } catch (_error) { urls = []; }
+        return urls.filter(url => typeof url === "string" && (/^https:\/\//i.test(url) || /^\/uploads\//i.test(url)))
+            .map(url => '<a class="cf-history-activity-image" href="' + escapeHTML(url) + '" target="_blank" rel="noopener noreferrer"><img src="' + escapeHTML(url) + '" alt="' + escapeHTML(getCurrentText("Photo attached to this report update", "এই রিপোর্ট আপডেটের সঙ্গে সংযুক্ত ছবি")) + '" loading="lazy"></a>').join("");
+    };
     const stageEvent = key => [...events].reverse().find(item => complaintStatusKey(item.new_status) === key);
     const currentStatusLabel = rejected ? getCurrentText("Rejected", "বাতিল") : getTranslatedStatus(["on_hold", "reopened", "closed"].includes(rawStatusKey) ? rawStatusKey : currentKey);
     const stageMarkup = stages.map((stage, index) => {
@@ -1765,7 +1775,7 @@ function renderComplaintHistory(report, events, currentStatus) {
     const activityMarkup = [...events].reverse().map((item, index) => {
         const when = complaintHistoryDate(item.created_at);
         const statusText = item.new_status ? getTranslatedStatus(item.new_status) : "";
-        return '<article class="cf-history-activity ' + (index === 0 ? "latest" : "") + '"><span class="cf-history-activity-icon" aria-hidden="true">' + (index === 0 ? "●" : "•") + '</span><div class="cf-history-activity-main"><div class="cf-history-activity-heading"><h4>' + escapeHTML(item.action_label || statusText || getCurrentText("Complaint update", "অভিযোগের আপডেট")) + '</h4>' + (statusText ? '<span class="cf-history-status">' + escapeHTML(statusText) + '</span>' : '') + '</div>' + (item.remarks ? '<p>' + escapeHTML(item.remarks) + '</p>' : '') + '<footer>' + (when ? '<time>' + escapeHTML(when) + '</time>' : '') + '<span>' + escapeHTML(item.actor_name || "System") + (item.actor_role ? ' · ' + escapeHTML(item.actor_role) : '') + '</span></footer></div></article>';
+        return '<article class="cf-history-activity ' + (index === 0 ? "latest" : "") + '"><span class="cf-history-activity-icon" aria-hidden="true">' + (index === 0 ? "●" : "•") + '</span><div class="cf-history-activity-main"><div class="cf-history-activity-heading"><h4>' + escapeHTML(item.action_label || statusText || getCurrentText("Complaint update", "অভিযোগের আপডেট")) + '</h4>' + (statusText ? '<span class="cf-history-status">' + escapeHTML(statusText) + '</span>' : '') + '</div>' + (item.remarks ? '<p>' + escapeHTML(item.remarks) + '</p>' : '') + (historyImagesMarkup(item) ? '<div class="cf-history-activity-images">' + historyImagesMarkup(item) + '</div>' : '') + '<footer>' + (when ? '<time>' + escapeHTML(when) + '</time>' : '') + '<span>' + escapeHTML(item.actor_name || "System") + (item.actor_role ? ' · ' + escapeHTML(item.actor_role) : '') + '</span></footer></div></article>';
     }).join("");
     const reportId = report?.id || ("CF-" + (report?.report_id || ""));
     const title = report?.title || getCurrentText("Complaint details", "অভিযোগের বিবরণ");
