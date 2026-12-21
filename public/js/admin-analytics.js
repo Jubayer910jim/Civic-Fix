@@ -40,11 +40,31 @@
     function renderTrend(series) {
         const host=$("analyticsTrend");
         if(!Array.isArray(series)||!series.length){host.innerHTML='<p class="analytics-v2-empty">No report activity for this period.</p>';return;}
-        const max=Math.max(1,...series.flatMap(x=>[Number(x.submitted)||0,Number(x.resolved)||0]));
-        host.innerHTML=series.slice(-12).map(item=>{
-            const a=Number(item.submitted)||0,b=Number(item.resolved)||0;
-            return `<div class="analytics-v2-trend-row"><span>${esc(item.period)}</span><div><i class="submitted" style="width:${a/max*100}%"></i><i class="resolved" style="width:${b/max*100}%"></i></div><strong>${number(a)}</strong></div>`;
+        const rows=series.slice(-12);
+        const submitted=rows.map(x=>Math.max(0,Number(x.submitted)||0));
+        const resolved=rows.map(x=>Math.max(0,Number(x.resolved)||0));
+        const max=Math.max(1,...submitted,...resolved);
+        const W=720,H=250,left=42,right=14,top=18,bottom=42,plotW=W-left-right,plotH=H-top-bottom;
+        const x=i=>left+(rows.length===1?plotW/2:i*plotW/(rows.length-1));
+        const y=v=>top+plotH-(v/max)*plotH;
+        const smoothPath=values=>{
+            const pts=values.map((v,i)=>[x(i),y(v)]);
+            if(pts.length===1)return `M ${pts[0][0]} ${pts[0][1]}`;
+            let d=`M ${pts[0][0]} ${pts[0][1]}`;
+            for(let i=0;i<pts.length-1;i++){
+                const p0=pts[i],p1=pts[i+1],mid=(p0[0]+p1[0])/2;
+                d+=` C ${mid} ${p0[1]}, ${mid} ${p1[1]}, ${p1[0]} ${p1[1]}`;
+            }
+            return d;
+        };
+        const grid=[0,.25,.5,.75,1].map(f=>{
+            const gy=top+plotH*(1-f),val=Math.round(max*f);
+            return `<line x1="${left}" y1="${gy}" x2="${W-right}" y2="${gy}" class="analytics-curve-grid"/><text x="${left-9}" y="${gy+4}" text-anchor="end" class="analytics-curve-axis">${val}</text>`;
         }).join("");
+        const labels=rows.map((item,i)=>i%Math.max(1,Math.ceil(rows.length/6))===0||i===rows.length-1?`<text x="${x(i)}" y="${H-13}" text-anchor="middle" class="analytics-curve-axis">${esc(String(item.period||"").slice(5)||item.period||"")}</text>`:"").join("");
+        const dots=(values,kind)=>values.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="4.5" class="analytics-curve-dot ${kind}"><title>${esc(rows[i].period)}: ${number(v)}</title></circle>`).join("");
+        const area=`${smoothPath(submitted)} L ${x(rows.length-1)} ${top+plotH} L ${x(0)} ${top+plotH} Z`;
+        host.innerHTML=`<div class="analytics-v2-curve-wrap"><svg class="analytics-v2-curve" viewBox="0 0 ${W} ${H}" role="img" aria-label="Curved line graph comparing submitted and resolved reports over time"><defs><linearGradient id="analyticsSubmittedFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#258d79" stop-opacity=".20"/><stop offset="100%" stop-color="#258d79" stop-opacity="0"/></linearGradient></defs>${grid}<path d="${area}" fill="url(#analyticsSubmittedFill)"/><path d="${smoothPath(submitted)}" class="analytics-curve-line submitted"/><path d="${smoothPath(resolved)}" class="analytics-curve-line resolved"/>${dots(submitted,"submitted")}${dots(resolved,"resolved")}${labels}</svg></div><div class="analytics-v2-curve-summary"><span>Submitted <strong>${number(submitted.reduce((a,b)=>a+b,0))}</strong></span><span>Resolved <strong>${number(resolved.reduce((a,b)=>a+b,0))}</strong></span></div>`;
     }
     function renderStatuses(statuses) {
         const host=$("analyticsStatuses"),rows=Array.isArray(statuses)?statuses:[];
