@@ -153,10 +153,24 @@ app.get("/api/notifications", requireRole("citizen", "admin", "authority", "inst
         const [notificationResult, countResult] = await Promise.all([
             db.query(
                 `SELECT a.announcement_id, a.title, a.message, a.audience, a.report_id, a.created_at,
-                        u.full_name AS sender_name, r.title AS report_title,
+                        CASE
+                            WHEN u.user_id IS NULL THEN 'system'
+                            WHEN LOWER(u.role) = 'institution' THEN 'institution'
+                            WHEN LOWER(u.role) = 'admin' THEN 'admin'
+                            WHEN LOWER(u.role) = 'authority' THEN 'authority'
+                            ELSE 'citizen'
+                        END AS sender_type,
+                        COALESCE(i.institution_name, u.full_name, 'Civic Fix System') AS sender_name,
+                        u.full_name AS sender_person_name, u.role AS sender_role,
+                        u.profile_image AS sender_profile_image,
+                        i.institution_name AS sender_institution_name,
+                        i.logo_url AS sender_institution_logo,
+                        r.title AS report_title,
                         (rd.announcement_id IS NOT NULL) AS is_read
                  FROM admin_announcements a
                  LEFT JOIN users u ON u.user_id = a.created_by_user_id
+                 LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+                 LEFT JOIN institutions i ON i.institution_id = iu.institution_id
                  LEFT JOIN reports r ON r.report_id = a.report_id
                  LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
                  WHERE a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?)
@@ -1786,7 +1800,7 @@ app.post("/api/authority/announcements", requireRole("authority"), async (req, r
 
 async function getInstitutionAccount(userId) {
     const [rows] = await db.query(
-        `SELECT i.institution_id, i.institution_name, u.user_id, u.full_name, u.email
+        `SELECT i.institution_id, i.institution_name, i.logo_url, u.user_id, u.full_name, u.email
          FROM institution_user_accounts m
          JOIN institutions i ON i.institution_id = m.institution_id
          JOIN users u ON u.user_id = m.user_id
@@ -1973,7 +1987,7 @@ app.post("/api/institution/reports/:reportId/comments", requireRole("institution
         if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
         await connection.beginTransaction();
         const [assigned] = await connection.query(
-            `SELECT r.report_id, r.user_id, r.title
+            `SELECT r.report_id, r.user_id, r.title, r.status
              FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id
              WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE`,
             [reportId, account.institution_id]
@@ -3398,9 +3412,19 @@ app.get(
             const [reports] = await db.query("SELECT report_id FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
             if (!reports.length) return res.status(404).json({ success: false, message: "Report not found." });
             const [comments] = await db.query(`
-                SELECT c.comment_id, c.comment_text, c.created_at, u.full_name AS author
+                SELECT c.comment_id, c.comment_text, c.created_at,
+                       u.full_name AS author, u.role AS sender_role,
+                       u.profile_image AS sender_profile_image,
+                       CASE WHEN LOWER(u.role) = 'institution' THEN 'institution'
+                            WHEN LOWER(u.role) = 'admin' THEN 'admin'
+                            WHEN LOWER(u.role) = 'authority' THEN 'authority'
+                            ELSE 'citizen' END AS sender_type,
+                       i.institution_name AS sender_institution_name,
+                       i.logo_url AS sender_institution_logo
                 FROM report_comments c
                 INNER JOIN users u ON u.user_id = c.user_id
+                LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+                LEFT JOIN institutions i ON i.institution_id = iu.institution_id
                 WHERE c.report_id = ?
                 ORDER BY c.created_at ASC, c.comment_id ASC
             `, [reportId]);
