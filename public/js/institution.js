@@ -203,13 +203,13 @@ function formatDateTime(value) {
 function formatNotificationDateTime(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "";
-    const locale = currentLanguage === "bn" ? "bn-BD" : "en-GB";
-    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
+    const locale = currentLanguage === "bn" ? "bn-BD" : "en-US";
+    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Dhaka" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" })}`;
 }
 
 function formatMessageTime(value) {
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" });
 }
 
 function messageAvatar(user) {
