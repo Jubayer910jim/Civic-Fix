@@ -507,7 +507,7 @@ async function initialize() {
         $("accountName").textContent = institutionProfile.full_name || localizeInstitutionName(institutionProfile.institution_name) || t("institutionAccount");
         $("accountEmail").textContent = institutionProfile.email || t("institutionAccount");
         const name = institutionProfile.institution_name || institutionProfile.full_name || "Civic Fix";
-        setInstitutionAvatar(name, profile.logo_url);
+        setInstitutionAvatar(name, institutionProfile.logo_url);
         await loadReports();
         await loadInstitutionConversations();
         await loadInstitutionAnnouncements();
