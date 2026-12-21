@@ -81,18 +81,18 @@ function statusText(status) {
 }
 function renderCases() {
     const filter = $("caseFilter").value;
-    const cases = dashboardData.cases.filter(item => item.is_overdue || item.is_sla_breached).filter(item => filter === "all" || (filter === "overdue" ? item.is_overdue : item.is_sla_breached));
+    const cases = dashboardData.cases.filter(item => item.is_overdue || item.is_sla_breached).filter(item => filter === "all" || (filter === "overdue" ? item.is_overdue : filter === "forwarding" ? item.is_forwarding_sla_breached : item.is_sla_breached));
     const body = $("caseRows");
     if (!cases.length) { body.innerHTML = `<tr><td colspan="7" class="table-state">${escapeHTML(t("noDelayed"))}</td></tr>`; return; }
     body.innerHTML = cases.map(item => {
-        const signalKey = item.is_overdue && item.is_sla_breached ? "both" : item.is_sla_breached ? "breach" : "overdue";
+        const signalKey = item.is_forwarding_sla_breached ? "forwardingBreach" : item.is_overdue && item.is_sla_breached ? "both" : item.is_sla_breached ? "breach" : "overdue";
         const signalClass = signalKey === "both" ? "both" : signalKey;
         const age = Number(item.age_days).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US");
         const since = Number(item.days_since_update).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US");
-        const dateText = String(item.institution_target_end_date || "").slice(0, 10);
+        const dateText = String(item.awaiting_admin_forward ? item.forwarding_deadline_at || "" : item.institution_target_end_date || "").slice(0, 10);
         const [year, month, day] = dateText.split("-").map(Number);
         const deadline = year && month && day ? new Date(year, month - 1, day).toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-GB", { day:"2-digit", month:"short", year:"numeric" }) : "—";
-        return `<tr><td><span class="report-cell"><strong>${escapeHTML(item.title || "Untitled")}</strong><small>${escapeHTML(item.tracking_code || `#${item.report_id}`)}</small></span></td><td>${escapeHTML(item.institution_name || t("unknownInstitution"))}</td><td><span class="status-pill ${escapeHTML(String(item.status).toLowerCase())}">${escapeHTML(statusText(item.status))}</span></td><td>${age} ${escapeHTML(t("days"))}</td><td>${escapeHTML(deadline)}</td><td>${since} ${escapeHTML(t("days"))}</td><td><span class="signal-pill ${signalClass}">${escapeHTML(t(signalKey))}</span></td></tr>`;
+        return `<tr class="${item.is_forwarding_sla_breached ? "forwarding-breach-row" : ""}"><td><span class="report-cell"><strong>${escapeHTML(item.title || "Untitled")}</strong><small>${escapeHTML(item.tracking_code || `#${item.report_id}`)}</small></span></td><td>${escapeHTML(item.institution_name || t("unknownInstitution"))}</td><td><span class="status-pill ${escapeHTML(String(item.status).toLowerCase())}">${escapeHTML(statusText(item.status))}</span></td><td>${age} ${escapeHTML(t("days"))}</td><td>${escapeHTML(deadline)}</td><td>${since} ${escapeHTML(t("days"))}</td><td><span class="signal-pill ${signalClass}">${escapeHTML(t(signalKey))}</span></td></tr>`;
     }).join("");
 }
 function renderRepeats() {
@@ -118,9 +118,11 @@ function renderDashboard() {
     $("breachCount").textContent = Number(dashboardData.stats?.sla_breaches || 0).toLocaleString(locale);
     $("feedbackCount").textContent = Number(dashboardData.stats?.citizen_feedback || 0).toLocaleString(locale);
     $("repeatCount").textContent = Number(dashboardData.stats?.repeated_delays || 0).toLocaleString(locale);
+    $("forwardingBreachCount").textContent = Number(dashboardData.stats?.admin_forwarding_breaches || 0).toLocaleString(locale);
     const overdueBadge = $("navOverdueCount");
-    overdueBadge.textContent = Number(dashboardData.stats?.overdue_cases || 0).toLocaleString(locale);
-    overdueBadge.hidden = !dashboardData.stats?.overdue_cases;
+    const alertTotal = Number(dashboardData.stats?.overdue_cases || 0) + Number(dashboardData.stats?.admin_forwarding_breaches || 0);
+    overdueBadge.textContent = alertTotal.toLocaleString(locale);
+    overdueBadge.hidden = !alertTotal;
     renderCases(); renderRepeats(); renderFeedback();
 }
 function showAuthorityPage(page) {
