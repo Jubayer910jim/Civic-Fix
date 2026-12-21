@@ -59,7 +59,7 @@ function avatarMarkup({ name, profileImage, institutionLogo, type = "citizen" } 
     const image = type === "institution" ? institutionLogo : profileImage;
     const fallback = initials(name);
     const className = type === "institution" ? "authority-person-avatar institution-avatar" : "authority-person-avatar";
-    return `<span class="${className}" aria-hidden="true">${image ? `<img src="${escapeHTML(image)}" alt="" loading="lazy" onerror="this.parentElement.textContent='${fallback}'">` : escapeHTML(fallback)}</span>`;
+    return `<span class="${className}" aria-hidden="true">${image ? `<img src="${escapeHTML(image)}" alt="" loading="lazy" data-fallback="${escapeHTML(fallback)}" onerror="this.parentElement.textContent=this.dataset.fallback">` : escapeHTML(fallback)}</span>`;
 }
 async function loadAuthorityProfile() {
     try {
@@ -67,7 +67,7 @@ async function loadAuthorityProfile() {
         const profile = data.profile || {};
         $("accountName").textContent = profile.full_name || "Civic Fix Authority";
         $("accountAvatar").innerHTML = profile.profile_image
-            ? `<img src="${escapeHTML(profile.profile_image)}" alt="" onerror="this.parentElement.textContent='${initials(profile.full_name)}'">`
+            ? `<img src="${escapeHTML(profile.profile_image)}" alt="" data-fallback="${escapeHTML(initials(profile.full_name))}" onerror="this.parentElement.textContent=this.dataset.fallback">`
             : escapeHTML(initials(profile.full_name));
         $("accountAvatar").setAttribute("aria-label", profile.full_name || "Authority profile");
     } catch (error) {
