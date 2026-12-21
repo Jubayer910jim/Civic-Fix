@@ -73,7 +73,8 @@
         if(!map){
             map=L.map(host,{scrollWheelZoom:true}).setView([points[0].latitude,points[0].longitude],11);
             L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);
-            markers=L.layerGroup().addTo(map);\n            hotspotRings=L.layerGroup().addTo(map);
+            markers=L.layerGroup().addTo(map);
+            hotspotRings=L.layerGroup().addTo(map);
             if("ResizeObserver" in window){resizeObserver=new ResizeObserver(()=>{if(!host.hidden&&map)map.invalidateSize({pan:false});});resizeObserver.observe(host);}
         }
         markers.clearLayers();
@@ -131,7 +132,8 @@
         }catch(error){if(id===requestId){$("analyticsUpdatedAt").textContent="Unable to update";showError(error.message||"Please try again.");}}
     }
     window.loadAdminAnalytics=()=>{if(!initialized)initialized=true;load();};
-    function setLocation(key){if(!key)return;form.elements.location.value=key;page=1;load();}\n    $("analyticsMapReset")?.addEventListener("click",()=>{if(!map)return;form.elements.location.value="";page=1;load();if(mapBounds&&mapBounds.isValid())map.fitBounds(mapBounds,{padding:[28,28],maxZoom:12});else map.setView([23.685,90.3563],7);});
+    function setLocation(key){if(!key)return;form.elements.location.value=key;page=1;load();}
+    $("analyticsMapReset")?.addEventListener("click",()=>{if(!map)return;form.elements.location.value="";page=1;load();if(mapBounds&&mapBounds.isValid())map.fitBounds(mapBounds,{padding:[28,28],maxZoom:12});else map.setView([23.685,90.3563],7);});
     function setCategory(value){if(!value)return;form.elements.category.value=value;page=1;load();}
     form.elements.range.addEventListener("change",()=>{const custom=form.elements.range.value==="custom";document.querySelectorAll(".analytics-v2-custom-date").forEach(x=>x.hidden=!custom);});
     form.addEventListener("submit",e=>{e.preventDefault();page=1;load();});
