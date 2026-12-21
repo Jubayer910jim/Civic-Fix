@@ -40,6 +40,14 @@ async function initializeReportStatistics(connection) {
     );
     if (statistics?.initialized_at) return;
 
+    // Keep a per-citizen submission ledger independent of live report rows.
+    // Deleted reports stay counted here, while their report data is permanently removed.
+    await connection.query(
+        `INSERT IGNORE INTO report_submission_idempotency (user_id, request_key, report_id, created_at)
+         SELECT user_id, CONCAT('legacy-', report_id), report_id, created_at
+         FROM reports WHERE user_id IS NOT NULL`
+    );
+
     const [[historical]] = await connection.query(
         `SELECT COUNT(*) AS total_submitted,
                 COALESCE(SUM(LOWER(status) IN ('resolved', 'closed')), 0) AS total_fixed
