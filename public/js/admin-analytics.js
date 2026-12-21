@@ -67,13 +67,19 @@
         host.innerHTML=`<div class="analytics-v2-curve-wrap"><svg class="analytics-v2-curve" viewBox="0 0 ${W} ${H}" role="img" aria-label="Curved line graph comparing submitted and resolved reports over time"><defs><linearGradient id="analyticsSubmittedFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#258d79" stop-opacity=".20"/><stop offset="100%" stop-color="#258d79" stop-opacity="0"/></linearGradient></defs>${grid}<path d="${area}" fill="url(#analyticsSubmittedFill)"/><path d="${smoothPath(submitted)}" class="analytics-curve-line submitted"/><path d="${smoothPath(resolved)}" class="analytics-curve-line resolved"/>${dots(submitted,"submitted")}${dots(resolved,"resolved")}${labels}</svg></div><div class="analytics-v2-curve-summary"><span>Submitted <strong>${number(submitted.reduce((a,b)=>a+b,0))}</strong></span><span>Resolved <strong>${number(resolved.reduce((a,b)=>a+b,0))}</strong></span></div>`;
     }
     function renderStatuses(statuses) {
-        const host=$("analyticsStatuses"),rows=Array.isArray(statuses)?statuses:[];
-        const total=rows.reduce((n,x)=>n+Number(x.total||0),0);
-        host.innerHTML=rows.length?rows.map(x=>{
-            const label=String(x.status||"Unknown").replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
-            const pct=total?Number(x.total)/total*100:0;
-            return `<div class="analytics-v2-status-row"><span>${esc(label)}</span><b>${number(x.total)}</b><i><em style="width:${pct}%"></em></i></div>`;
-        }).join(""):'<p class="analytics-v2-empty">No status data available.</p>';
+        const host=$("analyticsStatuses"),rows=Array.isArray(statuses)?statuses:[],total=rows.reduce((n,x)=>n+Number(x.total||0),0);
+        if(!rows.length||!total){host.innerHTML='<p class="analytics-v2-empty">No status data available.</p>';return;}
+        const palette=["#258d79","#75b7d7","#e3a044","#8b83c8","#d47777","#87969d","#5b9fba"];
+        let cursor=0;
+        const stops=rows.map((item,i)=>{
+            const pct=Number(item.total||0)/total*100,start=cursor;cursor+=pct;
+            return `${palette[i%palette.length]} ${start.toFixed(2)}% ${cursor.toFixed(2)}%`;
+        }).join(",");
+        const list=rows.map((item,i)=>{
+            const label=String(item.status||"Unknown").replaceAll("_"," ").replace(/^./,c=>c.toUpperCase()),pct=Number(item.total)/total*100;
+            return `<div class="analytics-v2-status-row"><span><i style="--status-color:${palette[i%palette.length]}"></i>${esc(label)}</span><b>${number(item.total)}</b><small>${pct.toFixed(1)}%</small></div>`;
+        }).join("");
+        host.innerHTML=`<div class="analytics-v2-status-visual"><div class="analytics-v2-donut" style="--status-donut:conic-gradient(${stops})" role="img" aria-label="Report status distribution"><div><strong>${number(total)}</strong><small>Reports</small></div></div><div class="analytics-v2-status-legend">${list}</div></div>`;
     }
     function renderMap(data) {
         const host=$("analyticsMap"),empty=$("analyticsLocationEmpty");
