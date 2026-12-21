@@ -11,6 +11,8 @@
 // Reports will now come from the MySQL database.
 
 let reports = [];
+let historicalTotalReports = null;
+let historicalTotalReportsLoading = false;
 
 let activities = [];
 
@@ -547,7 +549,22 @@ async function loadActivities() {
 
 function updateStatistics() {
 
-    const total = reports.length;
+    const total = historicalTotalReports === null ? reports.length : historicalTotalReports;
+    const totalReportsElement = document.getElementById("totalReports");
+    if (totalReportsElement) totalReportsElement.textContent = Number(total).toLocaleString();
+    if (historicalTotalReports === null && !historicalTotalReportsLoading) {
+        historicalTotalReportsLoading = true;
+        fetch("/api/admin/stats", { headers: { Accept: "application/json" } })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success && data.stats) {
+                    historicalTotalReports = Number(data.stats.total_reports || 0);
+                    if (totalReportsElement) totalReportsElement.textContent = historicalTotalReports.toLocaleString();
+                }
+            })
+            .catch(error => console.error("Historical report total unavailable:", error))
+            .finally(() => { historicalTotalReportsLoading = false; });
+    }
 
 
     const pending = reports.filter(function (report) {
@@ -574,7 +591,6 @@ function updateStatistics() {
     }).length;
 
 
-    document.getElementById("totalReports").textContent = total;
 
 
     document.getElementById("pendingReports").textContent = pending;
