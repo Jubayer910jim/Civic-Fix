@@ -63,7 +63,8 @@
         host.hidden=false;
         if(!window.L){empty.hidden=false;empty.textContent="Map tiles could not load. Check your internet connection and refresh the page.";return;}
         if(!points.length){
-            if(markers)markers.clearLayers();\n            if(hotspotRings)hotspotRings.clearLayers();
+            if(markers)markers.clearLayers();
+            if(hotspotRings)hotspotRings.clearLayers();
             empty.hidden=false;
             empty.textContent="No mapped hotspots match these filters. Try another date range or clear the area and issue filters.";
             if(map)requestAnimationFrame(()=>map&&map.invalidateSize({pan:false}));
