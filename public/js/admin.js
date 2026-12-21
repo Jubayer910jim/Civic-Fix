@@ -1914,7 +1914,8 @@ function adminAvatarMarkup(user, className = "") {
     const name = displayUserName(user);
     const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "U";
     const image = adminProfileImageURL(user.profile_image);
-    return `<span class="admin-account-avatar ${className}" aria-hidden="true"><span>${escapeHTML(initials)}</span>${image ? `<img src="${escapeHTML(image)}" alt="" loading="lazy">` : ""}</span>`;
+    const trustedImage = String(user.role || user.sender_role || "").toLowerCase() === "institution" ? (user.institution_logo || user.sender_institution_logo || image) : image;
+    return `<span class="admin-account-avatar ${className}" aria-hidden="true"><span>${escapeHTML(initials)}</span>${trustedImage ? `<img src="${escapeHTML(trustedImage)}" alt="" loading="lazy">` : ""}</span>`;
 }
 
 function bindAdminAvatarFallbacks(root) {
@@ -2077,7 +2078,11 @@ async function refreshAdminConversation(forceScroll = false) {
         const target = document.getElementById("adminChatMessages");
         const nearBottom = target.scrollHeight - target.scrollTop - target.clientHeight < 90;
         const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-GB";
-        target.innerHTML = (data.messages || []).map(message => `<article class="admin-chat-message ${Number(message.sender_id) === adminCurrentUserId ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatNotificationDateTime(message.created_at))}</time></article>`).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
+        target.innerHTML = (data.messages || []).map(message => {
+            const mine = Number(message.sender_id) === adminCurrentUserId;
+            const sender = { full_name: message.sender_name || (mine ? "You" : "User"), role: message.sender_role, profile_image: message.sender_profile_image, institution_logo: message.sender_institution_logo, sender_institution_logo: message.sender_institution_logo };
+            return `<article class="admin-chat-message ${mine ? "mine" : "theirs"}">${adminAvatarMarkup(sender, "admin-message-avatar")}<div class="admin-chat-message-content"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatNotificationDateTime(message.created_at))}</time></div></article>`;
+        }).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
         if (forceScroll || nearBottom) target.scrollTop = target.scrollHeight;
     } catch (error) { showToast(error.message || "Unable to load messages.", "error"); }
 }
