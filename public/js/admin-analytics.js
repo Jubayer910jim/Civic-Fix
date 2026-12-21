@@ -143,7 +143,7 @@
     }
     function render(data) {
         latest=data;fillOptions(data);renderMetrics(data);renderIssues(data);renderLocations(data);
-        renderTrend(data.series||[]);renderStatuses(data.statuses||[]);renderMap(data.map_locations||data.locations||[]);renderReports(data);
+        renderTrend(data.series||[]);renderStatuses(data.statuses||[]);renderMap(data);renderReports(data);
     }
     async function load(force=false) {
         if($("analytics").hidden)return;
