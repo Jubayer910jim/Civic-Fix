@@ -329,7 +329,16 @@ async function buildAnalyticsData(filters, window, options = {}) {
         "SUM(LOWER(r.status) = 'in_progress') AS in_progress, " +
         "SUM(LOWER(r.status) NOT IN ('resolved','closed','rejected')) AS unresolved " +
         assignmentJoin + scope.sql + (scope.sql ? " AND " : " WHERE ") +
-        "r.latitude IS NOT NULL AND r.longitude IS NOT NULL GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2) HAVING COUNT(*) >= 2 ORDER BY total DESC",
+        "r.latitude IS NOT NULL AND r.longitude IS NOT NULL GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2) ORDER BY total DESC",
+        scope.params
+    ), []);
+    const mapReportsPromise = safe("mapReports", () => db.query(
+        "SELECT r.report_id, CONCAT('CF-',r.report_id) AS tracking_code, r.title, r.category, r.location, " +
+        "r.latitude, r.longitude, r.status, r.created_at " +
+        assignmentJoin + scope.sql + (scope.sql ? " AND " : " WHERE ") +
+        "r.latitude IS NOT NULL AND r.longitude IS NOT NULL " +
+        "AND r.latitude BETWEEN -90 AND 90 AND r.longitude BETWEEN -180 AND 180 " +
+        "ORDER BY r.created_at DESC, r.report_id DESC LIMIT 1000",
         scope.params
     ), []);
     const reviewScope = analyticsReportScope(filters, window);
@@ -353,9 +362,9 @@ async function buildAnalyticsData(filters, window, options = {}) {
         reviewScope.params
     ), [{ total: 0 }]);
     const [statuses, categories, previousCategoryRows, prioritiesByCount, seriesRows, citizenTrendRows,
-        institutionRows, locationRows, latestAiRows, confirmedDuplicateRows, dismissedDuplicateRows] = await Promise.all([
+        institutionRows, locationRows, mapReportRows, latestAiRows, confirmedDuplicateRows, dismissedDuplicateRows] = await Promise.all([
         statusesPromise, categoriesPromise, previousCategoryPromise, prioritiesPromise, seriesPromise, citizenTrendPromise,
-        institutionPromise, locationsPromise, latestAiPromise, confirmedDuplicatesPromise, dismissedDuplicatesPromise
+        institutionPromise, locationsPromise, mapReportsPromise, latestAiPromise, confirmedDuplicatesPromise, dismissedDuplicatesPromise
     ]);
     const topLocationConditions = locationRows.slice(0, 10).map(() => "(ROUND(r.latitude,2) = ? AND ROUND(r.longitude,2) = ?)").join(" OR ");
     const topLocationParams = locationRows.slice(0, 10).flatMap(row => [Number(row.latitude_approx), Number(row.longitude_approx)]);
@@ -517,6 +526,13 @@ async function buildAnalyticsData(filters, window, options = {}) {
         })),
         locations: locationInsights,
         map_locations: locationInsights.slice(0, 250),
+        map_reports: mapReportRows.map(row => ({
+            report_id: Number(row.report_id), tracking_code: row.tracking_code,
+            title: row.title || "Untitled report", category: row.category || "Other",
+            location: row.location || "Location not provided",
+            latitude: Number(row.latitude), longitude: Number(row.longitude),
+            status: row.status || "unknown", created_at: row.created_at
+        })),
         location_categories: locationCategoryRows.map(row => ({
             location_key: `${Number(row.latitude_approx).toFixed(2)}|${Number(row.longitude_approx).toFixed(2)}`,
             category: row.category, total: total(row.total)
