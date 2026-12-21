@@ -1780,7 +1780,23 @@ async function loadAdminNotifications() {
         setAdminUnreadNotificationCount(data.unreadCount ?? items.filter(item => !item.is_read).length);
         const markAllButton = document.getElementById("markAllAdminNotificationsRead");
         if (markAllButton) markAllButton.hidden = Number(data.unreadCount ?? items.filter(item => !item.is_read).length) === 0;
-        container.innerHTML = items.map(item => `<article class="admin-announcement-item ${item.is_read ? "read" : "unread"}"><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix Admin")}</small><time class="admin-notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time>${item.is_read ? `<span class="admin-notification-read-label">Read</span>` : `<button type="button" class="action-btn" data-admin-notification-read="${Number(item.announcement_id)}">Mark read</button>`}</article>`).join("") || '<p class="empty-state">No notifications for this account.</p>';
+        container.innerHTML = items.map(item => {
+            const senderType = String(item.sender_type || (item.sender_name ? "admin" : "system")).toLowerCase();
+            const senderName = item.sender_name || "Civic Fix System";
+            const imageUrl = senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image;
+            const initials = senderType === "system" ? "CF" : String(senderName).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+            const avatar = imageUrl
+                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='${escapeHTML(initials || "CF")}'">`
+                : escapeHTML(initials || "CF");
+            const roleLabel = senderType === "institution" ? "Official institution" : senderType === "admin" ? "Administrator" : senderType === "system" ? "Civic Fix System" : senderType;
+            return `<article class="admin-announcement-item ${item.is_read ? "read" : "unread"} admin-announcement-item--${escapeHTML(senderType)}">
+                <span class="admin-notification-avatar" aria-hidden="true">${avatar}</span>
+                <div class="admin-notification-copy"><header><strong>${escapeHTML(senderName)}</strong><small>${escapeHTML(roleLabel)}</small></header>
+                <strong class="admin-notification-title">${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p>
+                <time class="admin-notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>
+                ${item.is_read ? `<span class="admin-notification-read-label">Read</span>` : `<button type="button" class="action-btn" data-admin-notification-read="${Number(item.announcement_id)}">Mark read</button>`}
+            </article>`;
+        }).join("") || '<p class="empty-state">No notifications for this account.</p>';
     } catch (error) { container.textContent = error.message || "Unable to load notifications."; }
 }
 
