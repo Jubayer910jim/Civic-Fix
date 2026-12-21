@@ -31,7 +31,7 @@
     }
     function renderLocations(data) {
         const rows=data.locations||[],max=Math.max(1,...rows.map(x=>Number(x.total)||0));
-        $("analyticsLocationRankings").innerHTML=rows.length?rows.slice(0,5).map((item,i)=>`<button type="button" class="analytics-v2-rank" data-location-key="${esc(item.key)}"><span class="analytics-v2-rank-no">${i+1}</span><span class="analytics-v2-rank-body"><strong>${esc(item.label)}</strong><small>${number(item.total)} reports · ${esc(item.common_category||"Various issues")}</small><i><b style="width:${Math.max(2,Number(item.total)/max*100)}%"></b></i></span><span class="analytics-v2-rank-value">${number(item.total)}</span></button>`).join(""):'<p class="analytics-v2-empty">No repeated privacy-safe location clusters found for this period.</p>';
+        $("analyticsLocationRankings").innerHTML=rows.length?rows.slice(0,5).map((item,i)=>`<button type="button" class="analytics-v2-rank" data-location-key="${esc(item.key)}"><span class="analytics-v2-rank-no">${i+1}</span><span class="analytics-v2-rank-body"><strong>${esc(item.label)}</strong><small>${number(item.total)} reports · ${esc(item.common_category||"Various issues")}</small><i><b style="width:${Math.max(2,Number(item.total)/max*100)}%"></b></i></span><span class="analytics-v2-rank-value">${number(item.total)}</span></button>`).join(""):'<p class="analytics-v2-empty">No repeated hotspot clusters in this period. Individual report pins can still appear on the map.</p>';
         const select=form.elements.location,selected=select.value;
         const options=data.options?.locations||[];
         select.innerHTML='<option value="">All areas</option>'+options.map(x=>`<option value="${esc(x.key)}">${esc(x.label)}</option>`).join("");
@@ -83,16 +83,18 @@
     }
     function renderMap(data) {
         const host=$("analyticsMap"),empty=$("analyticsLocationEmpty");
-        const points=(Array.isArray(data)?data:[]).filter(x=>Number.isFinite(Number(x.latitude))&&Number.isFinite(Number(x.longitude))&&Number(x.latitude)>=-90&&Number(x.latitude)<=90&&Number(x.longitude)>=-180&&Number(x.longitude)<=180&&Number(x.total)>0);
-        // Keep the map region mounted when filters return no mappable points.
-        // Hiding a Leaflet container can leave it with a zero-size layout on the next update.
+        const reports=Array.isArray(data.map_reports)?data.map_reports:[];
+        const points=reports.filter(x=>Number.isFinite(Number(x.latitude))&&Number.isFinite(Number(x.longitude))&&Number(x.latitude)>=-90&&Number(x.latitude)<=90&&Number(x.longitude)>=-180&&Number(x.longitude)<=180);
+        const hotspots=Array.isArray(data.map_locations)?data.map_locations:[];
+        // Exact report coordinates are shown as individual pins for admins.
+        // Aggregate circles remain as a separate visual layer for hotspot intensity.
         host.hidden=false;
         if(!window.L){empty.hidden=false;empty.textContent="Map tiles could not load. Check your internet connection and refresh the page.";return;}
         if(!points.length){
             if(markers)markers.clearLayers();
             if(hotspotRings)hotspotRings.clearLayers();
             empty.hidden=false;
-            empty.textContent="No mapped hotspots match these filters. Try another date range or clear the area and issue filters.";
+            empty.textContent="No reports with valid latitude and longitude match these filters. Reports without saved coordinates cannot be pinned.";
             if(map)requestAnimationFrame(()=>map&&map.invalidateSize({pan:false}));
             return;
         }
@@ -107,22 +109,21 @@
         markers.clearLayers();
         hotspotRings.clearLayers();
         const bounds=[];
+        hotspots.forEach(item=>{
+            const lat=Number(item.latitude),lon=Number(item.longitude),intensity=Math.max(1,Number(item.total)||1);
+            if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
+            L.circle([lat,lon],{radius:Math.min(1700,350+intensity*45),color:"#e39a37",weight:1,fillColor:"#e39a37",fillOpacity:Math.min(.24,.08+intensity/180)}).addTo(hotspotRings);
+        });
         points.forEach(item=>{
             const point=[Number(item.latitude),Number(item.longitude)];
             bounds.push(point);
-            const intensity=Math.max(1,Number(item.total)||1);
-            const radius=Math.min(25,8+Math.sqrt(intensity)*2);
-            const isSelected=form.elements.location.value===String(item.key);
-            // Soft halo preserves the hotspot/heat-spot view while the inner pin
-            // behaves like a citizen-newsfeed marker.
-            L.circle(point,{radius:Math.min(1700,350+intensity*45),color:"#e39a37",weight:1,fillColor:"#e39a37",fillOpacity:Math.min(.24,.08+intensity/180)}).addTo(hotspotRings);
-            const popup=`<div class="analytics-v2-popup"><strong>${esc(item.label)}</strong><span>${number(item.total)} reports in this hotspot</span><span>${number(item.resolved||0)} resolved · ${number(item.pending||0)} pending · ${number(item.in_progress||0)} in progress</span><button type="button" data-location-key="${esc(item.key)}">View reports from this area</button></div>`;
-            const marker=L.circleMarker(point,{radius:isSelected?radius+3:radius,color:"#fff",weight:isSelected?3:2,fillColor:intensity>=10?"#e39a37":"#168b76",fillOpacity:.96});
-            marker.bindPopup(popup).bindTooltip(`${number(item.total)} reports · ${esc(item.label)}`,{direction:"top"}).addTo(markers);
-            marker.on("click",()=>{document.querySelectorAll("#analyticsLocationRankings [data-location-key]").forEach(row=>row.classList.toggle("is-map-selected",row.dataset.locationKey===String(item.key)));});
+            const status=String(item.status||"unknown").replaceAll("_"," ");
+            const popup=`<div class="analytics-v2-popup"><strong>${esc(item.tracking_code||("Report #"+item.report_id))} · ${esc(item.title)}</strong><span>${esc(item.category)} · ${esc(status)}</span><span>${esc(item.location)}</span><span>Exact coordinates: ${Number(item.latitude).toFixed(6)}, ${Number(item.longitude).toFixed(6)}</span><span>${esc(dateText(item.created_at))}</span><button type="button" data-report-id="${Number(item.report_id)}">Open report details</button></div>`;
+            const marker=L.circleMarker(point,{radius:7,color:"#fff",weight:2,fillColor:"#168b76",fillOpacity:.98});
+            marker.bindPopup(popup).bindTooltip(`${esc(item.tracking_code||("Report #"+item.report_id))} · ${esc(item.title)}`,{direction:"top"}).addTo(markers);
         });
         mapBounds=points.length>1?L.latLngBounds(bounds):L.latLngBounds([bounds[0],bounds[0]]);
-        if(points.length>1)map.fitBounds(mapBounds,{padding:[28,28],maxZoom:12});else map.setView(bounds[0],12);
+        if(points.length>1)map.fitBounds(mapBounds,{padding:[28,28],maxZoom:16});else map.setView(bounds[0],16);
         requestAnimationFrame(()=>map&&map.invalidateSize({pan:false}));
     }
     function renderReports(data) {
