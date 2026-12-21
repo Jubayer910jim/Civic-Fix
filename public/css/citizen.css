@@ -800,3 +800,8 @@ body.dark.citizen-page .cf-track-resolution strong{color:#a9e6c2}
 .citizen-announcement--system .citizen-notification-avatar{border-radius:12px;background:var(--green);color:#fff}
 @media(max-width:560px){.citizen-announcement{gap:9px;padding:12px}.newsfeed-comment-heading time{width:100%;margin-left:0}}
 body.dark.citizen-page .newsfeed-comment-avatar,body.dark.citizen-page .citizen-notification-avatar{background:var(--surface-raised,var(--canvas));border-color:var(--line);color:var(--ink)}
+
+/* Role-based sender avatars: no uploaded logo is required for platform roles. */
+.newsfeed-comment--admin .newsfeed-comment-avatar,.citizen-announcement--admin .citizen-notification-avatar{background:linear-gradient(145deg,#174d78,#287db0);border-color:#2c79a5;color:#fff}
+.newsfeed-comment--authority .newsfeed-comment-avatar,.citizen-announcement--authority .citizen-notification-avatar{background:linear-gradient(145deg,#176747,#27966a);border-color:#27845e;color:#fff}
+.newsfeed-comment--system .newsfeed-comment-avatar,.citizen-announcement--system .citizen-notification-avatar{background:linear-gradient(145deg,#155b50,#24977c);border-color:#278d77;color:#fff}
