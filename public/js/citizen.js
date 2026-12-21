@@ -3156,7 +3156,7 @@ function userAvatarMarkup(user, sizeClass = "") {
     const imageUrl = isInstitution
         ? (user.institution_logo || user.sender_institution_logo || user.profile_image || user.sender_profile_image)
         : (user.profile_image || user.sender_profile_image);
-    return `<span class="inbox-avatar ${sizeClass}" aria-hidden="true">${imageUrl ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove()">` : escapeHTML(getInitials(name))}</span>`;
+    return `<span class="inbox-avatar ${sizeClass}" aria-hidden="true">${imageUrl ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.parentElement.textContent='${escapeHTML(getInitials(name))}'">` : escapeHTML(getInitials(name))}</span>`;
 }
 
 async function openPublicProfile(userId) {
