@@ -1294,7 +1294,7 @@ async function loadReportComments(reportId, panel) {
 }
 
 function calculateStatisticsFromReports() {
-    citizenStats.total_reports = citizenReports.length;
+    citizenStats.total_reports = Math.max(Number(citizenStats.total_reports || 0), citizenReports.length);
     citizenStats.progress_reports = citizenReports.filter(report => [
         "Submitted",
         "Under review",
