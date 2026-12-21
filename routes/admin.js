@@ -1407,7 +1407,7 @@ router.get("/activity", async (_req, res) => {
 
 router.get("/announcements", async (_req, res) => {
     try {
-        const [announcements] = await db.query("SELECT a.announcement_id, a.title, a.message, a.audience, a.recipient_user_id, a.created_at, recipient.full_name AS recipient_name, recipient.username AS publisher_username, publisher.profile_image AS publisher_profile_image, publisher.role AS publisher_role FROM admin_announcements a INNER JOIN users publisher ON publisher.user_id = a.created_by_user_id AND publisher.role = 'admin' LEFT JOIN users recipient ON recipient.user_id = a.recipient_user_id WHERE TRIM(COALESCE(a.message, '')) <> '' ORDER BY a.created_at DESC LIMIT 100");
+        const [announcements] = await db.query("SELECT a.announcement_id, a.title, a.message, a.audience, a.recipient_user_id, a.created_at, recipient.full_name AS recipient_name, recipient.username AS recipient_username, publisher.full_name AS publisher_name, publisher.username AS publisher_username, publisher.profile_image AS publisher_profile_image, publisher.role AS publisher_role FROM admin_announcements a INNER JOIN users publisher ON publisher.user_id = a.created_by_user_id AND publisher.role = 'admin' LEFT JOIN users recipient ON recipient.user_id = a.recipient_user_id WHERE TRIM(COALESCE(a.message, '')) <> '' ORDER BY a.created_at DESC LIMIT 100");
         res.json({ success: true, announcements });
     } catch (error) { console.error("Announcements load error:", error.message); res.status(500).json({ success: false, message: "Unable to load announcements." }); }
 });
