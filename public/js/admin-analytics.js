@@ -24,16 +24,11 @@
         const m = data.metrics, changes = data.comparisons || {};
         const trend = key => changes[key] == null ? "Period comparison unavailable" : `${changes[key] > 0 ? "+" : ""}${changes[key]}% vs previous period`;
         $("analyticsMetrics").innerHTML = [
-            card("Citizens registered", number(m.total_registered_citizens), "Accounts created in selected period", "blue"),
-            card("Complaints submitted", number(m.total_complaints), trend("total_complaints"), "teal"),
-            card("Resolved / closed", number(m.resolved_complaints), trend("resolved_complaints"), "green"),
-            card("Resolution rate", `${m.resolution_rate}%`, "Resolved out of filtered complaints", "green"),
-            card("Pending review", number(m.pending_complaints), "Awaiting initial review", "amber"),
-            card("Under review", number(m.under_review_complaints), "Being reviewed by admin", "purple"),
-            card("In progress", number(m.in_progress_complaints), "Currently with service teams", "blue"),
-            card("Rejected", number(m.rejected_complaints), "Rejected reports", "red"),
-            card("Average resolution", m.average_resolution_hours == null ? "—" : `${m.average_resolution_hours}h`, "Submission to latest updated_at", "slate"),
-            card("Active institutions", number(m.active_institutions), "With an active institution account", "teal")
+            card("Total complaints", number(m.total_complaints), trend("total_complaints"), "teal"),
+            card("Resolved complaints", number(m.resolved_complaints), trend("resolved_complaints"), "green"),
+            card("Resolution rate", `${m.resolution_rate}%`, "Share of filtered complaints resolved", "green"),
+            card("Awaiting action", number(m.pending_complaints + m.under_review_complaints), "Pending or under review", "amber"),
+            card("In progress", number(m.in_progress_complaints), "Currently with service teams", "blue")
         ].join("");
     }
     function renderTrend(series) {
@@ -213,7 +208,7 @@
                 mapResizeObserver.observe(host);
             }
         }
-        const signature = validLocations.map(item => `${item.key}:${item.total}:${item.resolved}:${item.pending}:${item.in_progress}:${item.common_category}`).join(";");
+        const signature = validLocations.map(item => `${item.key}:${item.latitude}:${item.longitude}:${item.label}:${item.total}:${item.resolved}:${item.pending}:${item.in_progress}:${item.common_category}`).join(";");
         if (signature !== lastMapSignature) {
             lastMapSignature = signature;
             heatLayer.setPoints(validLocations);
@@ -229,8 +224,9 @@
             }
             if (bounds.length > 1) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 12 });
             else map.setView(bounds[0], 12);
+            map.whenReady(() => map.invalidateSize({ pan: false }));
         }
-        const refreshSize = () => { if (map && !host.hidden) map.invalidateSize({ pan: false }); };
+        const refreshSize = () => { if (map && !host.hidden) { map.invalidateSize({ pan: false }); if (validLocations.length) map.fitBounds(validLocations.map(item => [Number(item.latitude), Number(item.longitude)]), { padding: [28, 28], maxZoom: 12 }); } };
         window.requestAnimationFrame(refreshSize);
         window.setTimeout(refreshSize, 180);
         window.setTimeout(refreshSize, 500);
@@ -291,7 +287,7 @@
     form.elements.range.addEventListener("change", () => { const custom = form.elements.range.value === "custom"; document.querySelectorAll(".analytics-custom-date").forEach(label => { label.hidden = !custom; }); });
     form.addEventListener("submit", event => { event.preventDefault(); page = 1; load(); });
     form.addEventListener("reset", () => window.setTimeout(() => { page = 1; document.querySelectorAll(".analytics-custom-date").forEach(label => { label.hidden = true; }); $("analyticsSearch").value = ""; $("analyticsSort").value = "newest"; load(); }, 0));
-    $("analyticsRefresh").addEventListener("click", () => load(true));
+    $("analyticsRefresh").addEventListener("click", event => { const button = event.currentTarget; button.disabled = true; button.classList.add("is-loading"); load(true).finally(() => { button.disabled = false; button.classList.remove("is-loading"); }); });
     $("analyticsSearch").addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(() => { page = 1; load(); }, 320); });
     $("analyticsSort").addEventListener("change", () => { page = 1; load(); });
     $("analyticsPrevious").addEventListener("click", () => { if (page > 1) { page--; load(); } });
@@ -347,5 +343,5 @@
         finally { button.disabled = false; }
     });
     window.addEventListener("civic-admin-language-change", () => { if (initialized && !$("analytics").hidden) load(); });
-    window.setInterval(() => { if (initialized && !$("analytics").hidden) load(); }, 120000);
+    window.setInterval(() => { if (initialized && !$("analytics").hidden && !document.hidden) load(true); }, 120000);
 })();
