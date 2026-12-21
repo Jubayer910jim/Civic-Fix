@@ -2770,6 +2770,10 @@ body.dark-admin .analytics-v2-status-row>b {
     -webkit-text-fill-color: #ff8585;
 }
 body.dark-admin .analytics-v2-donut strong,
+body.dark-admin .analytics-v2-donut small {
+    color: #ff8585 !important;
+    -webkit-text-fill-color: #ff8585;
+}
 body.dark-admin .analytics-v2-trend-row strong,
 body.dark-admin .analytics-v2-curve-summary strong {
     color: #f1f5f9 !important;
