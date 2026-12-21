@@ -2783,3 +2783,57 @@ body.dark-admin .analytics-v2-status-row>small,
 body.dark-admin .analytics-v2-status-row>span {
     color: #b8c6d5;
 }
+
+
+/* Softer light theme: reduce stark white surfaces across the admin workspace. */
+body:not(.dark-admin) {
+    background: #e9edef;
+    color: #263746;
+}
+body:not(.dark-admin) .main-content {
+    background: #e9edef;
+}
+body:not(.dark-admin) .topbar {
+    background: #edf0f1;
+    border-bottom-color: #d9e0e2;
+}
+body:not(.dark-admin) .panel,
+body:not(.dark-admin) .admin-management-panel,
+body:not(.dark-admin) .admin-user-directory,
+body:not(.dark-admin) .admin-chat-panel,
+body:not(.dark-admin) .announcement-composer-panel,
+body:not(.dark-admin) .announcement-feed-panel {
+    background: #f5f7f6;
+    border-color: #dce3e2;
+}
+body:not(.dark-admin) .stat-card {
+    border-color: #dce3e5;
+    box-shadow: 0 5px 18px rgba(35, 55, 65, .045);
+}
+body:not(.dark-admin) .stat-card:nth-child(1) { background: linear-gradient(145deg, #f6f8f8 12%, #e8eff4); }
+body:not(.dark-admin) .stat-card:nth-child(2) { background: linear-gradient(145deg, #f7f7f5 12%, #f1ebe3); }
+body:not(.dark-admin) .stat-card:nth-child(3) { background: linear-gradient(145deg, #f6f8f6 12%, #e7f0eb); }
+body:not(.dark-admin) .stat-card:nth-child(4) { background: linear-gradient(145deg, #f7f6f9 12%, #eeeaf4); }
+body:not(.dark-admin) .admin-announcement-item,
+body:not(.dark-admin) .announcement-card,
+body:not(.dark-admin) .admin-user-result,
+body:not(.dark-admin) .admin-conversation-row,
+body:not(.dark-admin) .duplicate-review-card,
+body:not(.dark-admin) .duplicate-group-card {
+    background: #f4f6f5;
+    border-color: #dce3e2;
+}
+body:not(.dark-admin) .search-box,
+body:not(.dark-admin) .filter-area select,
+body:not(.dark-admin) .admin-management-form input,
+body:not(.dark-admin) .admin-management-form textarea,
+body:not(.dark-admin) .admin-management-form select,
+body:not(.dark-admin) .announcement-toolbar,
+body:not(.dark-admin) .announcement-search-field,
+body:not(.dark-admin) .announcement-filter-field {
+    background-color: #eef1f0;
+    border-color: #d5dedd;
+}
+body:not(.dark-admin) .admin-footer {
+    color: #73818a;
+}
