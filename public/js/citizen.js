@@ -130,7 +130,8 @@ function formatDate(dateValue) {
         {
             day: "2-digit",
             month: "short",
-            year: "numeric"
+            year: "numeric",
+            timeZone: "Asia/Dhaka"
         }
     );
 }
@@ -1284,7 +1285,10 @@ function citizenAnalyticsStatusKey(status) {
 function citizenAnalyticsDateLabel(value, options = {}) {
     const date = value instanceof Date ? value : new Date(value);
     if (!Number.isFinite(date.getTime())) return "—";
-    return date.toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-US", options);
+    return date.toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-US", {
+        ...options,
+        timeZone: options.timeZone || "Asia/Dhaka"
+    });
 }
 
 function renderCitizenAnalyticsActivity(reports) {
