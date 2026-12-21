@@ -372,3 +372,7 @@ body.dark .account-avatar img{background:#fff}
 .institution-notification--institution .institution-person-avatar{border-radius:12px}
 .institution-notification .institution-person-avatar img{display:block;width:100%;height:100%;object-fit:contain;padding:3px;border-radius:inherit;background:#fff}
 body.dark .institution-notification-sender-role{border-color:var(--line);color:var(--muted)}
+
+/* Branded initials for Civic Fix administrators and authority senders. */
+.institution-notification--admin .institution-person-avatar,.institution-notification--system .institution-person-avatar{background:linear-gradient(145deg,#174d78,#287db0);border-color:#2c79a5;color:#fff}
+.institution-notification--authority .institution-person-avatar{background:linear-gradient(145deg,#176747,#27966a);border-color:#27845e;color:#fff}
