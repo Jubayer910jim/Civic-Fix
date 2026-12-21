@@ -6,7 +6,7 @@
     const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
     const number = value => Number(value || 0).toLocaleString(document.documentElement.lang === "bn" ? "bn-BD" : "en-US");
     const dateText = value => value ? new Date(value).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"}) : "—";
-    let page=1,pages=1,requestId=0,initialized=false,map=null,markers=null,resizeObserver=null,latest=null,searchTimer=0;
+    let page=1,pages=1,requestId=0,initialized=false,map=null,markers=null,hotspotRings=null,resizeObserver=null,latest=null,searchTimer=0,mapBounds=null;
     const params = () => {
         const p = new URLSearchParams(new FormData(form));
         p.set("page",String(page)); p.set("search",$("analyticsSearch").value.trim()); p.set("sort",$("analyticsSort").value);
@@ -63,7 +63,7 @@
         host.hidden=false;
         if(!window.L){empty.hidden=false;empty.textContent="Map tiles could not load. Check your internet connection and refresh the page.";return;}
         if(!points.length){
-            if(markers)markers.clearLayers();
+            if(markers)markers.clearLayers();\n            if(hotspotRings)hotspotRings.clearLayers();
             empty.hidden=false;
             empty.textContent="No mapped hotspots match these filters. Try another date range or clear the area and issue filters.";
             if(map)requestAnimationFrame(()=>map&&map.invalidateSize({pan:false}));
@@ -73,17 +73,28 @@
         if(!map){
             map=L.map(host,{scrollWheelZoom:true}).setView([points[0].latitude,points[0].longitude],11);
             L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);
-            markers=L.layerGroup().addTo(map);
+            markers=L.layerGroup().addTo(map);\n            hotspotRings=L.layerGroup().addTo(map);
             if("ResizeObserver" in window){resizeObserver=new ResizeObserver(()=>{if(!host.hidden&&map)map.invalidateSize({pan:false});});resizeObserver.observe(host);}
         }
         markers.clearLayers();
+        hotspotRings.clearLayers();
         const bounds=[];
         points.forEach(item=>{
-            const point=[Number(item.latitude),Number(item.longitude)];bounds.push(point);
-            const popup=`<div class="analytics-v2-popup"><strong>${esc(item.label)}</strong><span>${number(item.total)} reports</span><span>${number(item.resolved||0)} resolved · ${number(item.pending||0)} pending · ${number(item.in_progress||0)} in progress</span><button type="button" data-location-key="${esc(item.key)}">View reports from this area</button></div>`;
-            L.circleMarker(point,{radius:Math.min(23,8+Math.sqrt(Number(item.total))*2),color:"#167b6b",weight:2,fillColor:Number(item.total)>=10?"#e39a37":"#2ca98c",fillOpacity:.78}).bindPopup(popup).bindTooltip(`${number(item.total)} reports`).addTo(markers);
+            const point=[Number(item.latitude),Number(item.longitude)];
+            bounds.push(point);
+            const intensity=Math.max(1,Number(item.total)||1);
+            const radius=Math.min(25,8+Math.sqrt(intensity)*2);
+            const isSelected=form.elements.location.value===String(item.key);
+            // Soft halo preserves the hotspot/heat-spot view while the inner pin
+            // behaves like a citizen-newsfeed marker.
+            L.circle(point,{radius:Math.min(1700,350+intensity*45),color:"#e39a37",weight:1,fillColor:"#e39a37",fillOpacity:Math.min(.24,.08+intensity/180)}).addTo(hotspotRings);
+            const popup=`<div class="analytics-v2-popup"><strong>${esc(item.label)}</strong><span>${number(item.total)} reports in this hotspot</span><span>${number(item.resolved||0)} resolved · ${number(item.pending||0)} pending · ${number(item.in_progress||0)} in progress</span><button type="button" data-location-key="${esc(item.key)}">View reports from this area</button></div>`;
+            const marker=L.circleMarker(point,{radius:isSelected?radius+3:radius,color:"#fff",weight:isSelected?3:2,fillColor:intensity>=10?"#e39a37":"#168b76",fillOpacity:.96});
+            marker.bindPopup(popup).bindTooltip(`${number(item.total)} reports · ${esc(item.label)}`,{direction:"top"}).addTo(markers);
+            marker.on("click",()=>{document.querySelectorAll("#analyticsLocationRankings [data-location-key]").forEach(row=>row.classList.toggle("is-map-selected",row.dataset.locationKey===String(item.key)));});
         });
-        if(bounds.length>1)map.fitBounds(bounds,{padding:[28,28],maxZoom:12});else map.setView(bounds[0],12);
+        mapBounds=points.length>1?L.latLngBounds(bounds):L.latLngBounds([bounds[0],bounds[0]]);
+        if(points.length>1)map.fitBounds(mapBounds,{padding:[28,28],maxZoom:12});else map.setView(bounds[0],12);
         requestAnimationFrame(()=>map&&map.invalidateSize({pan:false}));
     }
     function renderReports(data) {
@@ -120,7 +131,7 @@
         }catch(error){if(id===requestId){$("analyticsUpdatedAt").textContent="Unable to update";showError(error.message||"Please try again.");}}
     }
     window.loadAdminAnalytics=()=>{if(!initialized)initialized=true;load();};
-    function setLocation(key){if(!key)return;form.elements.location.value=key;page=1;load();}
+    function setLocation(key){if(!key)return;form.elements.location.value=key;page=1;load();}\n    $("analyticsMapReset")?.addEventListener("click",()=>{if(!map)return;form.elements.location.value="";page=1;load();if(mapBounds&&mapBounds.isValid())map.fitBounds(mapBounds,{padding:[28,28],maxZoom:12});else map.setView([23.685,90.3563],7);});
     function setCategory(value){if(!value)return;form.elements.category.value=value;page=1;load();}
     form.elements.range.addEventListener("change",()=>{const custom=form.elements.range.value==="custom";document.querySelectorAll(".analytics-v2-custom-date").forEach(x=>x.hidden=!custom);});
     form.addEventListener("submit",e=>{e.preventDefault();page=1;load();});
