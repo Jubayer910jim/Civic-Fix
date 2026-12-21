@@ -159,6 +159,28 @@ function safeAssetUrl(value) {
     return url.startsWith("/") || /^https:\/\//i.test(url) ? url : "";
 }
 
+async function apiUpload(url, formData) {
+    const response = await fetch(url, { method: "POST", credentials: "same-origin", body: formData });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+        window.location.replace("/login.html?role=institution");
+        throw new Error("Please sign in to your institution account.");
+    }
+    if (!response.ok || !data.success) throw new Error(data.message || "The upload could not be completed.");
+    return data;
+}
+
+async function apiUploadPut(url, formData) {
+    const response = await fetch(url, { method: "PUT", credentials: "same-origin", body: formData });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+        window.location.replace("/login.html?role=institution");
+        throw new Error("Please sign in to your institution account.");
+    }
+    if (!response.ok || !data.success) throw new Error(data.message || "The upload could not be completed.");
+    return data;
+}
+
 async function apiRequest(url, options = {}) {
     const response = await fetch(url, {
         credentials: "same-origin",
@@ -459,11 +481,15 @@ function renderReports() {
                     <button type="submit">${escapeHTML(t("workSchedule"))}</button>
                 </form>` : ""}
                 ${canUpdate && Number(report.work_overdue) ? `<form class="institution-explanation-form" data-explanation-form data-report-id="${id}">
-                    <label>${escapeHTML(t("delayExplanation"))}<textarea name="comment" maxlength="1000" required placeholder="${escapeHTML(t("explanationPlaceholder"))}"></textarea></label>
+                    <label>${escapeHTML(t("delayExplanation"))}<textarea name="comment" maxlength="1000" placeholder="${escapeHTML(t("explanationPlaceholder"))}"></textarea></label>
+                    <label class="institution-update-photos">Attach progress photos<input type="file" name="images" accept="image/jpeg,image/png,image/webp" multiple data-image-input><small>Up to 3 photos · JPG, PNG or WebP · 5 MB each</small></label>
+                    <div class="institution-upload-preview" data-upload-preview></div>
                     <button type="submit">${escapeHTML(t("postUpdate"))}</button>
                 </form>` : ""}
                 ${["resolved", "closed"].includes(key) ? `<form class="institution-resolution-form" data-resolution-form data-report-id="${id}">
-                    <label>${escapeHTML(t("resolutionNote"))}<small>${escapeHTML(t("resolutionNoteHelp"))}</small><textarea name="resolution_note" maxlength="3000" required>${escapeHTML(report.resolution_note || "")}</textarea></label>
+                    <label>${escapeHTML(t("resolutionNote"))}<small>${escapeHTML(t("resolutionNoteHelp"))}</small><textarea name="resolution_note" maxlength="3000" placeholder="Describe the completed work and outcome…">${escapeHTML(report.resolution_note || "")}</textarea></label>
+                    <label class="institution-update-photos">Attach resolution photos<input type="file" name="images" accept="image/jpeg,image/png,image/webp" multiple data-image-input><small>Up to 3 photos · JPG, PNG or WebP · 5 MB each</small></label>
+                    <div class="institution-upload-preview" data-upload-preview></div>
                     <button type="submit">${escapeHTML(t("saveResolutionNote"))}</button>
                 </form>` : ""}
                 ${canUpdate ? `<div class="report-actions"><button type="button" data-report-status="in_progress" data-report-id="${id}"${key === "in_progress" ? " disabled" : ""}${!hasSavedSchedule ? ` title="${escapeHTML(t("scheduleRequired"))}"` : ""}>${escapeHTML(t("markInProgress"))}</button><button type="button" class="resolve" data-report-status="resolved" data-report-id="${id}"${!hasSavedSchedule ? ` title="${escapeHTML(t("scheduleRequired"))}"` : ""}>${escapeHTML(t("markResolved"))}</button></div>` : ""}
@@ -599,16 +625,17 @@ $("reportList").addEventListener("submit", async event => {
                 })
             });
             showToast(t("scheduleSaved"));
-        } else if (explanationForm) {
-            await apiRequest(`/api/institution/reports/${Number(form.dataset.reportId)}/comments`, {
-                method: "POST", body: JSON.stringify({ comment: form.elements.comment.value })
-            });
-            showToast(t("explanationPosted"));
-        } else {
-            await apiRequest(`/api/institution/reports/${Number(form.dataset.reportId)}/resolution-note`, {
-                method: "PUT", body: JSON.stringify({ resolution_note: form.elements.resolution_note.value })
-            });
-            showToast(t("resolutionNoteSaved"));
+        } else if (explanationForm || resolutionForm) {
+            const formData = new FormData(form);
+            const files = form.elements.images?.files || [];
+            if (files.length > 3) throw new Error("Choose no more than 3 photos.");
+            for (const file of files) if (file.size > 5 * 1024 * 1024) throw new Error("Each photo must be 5 MB or smaller.");
+            const endpoint = explanationForm
+                ? `/api/institution/reports/${Number(form.dataset.reportId)}/comments`
+                : `/api/institution/reports/${Number(form.dataset.reportId)}/resolution-note`;
+            if (explanationForm) await apiUpload(endpoint, formData);
+            else await apiUploadPut(endpoint, formData);
+            showToast(explanationForm ? t("explanationPosted") : t("resolutionNoteSaved"));
         }
         await loadReports();
     } catch (error) {
