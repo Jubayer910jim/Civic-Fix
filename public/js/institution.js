@@ -207,10 +207,12 @@ function formatMessageTime(value) {
     return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" });
 }
 
-function messageAvatar(user) {
-    const name = user.full_name || user.username || "?";
+function messageAvatar(user, extraClass = "") {
+    const name = user.full_name || user.sender_name || user.username || user.sender_username || "?";
     const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
-    return `<span class="institution-person-avatar">${escapeHTML(initials || "?")}</span>`;
+    const isInstitution = String(user.role || user.sender_role || "").toLowerCase() === "institution";
+    const imageUrl = isInstitution ? (user.institution_logo || user.sender_institution_logo || user.profile_image || user.sender_profile_image) : (user.profile_image || user.sender_profile_image);
+    return `<span class="institution-person-avatar ${extraClass}" aria-hidden="true">${imageUrl ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove()">` : escapeHTML(initials || "?")}</span>`;
 }
 
 function renderInboxPeople(people, container, emptyText, showLastMessage = false) {
@@ -320,7 +322,7 @@ async function openInstitutionConversation(userId, name = "") {
     const displayName = name || person?.full_name || person?.username || "User";
     $("institutionInboxEmpty").hidden = true;
     $("institutionActiveChat").hidden = false;
-    $("institutionChatHeader").innerHTML = `<strong>${escapeHTML(displayName)}</strong><small>@${escapeHTML(person?.username || "")}</small>`;
+    $("institutionChatHeader").innerHTML = `<span class="institution-chat-person">${messageAvatar(person || { full_name: displayName })}<span><strong>${escapeHTML(displayName)}</strong><small>@${escapeHTML(person?.username || "")}</small></span></span>`;
     await refreshInstitutionMessages();
     if (inboxRefreshTimer) clearInterval(inboxRefreshTimer);
     inboxRefreshTimer = setInterval(() => { if (activeConversationUser) refreshInstitutionMessages(); }, 15000);
@@ -331,7 +333,11 @@ async function refreshInstitutionMessages() {
     try {
         const data = await apiRequest(`/api/messages/conversations/${activeConversationUser}`);
         const list = $("institutionMessages");
-        list.innerHTML = (data.messages || []).map(message => `<article class="institution-message ${Number(message.sender_id) === Number(institutionProfile?.user_id) ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatDateTime(message.created_at))}</time></article>`).join("") || `<p class="inbox-list-empty">${escapeHTML(t("noMessages"))}</p>`;
+        list.innerHTML = (data.messages || []).map(message => {
+            const mine = Number(message.sender_id) === Number(institutionProfile?.user_id);
+            const sender = { full_name: message.sender_name || (mine ? institutionProfile?.full_name : "User"), role: message.sender_role, profile_image: message.sender_profile_image, sender_institution_logo: message.sender_institution_logo };
+            return `<article class="institution-message ${mine ? "mine" : "theirs"}">${messageAvatar(sender, "institution-message-avatar")}<div class="institution-message-content"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatDateTime(message.created_at))}</time></div></article>`;
+        }).join("") || `<p class="inbox-list-empty">${escapeHTML(t("noMessages"))}</p>`;
         list.scrollTop = list.scrollHeight;
     } catch (error) { showToast(error.message || t("messageError")); }
 }

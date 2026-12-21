@@ -3151,8 +3151,12 @@ if ($("logoutButton")) {
 ========================================================= */
 
 function userAvatarMarkup(user, sizeClass = "") {
-    const name = user.full_name || "Citizen";
-    return `<span class="inbox-avatar ${sizeClass}">${user.profile_image ? `<img src="${escapeHTML(user.profile_image)}" alt="">` : escapeHTML(getInitials(name))}</span>`;
+    const name = user.full_name || user.sender_name || user.username || user.sender_username || "Citizen";
+    const isInstitution = String(user.role || user.sender_role || "").toLowerCase() === "institution";
+    const imageUrl = isInstitution
+        ? (user.institution_logo || user.sender_institution_logo || user.profile_image || user.sender_profile_image)
+        : (user.profile_image || user.sender_profile_image);
+    return `<span class="inbox-avatar ${sizeClass}" aria-hidden="true">${imageUrl ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.parentElement.textContent='${escapeHTML(getInitials(name))}'">` : escapeHTML(getInitials(name))}</span>`;
 }
 
 async function openPublicProfile(userId) {
@@ -3262,7 +3266,11 @@ async function refreshMessageHistory() {
     try {
         const data = await apiRequest(`/api/messages/conversations/${activeMessageUser}`);
         const list = $("inboxMessages");
-        list.innerHTML = (data.messages || []).map(message => `<article class="inbox-message ${Number(message.sender_id) === Number(citizenProfile.user_id) ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatReportDateTime(message.created_at))}</time></article>`).join("") || `<p class="inbox-list-empty">${escapeHTML(getCurrentText("No messages yet. Say hello!", "কোনো বার্তা নেই। শুভেচ্ছা জানান!"))}</p>`;
+        list.innerHTML = (data.messages || []).map(message => {
+            const mine = Number(message.sender_id) === Number(citizenProfile.user_id);
+            const sender = { full_name: message.sender_name || (mine ? citizenProfile.full_name : "User"), username: message.sender_username, role: message.sender_role, profile_image: message.sender_profile_image, institution_logo: message.sender_institution_logo };
+            return `<article class="inbox-message ${mine ? "mine" : "theirs"}">${userAvatarMarkup(sender, "inbox-message-avatar")}<div class="inbox-message-content"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatReportDateTime(message.created_at))}</time></div></article>`;
+        }).join("") || `<p class="inbox-list-empty">${escapeHTML(getCurrentText("No messages yet. Say hello!", "কোনো বার্তা নেই। শুভেচ্ছা জানান!"))}</p>`;
         list.scrollTop = list.scrollHeight;
     } catch (error) {
         showToast(error.message || "Unable to load messages.");
