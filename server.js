@@ -2024,7 +2024,7 @@ app.post(
             );
             await connection.query(
                 "INSERT INTO report_status_history (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks) VALUES (?, ?, ?, ?, 'institution', 'Institution update', ?)",
-                [report.status || "pending", report.status || "pending", reportId, getLoggedInUserId(req), comment || "Shared progress photos."]
+                [reportId, report.status || "pending", report.status || "pending", getLoggedInUserId(req), comment || "Shared progress photos."]
             );
             const message = account.institution_name + " update on “" + (report.title || ("Report CF-" + reportId)) + "”: " + (comment || "Progress photos added.");
             if (report.user_id) {
@@ -3467,7 +3467,7 @@ app.get(
             const [reports] = await db.query("SELECT report_id FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
             if (!reports.length) return res.status(404).json({ success: false, message: "Report not found." });
             const [comments] = await db.query(`
-                SELECT c.comment_id, c.comment_text, c.created_at,
+                SELECT c.comment_id, c.comment_text, c.comment_image_urls, c.created_at,
                        u.full_name AS author, u.role AS sender_role,
                        u.profile_image AS sender_profile_image,
                        CASE WHEN LOWER(u.role) = 'institution' THEN 'institution'
