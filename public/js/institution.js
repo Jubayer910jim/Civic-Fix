@@ -249,6 +249,16 @@ async function loadInstitutionConversations() {
     }
 }
 
+function bindInstitutionNotificationAvatarFallbacks(root) {
+    root?.querySelectorAll("img[data-avatar-fallback]").forEach(image => {
+        image.addEventListener("error", () => {
+            const fallback = image.dataset.avatarFallback || "CF";
+            image.remove();
+            if (image.parentElement) image.parentElement.textContent = fallback;
+        }, { once: true });
+    });
+}
+
 function renderNotifications() {
     const target = $("institutionNotificationList");
     if (!target) return;
@@ -282,12 +292,13 @@ function renderNotifications() {
         const imageUrl = senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image;
         const initials = senderType === "system" ? "CF" : String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
         const avatar = imageUrl
-            ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='${escapeHTML(initials || "CF")}'">`
+            ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials || "CF")}">`
             : escapeHTML(initials || "CF");
         const senderLabel = senderType === "institution" ? "Official institution" : senderType === "admin" ? "Administrator" : senderType === "system" ? "Civic Fix System" : senderType;
         return `<article class="institution-notification official-announcement ${item.is_read ? "read" : "unread"} institution-notification--${escapeHTML(senderType)}"><span class="institution-person-avatar" aria-hidden="true">${avatar}</span><div><strong>${escapeHTML(senderName)}</strong><small class="institution-notification-sender-role">${escapeHTML(senderLabel)}</small><strong class="institution-notification-title">${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div><span class="notification-read-state">${escapeHTML(t(item.is_read ? "read" : "unread"))}</span>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`;
     }).join("");
     target.innerHTML = announcementsHTML + messagesHTML;
+    bindInstitutionNotificationAvatarFallbacks(target);
 }
 
 async function loadInstitutionAnnouncements() {
