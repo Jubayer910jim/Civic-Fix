@@ -2924,7 +2924,7 @@ app.get(
             await connection.beginTransaction();
             await initializeReportStatistics(connection);
             const [[historical]] = await connection.query(
-                "SELECT COUNT(*) AS total_reports FROM report_submission_idempotency WHERE user_id = ?",
+                "SELECT COUNT(DISTINCT report_id) AS total_reports FROM report_submission_idempotency WHERE user_id = ? AND report_id IS NOT NULL",
                 [citizenId]
             );
             const [[live]] = await connection.query(
