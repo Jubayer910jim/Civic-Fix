@@ -110,25 +110,20 @@ function localizeInstitutionName(name) {
     return name || t("institutionFallback");
 }
 
-function setInstitutionAvatar(name) {
+function setInstitutionAvatar(name, logoUrl = null) {
     const avatar = $("accountInitials");
-    const normalized = String(name || "").toLowerCase().replace(/[^a-z]/g, "");
+    if (!avatar) return;
     const initials = String(name || "Civic Fix").split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join("").toUpperCase();
-    const institutionLogos = [
-        { match: value => value.includes("wasa"), url: "https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Dhaka_Water_Supply_and_Sewerage_Authority.svg" },
-        { match: value => value.includes("citycorporation"), url: "https://erevenue.dncc.gov.bd/images/logo_TL_Print.png" },
-        { match: value => value.includes("pollibiddut") || value.includes("pallibidyut") || value.includes("ruralelectrification"), url: "https://www.tbsnews.net/sites/default/files/styles/author/public/organization/logo/bangladesh_rural_electrification_board.jpg" }
-    ];
-    const logo = institutionLogos.find(item => item.match(normalized));
     avatar.textContent = initials || "CF";
     avatar.removeAttribute("aria-label");
-    if (!logo) return;
-    avatar.innerHTML = `<img src="${logo.url}" alt="${escapeHTML(name || "Institution")} logo" loading="lazy">`;
+    if (!logoUrl) return;
+    const image = document.createElement("img");
+    image.src = logoUrl;
+    image.alt = "";
+    image.loading = "lazy";
+    image.onerror = () => { avatar.replaceChildren(document.createTextNode(initials || "CF")); };
+    avatar.replaceChildren(image);
     avatar.setAttribute("aria-label", `${name || "Institution"} logo`);
-    avatar.querySelector("img").addEventListener("error", () => {
-        avatar.textContent = initials || "CF";
-        avatar.removeAttribute("aria-label");
-    }, { once: true });
 }
 
 function applyLanguage() {
@@ -254,6 +249,16 @@ async function loadInstitutionConversations() {
     }
 }
 
+function bindInstitutionNotificationAvatarFallbacks(root) {
+    root?.querySelectorAll("img[data-avatar-fallback]").forEach(image => {
+        image.addEventListener("error", () => {
+            const fallback = image.dataset.avatarFallback || "CF";
+            image.remove();
+            if (image.parentElement) image.parentElement.textContent = fallback;
+        }, { once: true });
+    });
+}
+
 function renderNotifications() {
     const target = $("institutionNotificationList");
     if (!target) return;
@@ -281,8 +286,19 @@ function renderNotifications() {
         const name = message.full_name || message.username || "User";
         return `<article class="institution-notification">${messageAvatar(message)}<div><strong>${escapeHTML(t("notificationFrom"))} ${escapeHTML(name)}</strong><p>${escapeHTML(message.message_text || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(message.created_at))}</time></div><button type="button" class="refresh-button" data-open-institution-chat="${Number(message.other_user_id)}" data-user-name="${escapeHTML(name)}">${escapeHTML(t("openChat"))}</button></article>`;
     }).join("");
-    const announcementsHTML = institutionAnnouncements.map(item => `<article class="institution-notification official-announcement ${item.is_read ? "read" : "unread"}"><span class="institution-person-avatar" aria-hidden="true">CF</span><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div><span class="notification-read-state">${escapeHTML(t(item.is_read ? "read" : "unread"))}</span>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`).join("");
+    const announcementsHTML = institutionAnnouncements.map(item => {
+        const senderType = String(item.sender_type || (item.sender_name ? "admin" : "system")).toLowerCase();
+        const senderName = item.sender_name || "Civic Fix System";
+        const imageUrl = ["admin", "authority", "system"].includes(senderType) ? "" : (senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image);
+        const initials = senderType === "authority" ? "AU" : ["admin", "system"].includes(senderType) ? "CF" : String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+        const avatar = imageUrl
+            ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials || "CF")}">`
+            : escapeHTML(initials || "CF");
+        const senderLabel = senderType === "institution" ? "Official institution" : senderType === "admin" ? "Administrator" : senderType === "authority" ? "Authority" : senderType === "system" ? "Civic Fix System" : senderType;
+        return `<article class="institution-notification official-announcement ${item.is_read ? "read" : "unread"} institution-notification--${escapeHTML(senderType)}"><span class="institution-person-avatar" aria-hidden="true">${avatar}</span><div><strong>${escapeHTML(senderName)}</strong><small class="institution-notification-sender-role">${escapeHTML(senderLabel)}</small><strong class="institution-notification-title">${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div><span class="notification-read-state">${escapeHTML(t(item.is_read ? "read" : "unread"))}</span>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`;
+    }).join("");
     target.innerHTML = announcementsHTML + messagesHTML;
+    bindInstitutionNotificationAvatarFallbacks(target);
 }
 
 async function loadInstitutionAnnouncements() {
@@ -491,7 +507,7 @@ async function initialize() {
         $("accountName").textContent = institutionProfile.full_name || localizeInstitutionName(institutionProfile.institution_name) || t("institutionAccount");
         $("accountEmail").textContent = institutionProfile.email || t("institutionAccount");
         const name = institutionProfile.institution_name || institutionProfile.full_name || "Civic Fix";
-        setInstitutionAvatar(name);
+        setInstitutionAvatar(name, institutionProfile.logo_url);
         await loadReports();
         await loadInstitutionConversations();
         await loadInstitutionAnnouncements();

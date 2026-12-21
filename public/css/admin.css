@@ -2429,3 +2429,42 @@ body.dark-admin .analytics-issue-detail { border-color: var(--cf-border, #34465b
 body.dark-admin .analytics-issue-top-locations span, body.dark-admin .analytics-matrix th:first-child { background: var(--cf-surface, #192637); }
 body.dark-admin .analytics-matrix-cell { border-color: var(--cf-border, #34465b); background: color-mix(in srgb, #13836e calc(var(--matrix-opacity) * 100%), var(--cf-surface, #192637)); color: var(--cf-text, #edf3f8); }
 @media (max-width: 620px) { .analytics-issue-title { align-items: flex-start; flex-direction: column; gap: 3px; } .analytics-issue-stats { gap: 5px 9px; } .analytics-issue-stats .analytics-trend { width: 100%; margin-left: 0; } .analytics-location-trend { grid-template-columns: 1fr auto; } .analytics-location-trend-bar { grid-column: 1 / -1; grid-row: 2; } .analytics-map-heading { align-items: flex-start; flex-direction: column; } }
+
+
+/* Sender identity in the existing admin notification feed. */
+.admin-announcement-item{display:flex;align-items:flex-start;gap:12px}
+.admin-notification-avatar{display:grid;place-items:center;flex:none;width:40px;height:40px;overflow:hidden;border:1px solid var(--cf-border,var(--line));border-radius:12px;background:var(--cf-surface-soft,#edf5f0);color:var(--cf-brand,#147d68);font-size:11px;font-weight:800}
+.admin-notification-avatar img{width:100%;height:100%;object-fit:cover}
+.admin-notification-copy{min-width:0;flex:1}
+.admin-notification-copy header{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px}
+.admin-notification-copy header>small{padding:3px 7px;border:1px solid var(--cf-border,var(--line));border-radius:99px;color:var(--cf-muted,var(--muted));font-size:9px;font-weight:750}
+.admin-notification-title{display:block;margin-top:7px}
+.admin-notification-copy>p{overflow-wrap:anywhere}
+body.dark-admin .admin-notification-avatar{background:#263a36;border-color:#405a50;color:#a7ddc4}
+
+
+.institution-logo-editor{margin:0 0 16px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft,var(--surface))}
+.institution-logo-editor>label{display:block;margin-bottom:7px;color:var(--muted);font-size:10px;font-weight:800}
+.institution-logo-editor>div{display:flex;gap:8px}
+.institution-logo-editor input{min-width:0;flex:1;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);font:inherit;font-size:11px}
+.institution-logo-save{padding:8px 12px;border:1px solid var(--brand,var(--green));border-radius:9px;background:var(--brand,var(--green));color:#fff;font-size:10px;font-weight:800;cursor:pointer}
+.institution-logo-save:disabled{opacity:.6;cursor:wait}
+.institution-logo-editor>small{display:block;margin-top:7px;color:var(--muted);font-size:10px}
+@media(max-width:560px){.institution-logo-editor>div{flex-direction:column}.institution-logo-save{width:100%}}
+body.dark-admin .institution-logo-editor{background:#1e302a;border-color:#3a5147}
+
+/* Branded initials for platform roles; real institution and citizen avatars remain image-backed. */
+.admin-announcement-item--admin .admin-notification-avatar,.admin-announcement-item--system .admin-notification-avatar{background:linear-gradient(145deg,#174d78,#287db0);border-color:#2c79a5;color:#fff}
+.admin-announcement-item--authority .admin-notification-avatar{background:linear-gradient(145deg,#176747,#27966a);border-color:#27845e;color:#fff}
+
+
+/* High-contrast branded sender avatars in dark mode. */
+body.dark-admin .admin-announcement-item--admin .admin-notification-avatar,
+body.dark-admin .admin-announcement-item--system .admin-notification-avatar{
+ background:linear-gradient(145deg,#1769aa,#318ed0)!important;border:2px solid #8bcaff!important;color:#fff!important;
+ box-shadow:0 0 0 2px rgba(83,174,255,.22),0 4px 14px rgba(0,0,0,.35);text-shadow:0 1px 2px rgba(0,0,0,.35)
+}
+body.dark-admin .admin-announcement-item--authority .admin-notification-avatar{
+ background:linear-gradient(145deg,#087b50,#20aa72)!important;border:2px solid #8aefbd!important;color:#fff!important;
+ box-shadow:0 0 0 2px rgba(61,220,145,.2),0 4px 14px rgba(0,0,0,.35);text-shadow:0 1px 2px rgba(0,0,0,.35)
+}
