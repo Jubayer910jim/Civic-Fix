@@ -570,6 +570,143 @@ function getLoggedInUserId(
 
 
 // ==========================================
+// DIRECT MESSAGING API
+// ==========================================
+
+app.get("/api/messages/conversations", requireLogin, async (req, res) => {
+    const currentId = getLoggedInUserId(req);
+    try {
+        const [conversations] = await db.query(
+            `SELECT c.other_user_id, u.full_name, u.username, u.role, u.profile_image,
+                    i.logo_url AS institution_logo, latest.message_text, latest.created_at
+             FROM (
+                 SELECT CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END AS other_user_id,
+                        MAX(message_id) AS latest_message_id
+                 FROM civic_messages
+                 WHERE sender_id = ? OR recipient_id = ?
+                 GROUP BY CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END
+             ) c
+             JOIN civic_messages latest ON latest.message_id = c.latest_message_id
+             JOIN users u ON u.user_id = c.other_user_id AND u.account_status = 'active'
+             LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+             LEFT JOIN institutions i ON i.institution_id = iu.institution_id
+             ORDER BY latest.created_at DESC, latest.message_id DESC`,
+            [currentId, currentId, currentId, currentId]
+        );
+        return res.json({ success: true, conversations });
+    } catch (error) {
+        console.error("Messaging conversations error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load conversations." });
+    }
+});
+
+app.get("/api/messages/users", requireLogin, async (req, res) => {
+    const currentId = getLoggedInUserId(req);
+    const searchTerm = String(req.query.q || "").trim().slice(0, 80);
+    if (searchTerm.length < 2) return res.json({ success: true, users: [] });
+    try {
+        const wildcard = `%${searchTerm}%`;
+        const [users] = await db.query(
+            `SELECT u.user_id, u.full_name, u.username, u.role, u.profile_image,
+                    i.logo_url AS institution_logo
+             FROM users u
+             LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+             LEFT JOIN institutions i ON i.institution_id = iu.institution_id
+             WHERE u.user_id <> ? AND u.account_status = 'active'
+               AND (u.full_name LIKE ? OR u.username LIKE ?)
+             ORDER BY CASE WHEN u.username = ? THEN 0 WHEN u.full_name = ? THEN 1 ELSE 2 END,
+                      u.full_name ASC
+             LIMIT 30`,
+            [currentId, wildcard, wildcard, searchTerm, searchTerm]
+        );
+        return res.json({ success: true, users });
+    } catch (error) {
+        console.error("Messaging user search error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to search users." });
+    }
+});
+
+app.get("/api/messages/conversations/:userId", requireLogin, async (req, res) => {
+    const currentId = getLoggedInUserId(req);
+    const otherId = Number(req.params.userId);
+    if (!Number.isSafeInteger(otherId) || otherId < 1 || otherId === Number(currentId)) {
+        return res.status(400).json({ success: false, message: "Invalid conversation." });
+    }
+    try {
+        const [[otherUser]] = await db.query(
+            "SELECT user_id FROM users WHERE user_id = ? AND account_status = 'active' LIMIT 1",
+            [otherId]
+        );
+        if (!otherUser) return res.status(404).json({ success: false, message: "User not found." });
+        const [messages] = await db.query(
+            `SELECT m.message_id, m.sender_id, m.recipient_id, m.message_text, m.created_at,
+                    u.full_name AS sender_name, u.username AS sender_username, u.role AS sender_role,
+                    u.profile_image AS sender_profile_image, i.logo_url AS sender_institution_logo
+             FROM civic_messages m
+             JOIN users u ON u.user_id = m.sender_id
+             LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+             LEFT JOIN institutions i ON i.institution_id = iu.institution_id
+             WHERE (m.sender_id = ? AND m.recipient_id = ?)
+                OR (m.sender_id = ? AND m.recipient_id = ?)
+             ORDER BY m.message_id ASC LIMIT 1000`,
+            [currentId, otherId, otherId, currentId]
+        );
+        return res.json({ success: true, messages });
+    } catch (error) {
+        console.error("Messaging history error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load messages." });
+    }
+});
+
+app.post("/api/messages/conversations/:userId", requireLogin, async (req, res) => {
+    const senderId = getLoggedInUserId(req);
+    const recipientId = Number(req.params.userId);
+    const messageText = typeof req.body.message === "string" ? req.body.message.trim() : "";
+    if (!Number.isSafeInteger(recipientId) || recipientId < 1 || recipientId === Number(senderId)) {
+        return res.status(400).json({ success: false, message: "Invalid recipient." });
+    }
+    if (!messageText || messageText.length > 2000) {
+        return res.status(400).json({ success: false, message: "Message must contain 1–2000 characters." });
+    }
+    try {
+        const [[recipient]] = await db.query(
+            "SELECT user_id FROM users WHERE user_id = ? AND account_status = 'active' LIMIT 1",
+            [recipientId]
+        );
+        if (!recipient) return res.status(404).json({ success: false, message: "Recipient not found." });
+        const [result] = await db.query(
+            "INSERT INTO civic_messages (sender_id, recipient_id, message_text) VALUES (?, ?, ?)",
+            [senderId, recipientId, messageText]
+        );
+        return res.status(201).json({ success: true, messageId: result.insertId });
+    } catch (error) {
+        console.error("Messaging send error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to send this message." });
+    }
+});
+
+app.delete("/api/messages/conversations/:userId", requireLogin, async (req, res) => {
+    const currentId = getLoggedInUserId(req);
+    const otherId = Number(req.params.userId);
+    if (!Number.isSafeInteger(otherId) || otherId < 1 || otherId === Number(currentId)) {
+        return res.status(400).json({ success: false, message: "Invalid conversation." });
+    }
+    try {
+        const [result] = await db.query(
+            `DELETE FROM civic_messages
+             WHERE (sender_id = ? AND recipient_id = ?)
+                OR (sender_id = ? AND recipient_id = ?)`,
+            [currentId, otherId, otherId, currentId]
+        );
+        return res.json({ success: true, deletedMessages: Number(result.affectedRows || 0) });
+    } catch (error) {
+        console.error("Messaging delete error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to delete this conversation." });
+    }
+});
+
+
+// ==========================================
 // 7. HELPER FUNCTION:
 // DELETE UPLOADED FILES
 // ==========================================
