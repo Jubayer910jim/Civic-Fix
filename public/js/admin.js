@@ -134,7 +134,8 @@ function formatDate(dateValue) {
 
         month: "short",
 
-        year: "numeric"
+        year: "numeric",
+        timeZone: "Asia/Dhaka"
 
     });
 
@@ -1366,7 +1367,7 @@ function renderActivities() {
         const actionTitle = activity.title || (activity.action === "forwarded" ? "Report forwarded" : activity.action === "rejected" ? "Report rejected" : activity.action || "Admin action");
         const created = activity.time || activity.created_at;
         const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-BD";
-        const time = created ? new Date(created).toLocaleString(locale) : "";
+        const time = created ? formatNotificationDateTime(created) : "";
 
         item.innerHTML = `
 
@@ -2025,7 +2026,7 @@ async function refreshAdminConversation(forceScroll = false) {
         const target = document.getElementById("adminChatMessages");
         const nearBottom = target.scrollHeight - target.scrollTop - target.clientHeight < 90;
         const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-GB";
-        target.innerHTML = (data.messages || []).map(message => `<article class="admin-chat-message ${Number(message.sender_id) === adminCurrentUserId ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(new Date(message.created_at).toLocaleString(locale))}</time></article>`).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
+        target.innerHTML = (data.messages || []).map(message => `<article class="admin-chat-message ${Number(message.sender_id) === adminCurrentUserId ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatNotificationDateTime(message.created_at))}</time></article>`).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
         if (forceScroll || nearBottom) target.scrollTop = target.scrollHeight;
     } catch (error) { showToast(error.message || "Unable to load messages.", "error"); }
 }
