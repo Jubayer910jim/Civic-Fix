@@ -1817,12 +1817,12 @@ async function loadAdminNotifications() {
         container.innerHTML = items.map(item => {
             const senderType = String(item.sender_type || (item.sender_name ? "admin" : "system")).toLowerCase();
             const senderName = item.sender_name || "Civic Fix System";
-            const imageUrl = senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image;
-            const initials = senderType === "system" ? "CF" : String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+            const imageUrl = ["admin", "authority", "system"].includes(senderType) ? "" : (senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image);
+            const initials = senderType === "authority" ? "AU" : ["admin", "system"].includes(senderType) ? "CF" : String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
             const avatar = imageUrl
                 ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials || "CF")}">`
                 : escapeHTML(initials || "CF");
-            const roleLabel = senderType === "institution" ? "Official institution" : senderType === "admin" ? "Administrator" : senderType === "system" ? "Civic Fix System" : senderType;
+            const roleLabel = senderType === "institution" ? "Official institution" : senderType === "admin" ? "Administrator" : senderType === "authority" ? "Authority" : senderType === "system" ? "Civic Fix System" : senderType;
             return `<article class="admin-announcement-item ${item.is_read ? "read" : "unread"} admin-announcement-item--${escapeHTML(senderType)}">
                 <span class="admin-notification-avatar" aria-hidden="true">${avatar}</span>
                 <div class="admin-notification-copy"><header><strong>${escapeHTML(senderName)}</strong><small>${escapeHTML(roleLabel)}</small></header>
