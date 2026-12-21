@@ -11,6 +11,8 @@
 // Reports will now come from the MySQL database.
 
 let reports = [];
+let historicalTotalReports = null;
+let historicalTotalReportsLoading = false;
 
 let activities = [];
 
@@ -134,7 +136,8 @@ function formatDate(dateValue) {
 
         month: "short",
 
-        year: "numeric"
+        year: "numeric",
+        timeZone: "Asia/Dhaka"
 
     });
 
@@ -145,7 +148,7 @@ function formatNotificationDateTime(dateValue) {
     const date = new Date(dateValue);
     if (Number.isNaN(date.getTime())) return "";
     const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-BD";
-    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
+    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Dhaka" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" })}`;
 }
 
 
@@ -318,6 +321,9 @@ function convertDatabaseReport(databaseReport) {
 
         longitude: databaseReport.longitude,
         createdAt: databaseReport.created_at,
+        adminForwardDeadline: databaseReport.admin_forward_deadline || null,
+        adminForwardSlaBreached: Number(databaseReport.admin_forward_sla_breached) === 1,
+        awaitingAdminForward: !databaseReport.assignment_id && ["submitted","under_review","pending"].includes(String(databaseReport.status || "").toLowerCase()),
         images: Array.isArray(databaseReport.images) ? databaseReport.images : []
 
     };
@@ -394,13 +400,6 @@ async function loadInstitutions() {
         if (directoryFilter) directoryFilter.innerHTML = '<option value="">All institutions</option>';
         if (announcementInstitution) announcementInstitution.innerHTML = '<option value="">All institution users</option>';
         const fallbackIcons = ["🏙️", "💧", "⚡", "🏢"];
-        const institutionLogo = name => {
-            const value = String(name || "").toLowerCase();
-            if (value.includes("wasa") || value.includes("water supply")) return "https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Dhaka_Water_Supply_and_Sewerage_Authority.svg";
-            if (value.includes("city corporation") || value.includes("corporation") || value.includes("dncc") || value.includes("dscc")) return "https://erevenue.dncc.gov.bd/images/logo_TL_Print.png";
-            if (value.includes("polli") || value.includes("palli") || value.includes("bidyut") || value.includes("biddut")) return "https://www.tbsnews.net/sites/default/files/styles/author/public/organization/logo/bangladesh_rural_electrification_board.jpg";
-            return "";
-        };
         (data.institutions || []).forEach((institution, index) => {
             const option = document.createElement("option");
             option.value = institution.institution_name;
@@ -418,7 +417,7 @@ async function loadInstitutions() {
             const item = document.createElement("div");
             item.className = "institution-item";
             item.dataset.institutionId = String(institution.institution_id);
-            const logoUrl = institutionLogo(institution.institution_name);
+            const logoUrl = institution.logo_url || "";
             const forwardedReports = Array.isArray(institution.forwarded_reports) ? institution.forwarded_reports : [];
             const completedReports = Array.isArray(institution.completed_reports) ? institution.completed_reports : [];
             const forwardedTotal = Math.max(0, Number(institution.reports_forwarded ?? forwardedReports.length) || 0);
@@ -451,6 +450,11 @@ async function loadInstitutions() {
                         <div class="institution-card-title-row"><h3>${escapeHTML(institution.institution_name)}</h3>${accountStatus}</div>
                         ${typeBadge || accountLabel}
                     </div>
+                </div>
+                <div class="institution-logo-editor">
+                    <label for="institution-logo-${Number(institution.institution_id)}">Official logo URL</label>
+                    <div><input id="institution-logo-${Number(institution.institution_id)}" type="url" inputmode="url" placeholder="https://… (official logo)" value="${escapeHTML(logoUrl)}" maxlength="500"><button type="button" class="institution-logo-save" data-save-institution-logo="${Number(institution.institution_id)}">Save logo</button></div>
+                    <small>Use a verified HTTPS image URL. Leave blank to use the initials fallback.</small>
                 </div>
                 <div class="institution-card-stats">
                     <div class="institution-stat forwarded-stat"><span class="institution-stat-icon" aria-hidden="true">↗</span><div><strong>${forwardedTotal.toLocaleString()}</strong><small>Reports forwarded</small></div></div>
@@ -488,6 +492,32 @@ async function loadInstitutions() {
             grid.appendChild(item);
         });
         if (!data.institutions?.length) grid.textContent = "No institutions have been added to the database yet.";
+        grid.querySelectorAll("[data-save-institution-logo]").forEach(button => {
+            button.addEventListener("click", async () => {
+                const institutionId = Number(button.dataset.saveInstitutionLogo);
+                const input = document.getElementById("institution-logo-" + institutionId);
+                const logoUrl = String(input?.value || "").trim();
+                button.disabled = true;
+                const previousText = button.textContent;
+                button.textContent = "Saving…";
+                try {
+                    const response = await fetch("/api/admin/institutions/" + institutionId + "/logo", {
+                        method: "PATCH",
+                        credentials: "same-origin",
+                        headers: { "Content-Type": "application/json", Accept: "application/json" },
+                        body: JSON.stringify({ logo_url: logoUrl })
+                    });
+                    const result = await response.json().catch(() => ({}));
+                    if (!response.ok || !result.success) throw new Error(result.message || "Unable to save institution logo.");
+                    await loadInstitutions();
+                    showToast?.("Institution logo updated.", "success");
+                } catch (error) {
+                    showToast?.(error.message || "Unable to save institution logo.", "error");
+                    button.disabled = false;
+                    button.textContent = previousText;
+                }
+            });
+        });
         updateInstitutionDirectoryCount();
         return true;
     } catch (error) {
@@ -519,7 +549,22 @@ async function loadActivities() {
 
 function updateStatistics() {
 
-    const total = reports.length;
+    const total = historicalTotalReports === null ? reports.length : historicalTotalReports;
+    const totalReportsElement = document.getElementById("totalReports");
+    if (totalReportsElement) totalReportsElement.textContent = Number(total).toLocaleString();
+    if (!historicalTotalReportsLoading) {
+        historicalTotalReportsLoading = true;
+        fetch("/api/admin/stats", { headers: { Accept: "application/json" } })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success && data.stats) {
+                    historicalTotalReports = Number(data.stats.total_reports || 0);
+                    if (totalReportsElement) totalReportsElement.textContent = historicalTotalReports.toLocaleString();
+                }
+            })
+            .catch(error => console.error("Historical report total unavailable:", error))
+            .finally(() => { historicalTotalReportsLoading = false; });
+    }
 
 
     const pending = reports.filter(function (report) {
@@ -531,8 +576,7 @@ function updateStatistics() {
 
     const forwarded = reports.filter(function (report) {
 
-        return report.status === "Forwarded" ||
-               report.status === "In Progress";
+        return report.statusValue === "forwarded";
 
     }).length;
 
@@ -547,7 +591,6 @@ function updateStatistics() {
     }).length;
 
 
-    document.getElementById("totalReports").textContent = total;
 
 
     document.getElementById("pendingReports").textContent = pending;
@@ -651,8 +694,7 @@ function renderReports() {
 
 
         const matchesStatus = selectedStatus === "all" ||
-            report.status === selectedStatus ||
-            (selectedStatus === "Forwarded" && report.status === "In Progress");
+            report.status === selectedStatus;
 
 
         const matchesPriority =
@@ -730,6 +772,8 @@ function renderReports() {
             <td>${escapeHTML(flagText)}</td>
 
             <td>${escapeHTML(report.aiInstitution)}</td>
+
+            <td>${report.awaitingAdminForward ? `<span class="admin-forward-sla ${report.adminForwardSlaBreached ? "breached" : "pending"}">${report.adminForwardSlaBreached ? "SLA BREACHED" : "Due " + escapeHTML(new Date(report.adminForwardDeadline).toLocaleDateString("en-GB", {day:"2-digit",month:"short",year:"numeric"}))}</span>` : '<span class="admin-forward-sla assigned">Forwarded / assigned</span>'}</td>
 
             <td>
                 <span class="status ${getStatusClass(report.status)}">
@@ -1366,7 +1410,7 @@ function renderActivities() {
         const actionTitle = activity.title || (activity.action === "forwarded" ? "Report forwarded" : activity.action === "rejected" ? "Report rejected" : activity.action || "Admin action");
         const created = activity.time || activity.created_at;
         const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-BD";
-        const time = created ? new Date(created).toLocaleString(locale) : "";
+        const time = created ? formatNotificationDateTime(created) : "";
 
         item.innerHTML = `
 
@@ -1604,7 +1648,7 @@ function navigateToAdminSection(targetId) {
     });
     sidebar.classList.remove("open");
     if (targetId === "admin-notifications") loadAdminNotifications();
-    if (targetId === "analytics") window.loadAdminAnalytics?.();
+    if (targetId === "analytics") { window.loadAdminAnalytics?.(); window.refreshAdminAnalyticsMap?.(); }
 }
 
 window.openAdminAnalyticsReport = async reportId => {
@@ -1733,14 +1777,19 @@ function renderAdminAnnouncements() {
         const preview = message.length > 210 ? `${message.slice(0, 210).trimEnd()}…` : message;
         const date = new Date(item.created_at);
         const dateTime = Number.isFinite(date.getTime()) ? date.toISOString() : "";
+        const publisherInitials = String(publisher).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "CF";
+        const publisherAvatar = item.publisher_profile_image
+            ? `<img src="${escapeHTML(item.publisher_profile_image)}" alt="" loading="lazy" data-announcement-avatar-fallback="${escapeHTML(publisherInitials)}">`
+            : escapeHTML(["admin", "system"].includes(String(item.publisher_role || "admin").toLowerCase()) ? "CF" : publisherInitials);
         return `<article class="announcement-card" data-announcement-card="${Number(item.announcement_id)}">
             <div class="announcement-card-topline"><span class="announcement-audience-badge">${escapeHTML(audienceLabel)}</span><span class="announcement-status-badge"><span aria-hidden="true">●</span> Published</span></div>
             <h3>${escapeHTML(item.title || "Civic Fix announcement")}</h3>
             <p class="announcement-card-preview">${escapeHTML(preview)}</p>
-            <div class="announcement-card-byline"><span class="announcement-publisher"><span class="announcement-publisher-avatar" aria-hidden="true">${escapeHTML(String(publisher).trim().slice(0, 1).toUpperCase() || "C")}</span><span><small>Published by</small><strong>${escapeHTML(publisher)}</strong></span></span><time datetime="${escapeHTML(dateTime)}">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>
-            <div class="announcement-card-footer"><span class="announcement-official-label"><span aria-hidden="true">✓</span> Civic Fix official update</span><button type="button" class="announcement-read-more" aria-label="Read full announcement" data-announcement-open="${Number(item.announcement_id)}">Read more <span aria-hidden="true">→</span></button></div>
+            <div class="announcement-card-byline"><span class="announcement-publisher"><span class="announcement-publisher-avatar" aria-hidden="true">${publisherAvatar}</span><span><small>Published by</small><strong>${escapeHTML(publisher)}</strong></span></span><time datetime="${escapeHTML(dateTime)}">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>
+            <div class="announcement-card-footer"><span class="announcement-official-label"><span aria-hidden="true">✓</span> Civic Fix official update</span><button type="button" class="announcement-read-more" aria-label="Read full announcement" data-announcement-open="${Number(item.announcement_id)}">Read announcement <span aria-hidden="true">→</span></button></div>
         </article>`;
     }).join("");
+    container.querySelectorAll("[data-announcement-avatar-fallback]").forEach(image => image.addEventListener("error", () => { image.parentElement.textContent = image.dataset.announcementAvatarFallback || "CF"; }, { once: true }));
 }
 
 function openAnnouncementDetails(announcementId) {
@@ -1751,6 +1800,8 @@ function openAnnouncementDetails(announcementId) {
     document.getElementById("announcementDetailAudience").textContent = getAnnouncementAudience(item);
     document.getElementById("announcementDetailStatus").textContent = "Published";
     document.getElementById("announcementDetailPublisher").textContent = item.publisher_name || item.publisher_username || "Civic Fix Admin";
+    const detailAvatar = document.getElementById("announcementDetailPublisherAvatar");
+    if (detailAvatar) { const name = item.publisher_name || item.publisher_username || "Civic Fix Admin"; const initials = String(name).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "CF"; detailAvatar.innerHTML = item.publisher_profile_image ? `<img src="${escapeHTML(item.publisher_profile_image)}" alt="">` : escapeHTML(["admin", "system"].includes(String(item.publisher_role || "admin").toLowerCase()) ? "CF" : initials); detailAvatar.querySelector("img")?.addEventListener("error", () => { detailAvatar.textContent = initials; }, { once: true }); }
     document.getElementById("announcementDetailDate").textContent = formatNotificationDateTime(item.created_at);
     document.getElementById("announcementDetailContent").textContent = item.message || "";
     if (!dialog.open) dialog.showModal();
@@ -1768,6 +1819,16 @@ document.getElementById("announcementDetailDialog")?.addEventListener("click", e
     if (event.target === event.currentTarget) event.currentTarget.close();
 });
 
+function bindAdminNotificationAvatarFallbacks(root) {
+    root?.querySelectorAll("img[data-avatar-fallback]").forEach(image => {
+        image.addEventListener("error", () => {
+            const fallback = image.dataset.avatarFallback || "CF";
+            image.remove();
+            if (image.parentElement) image.parentElement.textContent = fallback;
+        }, { once: true });
+    });
+}
+
 async function loadAdminNotifications() {
     const container = document.getElementById("adminReceivedNotifications");
     if (!container) return;
@@ -1779,7 +1840,24 @@ async function loadAdminNotifications() {
         setAdminUnreadNotificationCount(data.unreadCount ?? items.filter(item => !item.is_read).length);
         const markAllButton = document.getElementById("markAllAdminNotificationsRead");
         if (markAllButton) markAllButton.hidden = Number(data.unreadCount ?? items.filter(item => !item.is_read).length) === 0;
-        container.innerHTML = items.map(item => `<article class="admin-announcement-item ${item.is_read ? "read" : "unread"}"><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix Admin")}</small><time class="admin-notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time>${item.is_read ? `<span class="admin-notification-read-label">Read</span>` : `<button type="button" class="action-btn" data-admin-notification-read="${Number(item.announcement_id)}">Mark read</button>`}</article>`).join("") || '<p class="empty-state">No notifications for this account.</p>';
+        container.innerHTML = items.map(item => {
+            const senderType = String(item.sender_type || (item.sender_name ? "admin" : "system")).toLowerCase();
+            const senderName = item.sender_name || "Civic Fix System";
+            const imageUrl = ["admin", "authority", "system"].includes(senderType) ? "" : (senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image);
+            const initials = senderType === "authority" ? "AU" : ["admin", "system"].includes(senderType) ? "CF" : String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+            const avatar = imageUrl
+                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials || "CF")}">`
+                : escapeHTML(initials || "CF");
+            const roleLabel = senderType === "institution" ? "Official institution" : senderType === "admin" ? "Administrator" : senderType === "authority" ? "Authority" : senderType === "system" ? "Civic Fix System" : senderType;
+            return `<article class="admin-announcement-item ${item.is_read ? "read" : "unread"} admin-announcement-item--${escapeHTML(senderType)}">
+                <span class="admin-notification-avatar" aria-hidden="true">${avatar}</span>
+                <div class="admin-notification-copy"><header><strong>${escapeHTML(senderName)}</strong><small>${escapeHTML(roleLabel)}</small></header>
+                <strong class="admin-notification-title">${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p>
+                <time class="admin-notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>
+                ${item.is_read ? `<span class="admin-notification-read-label">Read</span>` : `<button type="button" class="action-btn" data-admin-notification-read="${Number(item.announcement_id)}">Mark read</button>`}
+            </article>`;
+        }).join("") || '<p class="empty-state">No notifications for this account.</p>';
+        bindAdminNotificationAvatarFallbacks(container);
     } catch (error) { container.textContent = error.message || "Unable to load notifications."; }
 }
 
@@ -1862,7 +1940,8 @@ function adminAvatarMarkup(user, className = "") {
     const name = displayUserName(user);
     const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "U";
     const image = adminProfileImageURL(user.profile_image);
-    return `<span class="admin-account-avatar ${className}" aria-hidden="true"><span>${escapeHTML(initials)}</span>${image ? `<img src="${escapeHTML(image)}" alt="" loading="lazy">` : ""}</span>`;
+    const trustedImage = String(user.role || user.sender_role || "").toLowerCase() === "institution" ? (user.institution_logo || user.sender_institution_logo || image) : image;
+    return `<span class="admin-account-avatar ${className}" aria-hidden="true"><span>${escapeHTML(initials)}</span>${trustedImage ? `<img src="${escapeHTML(trustedImage)}" alt="" loading="lazy">` : ""}</span>`;
 }
 
 function bindAdminAvatarFallbacks(root) {
@@ -2025,7 +2104,11 @@ async function refreshAdminConversation(forceScroll = false) {
         const target = document.getElementById("adminChatMessages");
         const nearBottom = target.scrollHeight - target.scrollTop - target.clientHeight < 90;
         const locale = localStorage.getItem("civicfix-admin-language") === "bn" ? "bn-BD" : "en-GB";
-        target.innerHTML = (data.messages || []).map(message => `<article class="admin-chat-message ${Number(message.sender_id) === adminCurrentUserId ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(new Date(message.created_at).toLocaleString(locale))}</time></article>`).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
+        target.innerHTML = (data.messages || []).map(message => {
+            const mine = Number(message.sender_id) === adminCurrentUserId;
+            const sender = { full_name: message.sender_name || (mine ? "You" : "User"), role: message.sender_role, profile_image: message.sender_profile_image, institution_logo: message.sender_institution_logo, sender_institution_logo: message.sender_institution_logo };
+            return `<article class="admin-chat-message ${mine ? "mine" : "theirs"}">${adminAvatarMarkup(sender, "admin-message-avatar")}<div class="admin-chat-message-content"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatNotificationDateTime(message.created_at))}</time></div></article>`;
+        }).join("") || '<p class="empty-state">No messages yet. Say hello.</p>';
         if (forceScroll || nearBottom) target.scrollTop = target.scrollHeight;
     } catch (error) { showToast(error.message || "Unable to load messages.", "error"); }
 }
@@ -2330,3 +2413,11 @@ async function initializeDashboard() {
 
 
 initializeDashboard();
+
+
+document.getElementById("clearAnnouncementFilters")?.addEventListener("click", () => {
+    for (const id of ["announcementSearch", "announcementDateFrom", "announcementDateTo"]) document.getElementById(id).value = "";
+    document.getElementById("announcementAudienceFilter").value = "all";
+    document.getElementById("announcementSort").value = "newest";
+    renderAdminAnnouncements();
+});

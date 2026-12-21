@@ -329,7 +329,16 @@ async function buildAnalyticsData(filters, window, options = {}) {
         "SUM(LOWER(r.status) = 'in_progress') AS in_progress, " +
         "SUM(LOWER(r.status) NOT IN ('resolved','closed','rejected')) AS unresolved " +
         assignmentJoin + scope.sql + (scope.sql ? " AND " : " WHERE ") +
-        "r.latitude IS NOT NULL AND r.longitude IS NOT NULL GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2) HAVING COUNT(*) >= 2 ORDER BY total DESC",
+        "r.latitude IS NOT NULL AND r.longitude IS NOT NULL GROUP BY ROUND(r.latitude,2), ROUND(r.longitude,2) ORDER BY total DESC",
+        scope.params
+    ), []);
+    const mapReportsPromise = safe("mapReports", () => db.query(
+        "SELECT r.report_id, CONCAT('CF-',r.report_id) AS tracking_code, r.title, r.category, r.location, " +
+        "r.latitude, r.longitude, r.status, r.created_at " +
+        assignmentJoin + scope.sql + (scope.sql ? " AND " : " WHERE ") +
+        "r.latitude IS NOT NULL AND r.longitude IS NOT NULL " +
+        "AND r.latitude BETWEEN -90 AND 90 AND r.longitude BETWEEN -180 AND 180 " +
+        "ORDER BY r.created_at DESC, r.report_id DESC LIMIT 1000",
         scope.params
     ), []);
     const reviewScope = analyticsReportScope(filters, window);
@@ -353,9 +362,9 @@ async function buildAnalyticsData(filters, window, options = {}) {
         reviewScope.params
     ), [{ total: 0 }]);
     const [statuses, categories, previousCategoryRows, prioritiesByCount, seriesRows, citizenTrendRows,
-        institutionRows, locationRows, latestAiRows, confirmedDuplicateRows, dismissedDuplicateRows] = await Promise.all([
+        institutionRows, locationRows, mapReportRows, latestAiRows, confirmedDuplicateRows, dismissedDuplicateRows] = await Promise.all([
         statusesPromise, categoriesPromise, previousCategoryPromise, prioritiesPromise, seriesPromise, citizenTrendPromise,
-        institutionPromise, locationsPromise, latestAiPromise, confirmedDuplicatesPromise, dismissedDuplicatesPromise
+        institutionPromise, locationsPromise, mapReportsPromise, latestAiPromise, confirmedDuplicatesPromise, dismissedDuplicatesPromise
     ]);
     const topLocationConditions = locationRows.slice(0, 10).map(() => "(ROUND(r.latitude,2) = ? AND ROUND(r.longitude,2) = ?)").join(" OR ");
     const topLocationParams = locationRows.slice(0, 10).flatMap(row => [Number(row.latitude_approx), Number(row.longitude_approx)]);
@@ -517,6 +526,13 @@ async function buildAnalyticsData(filters, window, options = {}) {
         })),
         locations: locationInsights,
         map_locations: locationInsights.slice(0, 250),
+        map_reports: mapReportRows.map(row => ({
+            report_id: Number(row.report_id), tracking_code: row.tracking_code,
+            title: row.title || "Untitled report", category: row.category || "Other",
+            location: row.location || "Location not provided",
+            latitude: Number(row.latitude), longitude: Number(row.longitude),
+            status: row.status || "unknown", created_at: row.created_at
+        })),
         location_categories: locationCategoryRows.map(row => ({
             location_key: `${Number(row.latitude_approx).toFixed(2)}|${Number(row.longitude_approx).toFixed(2)}`,
             category: row.category, total: total(row.total)
@@ -636,6 +652,11 @@ router.get("/reports", async (req, res) => {
         const [reports] = await db.query(
             `SELECT r.report_id, CONCAT('CF-', r.report_id) AS tracking_code, r.title, r.description, r.category,
                     r.location, r.latitude, r.longitude, r.status, r.created_at,
+                    DATE_ADD(r.created_at, INTERVAL 5 DAY) AS admin_forward_deadline,
+                    CASE WHEN a.report_id IS NULL AND LOWER(r.status) IN ('submitted','under_review','pending')
+                              AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) >= 120
+                         THEN 1 ELSE 0 END AS admin_forward_sla_breached,
+                    a.report_id AS assignment_id,
                     r.user_id, u.full_name AS citizen_name, u.username AS citizen_username,
                     a.institution_id, a.priority, i.institution_name,
                     r.category AS category_name, r.location AS location_address,
@@ -692,8 +713,13 @@ router.get("/reports/:reportId", async (req, res) => {
 });
 
 router.get("/stats", async (_req, res) => {
+    let connection;
     try {
-        const [[stats]] = await db.query(
+        await ensureReportStatisticsSchema(db);
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        await initializeReportStatistics(connection);
+        const [[live]] = await connection.query(
             `SELECT COUNT(*) AS total_reports,
                     SUM(status IN ('pending','submitted','under_review')) AS pending_reports,
                     SUM(status IN ('forwarded','in_progress')) AS forwarded_reports,
@@ -701,17 +727,54 @@ router.get("/stats", async (_req, res) => {
                      WHERE is_suspicious = 1 OR is_possible_duplicate = 1) AS flagged_reports
              FROM reports`
         );
+        await connection.commit();
+        // Admin totals represent reports that currently exist. Citizen totals
+        // remain historical through report_submission_idempotency.
+        const stats = { ...live, total_reports: Number(live?.total_reports || 0) };
         res.json({ success: true, stats });
     } catch (error) {
+        if (connection) await connection.rollback().catch(() => {});
         console.error("Admin stats error:", error.message);
         res.status(500).json({ success: false, message: "Unable to load dashboard statistics." });
+    } finally {
+        if (connection) connection.release();
+    }
+});
+
+router.patch("/institutions/:institutionId/logo", async (req, res) => {
+    const institutionId = Number(req.params.institutionId);
+    const rawLogoUrl = String(req.body?.logo_url || "").trim();
+    if (!Number.isSafeInteger(institutionId) || institutionId < 1) {
+        return res.status(400).json({ success: false, message: "Invalid institution." });
+    }
+    if (rawLogoUrl && rawLogoUrl.length > 500) {
+        return res.status(400).json({ success: false, message: "Logo URL is too long." });
+    }
+    if (rawLogoUrl) {
+        try {
+            const parsed = new URL(rawLogoUrl);
+            if (parsed.protocol !== "https:") throw new Error("HTTPS required");
+        } catch {
+            return res.status(400).json({ success: false, message: "Enter a valid HTTPS logo URL." });
+        }
+    }
+    try {
+        const [result] = await db.query(
+            "UPDATE institutions SET logo_url = ? WHERE institution_id = ?",
+            [rawLogoUrl || null, institutionId]
+        );
+        if (!result.affectedRows) return res.status(404).json({ success: false, message: "Institution not found." });
+        return res.json({ success: true, institution_id: institutionId, logo_url: rawLogoUrl || null });
+    } catch (error) {
+        console.error("Update institution logo error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to update institution logo. Apply the sender identity migration first." });
     }
 });
 
 router.get("/institutions", async (_req, res) => {
     try {
         const [institutions] = await db.query(
-            `SELECT i.institution_id, i.institution_name, ua.user_id AS account_user_id,
+            `SELECT i.institution_id, i.institution_name, i.logo_url, ua.user_id AS account_user_id,
                     u.full_name AS account_name, u.username AS account_username,
                     COALESCE(report_counts.reports_forwarded, 0) AS reports_forwarded,
                     COALESCE(report_counts.reports_completed, 0) AS reports_completed
@@ -1372,7 +1435,7 @@ router.get("/activity", async (_req, res) => {
 
 router.get("/announcements", async (_req, res) => {
     try {
-        const [announcements] = await db.query("SELECT a.announcement_id, a.title, a.message, a.audience, a.recipient_user_id, a.created_at, recipient.full_name AS recipient_name, recipient.username AS recipient_username, publisher.full_name AS publisher_name, publisher.username AS publisher_username FROM admin_announcements a LEFT JOIN users recipient ON recipient.user_id = a.recipient_user_id LEFT JOIN users publisher ON publisher.user_id = a.created_by_user_id ORDER BY a.created_at DESC LIMIT 100");
+        const [announcements] = await db.query("SELECT a.announcement_id, a.title, a.message, a.audience, a.recipient_user_id, a.created_at, recipient.full_name AS recipient_name, recipient.username AS recipient_username, publisher.full_name AS publisher_name, publisher.username AS publisher_username, publisher.profile_image AS publisher_profile_image, publisher.role AS publisher_role FROM admin_announcements a INNER JOIN users publisher ON publisher.user_id = a.created_by_user_id AND publisher.role = 'admin' LEFT JOIN users recipient ON recipient.user_id = a.recipient_user_id WHERE a.is_manual = 1 AND TRIM(COALESCE(a.message, '')) <> '' ORDER BY a.created_at DESC LIMIT 100");
         res.json({ success: true, announcements });
     } catch (error) { console.error("Announcements load error:", error.message); res.status(500).json({ success: false, message: "Unable to load announcements." }); }
 });
@@ -1390,7 +1453,7 @@ router.post("/announcements", async (req, res) => {
             if (!recipients.length) return res.status(404).json({ success: false, message: "The selected notification recipient is not active." });
             if (req.body?.recipientRole && String(req.body.recipientRole) !== recipients[0].role) return res.status(400).json({ success: false, message: "Selected recipient does not match the chosen role." });
         }
-        const [result] = await db.query("INSERT INTO admin_announcements (title, message, audience, recipient_user_id, created_by_user_id) VALUES (?, ?, ?, ?, ?)", [title, message, audience, recipientId, userId(req)]);
+        const [result] = await db.query("INSERT INTO admin_announcements (title, message, audience, recipient_user_id, created_by_user_id, is_manual) VALUES (?, ?, ?, ?, ?, 1)", [title, message, audience, recipientId, userId(req)]);
         res.status(201).json({ success: true, announcement: { announcement_id: result.insertId, title, message, audience, recipient_user_id: recipientId, created_at: new Date() } });
     } catch (error) { console.error("Announcement send error:", error.message); res.status(500).json({ success: false, message: "Unable to publish announcement." }); }
 });

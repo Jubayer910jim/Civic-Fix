@@ -140,6 +140,9 @@ app.use(
 // Registration and OTP routes
 app.use("/api/auth", authRoutes);
 
+// Institution operations APIs (role checks are enforced by the router per endpoint).
+app.use("/api/institution/operations", require("./routes/institution-operations"));
+
 // Admin portal APIs are mounted before the legacy admin endpoints below.
 app.use("/api/admin", requireRole("admin"), require("./routes/admin"));
 
@@ -150,10 +153,24 @@ app.get("/api/notifications", requireRole("citizen", "admin", "authority", "inst
         const [notificationResult, countResult] = await Promise.all([
             db.query(
                 `SELECT a.announcement_id, a.title, a.message, a.audience, a.report_id, a.created_at,
-                        u.full_name AS sender_name, r.title AS report_title,
+                        CASE
+                            WHEN u.user_id IS NULL THEN 'system'
+                            WHEN LOWER(u.role) = 'institution' THEN 'institution'
+                            WHEN LOWER(u.role) = 'admin' THEN 'admin'
+                            WHEN LOWER(u.role) = 'authority' THEN 'authority'
+                            ELSE 'citizen'
+                        END AS sender_type,
+                        COALESCE(i.institution_name, u.full_name, 'Civic Fix System') AS sender_name,
+                        u.full_name AS sender_person_name, u.role AS sender_role,
+                        u.profile_image AS sender_profile_image,
+                        i.institution_name AS sender_institution_name,
+                        i.logo_url AS sender_institution_logo,
+                        r.title AS report_title,
                         (rd.announcement_id IS NOT NULL) AS is_read
                  FROM admin_announcements a
                  LEFT JOIN users u ON u.user_id = a.created_by_user_id
+                 LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+                 LEFT JOIN institutions i ON i.institution_id = iu.institution_id
                  LEFT JOIN reports r ON r.report_id = a.report_id
                  LEFT JOIN admin_announcement_reads rd ON rd.announcement_id = a.announcement_id AND rd.user_id = ?
                  WHERE a.audience = 'all' OR a.audience = ? OR (a.audience = 'user' AND a.recipient_user_id = ?)
@@ -1635,14 +1652,41 @@ app.get(
 // INSTITUTION PORTAL
 // ==========================================
 
+app.get("/api/authority/profile", requireRole("authority"), async (req, res) => {
+    try {
+        const userId = getLoggedInUserId(req);
+        const [rows] = await db.query(
+            `SELECT u.user_id, u.full_name, u.username, u.role, u.profile_image,
+                    i.institution_name, i.logo_url AS institution_logo
+             FROM users u
+             LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+             LEFT JOIN institutions i ON i.institution_id = iu.institution_id
+             WHERE u.user_id = ? AND LOWER(u.role) = 'authority' LIMIT 1`,
+            [userId]
+        );
+        if (!rows.length) return res.status(404).json({ success: false, message: "Authority profile not found." });
+        return res.json({ success: true, profile: rows[0] });
+    } catch (error) {
+        console.error("Authority profile load error:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load authority profile." });
+    }
+});
+
 app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) => {
     try {
         const [rows] = await db.query(
             `SELECT r.report_id, CONCAT('CF-', r.report_id) AS tracking_code,
                     r.title, r.status, a.priority, r.created_at, r.updated_at,
+                    a.report_id AS assignment_id, a.assigned_at,
                     COALESCE(i.institution_name, 'Unassigned') AS institution_name,
+                    i.logo_url AS institution_logo,
                     GREATEST(r.updated_at, COALESCE(s.updated_at, r.updated_at)) AS latest_activity_at,
                     s.end_date AS institution_target_end_date,
+                    CASE WHEN a.report_id IS NULL
+                              AND LOWER(r.status) IN ('submitted', 'under_review', 'pending')
+                              AND TIMESTAMPDIFF(HOUR, r.created_at, CURRENT_TIMESTAMP) >= 120
+                         THEN 1 ELSE 0 END AS forwarding_sla_breached,
+                    DATE_ADD(r.created_at, INTERVAL 5 DAY) AS forwarding_deadline_at,
                     CASE WHEN s.end_date < CURRENT_DATE
                               AND r.status NOT IN ('resolved', 'closed', 'rejected')
                          THEN 1 ELSE 0 END AS schedule_overdue
@@ -1655,9 +1699,10 @@ app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) =
              ORDER BY r.created_at ASC LIMIT 1000`
         );
         const [feedback] = await db.query(
-            `SELECT c.comment_id, c.comment_text, c.created_at, r.report_id,
+            `SELECT c.comment_id, c.comment_text, c.comment_image_urls, c.created_at, r.report_id,
                     CONCAT('CF-', r.report_id) AS tracking_code, r.title,
-                    u.full_name AS citizen_name, i.institution_name
+                    u.full_name AS citizen_name, u.profile_image AS citizen_profile_image,
+                    i.institution_name, i.logo_url AS institution_logo
              FROM report_comments c
              JOIN reports r ON r.report_id = c.report_id
              JOIN users u ON u.user_id = c.user_id
@@ -1670,16 +1715,20 @@ app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) =
         const dayCount = value => Math.max(0, Math.floor((today - new Date(value || today).getTime()) / 86400000));
         const cases = rows.map(report => {
             const status = String(report.status || "").toLowerCase();
+            const awaitingAdminForward = !report.assignment_id && ["submitted", "under_review", "pending"].includes(status);
             const targetDays = status === "in_progress" ? 14 : 7;
             const ageDays = dayCount(report.created_at);
             const daysSinceUpdate = dayCount(report.latest_activity_at || report.updated_at || report.created_at);
             const hasInstitutionSchedule = Boolean(report.institution_target_end_date);
-            return { ...report, target_days: targetDays, age_days: ageDays, days_since_update: daysSinceUpdate,
-                is_overdue: Number(report.schedule_overdue) === 1 || (!hasInstitutionSchedule && ageDays > targetDays),
-                is_sla_breached: daysSinceUpdate > targetDays };
+            const forwardingSlaBreached = Number(report.forwarding_sla_breached) === 1;
+            return { ...report, awaiting_admin_forward: awaitingAdminForward,
+                target_days: targetDays, age_days: ageDays, days_since_update: daysSinceUpdate,
+                is_forwarding_sla_breached: forwardingSlaBreached,
+                is_overdue: Number(report.schedule_overdue) === 1 || (!hasInstitutionSchedule && !awaitingAdminForward && ageDays > targetDays),
+                is_sla_breached: forwardingSlaBreached || (!awaitingAdminForward && daysSinceUpdate > targetDays) };
         });
         const institutionMap = new Map();
-        cases.filter(report => report.is_overdue).forEach(report => {
+        cases.filter(report => report.is_overdue || report.is_forwarding_sla_breached).forEach(report => {
             const key = report.institution_name || "Unassigned";
             const value = institutionMap.get(key) || { institution_name: key, overdue_cases: 0, oldest_case_days: 0 };
             value.overdue_cases += 1;
@@ -1688,11 +1737,15 @@ app.get("/api/authority/dashboard", requireRole("authority"), async (req, res) =
         });
         const repeatedDelays = [...institutionMap.values()].filter(item => item.overdue_cases > 1)
             .sort((a, b) => b.overdue_cases - a.overdue_cases || b.oldest_case_days - a.oldest_case_days);
-        return res.json({ success: true, sla_policy: { awaiting_days: 7, in_progress_days: 14 },
+        const forwardingBreaches = cases.filter(report => report.is_forwarding_sla_breached);
+        return res.json({ success: true,
+            sla_policy: { admin_forward_days: 5, awaiting_days: 7, in_progress_days: 14 },
             stats: { overdue_cases: cases.filter(report => report.is_overdue).length,
                 sla_breaches: cases.filter(report => report.is_sla_breached).length,
+                admin_forwarding_breaches: forwardingBreaches.length,
+                awaiting_admin_forward: cases.filter(report => report.awaiting_admin_forward).length,
                 citizen_feedback: feedback.length, repeated_delays: repeatedDelays.length },
-            cases: cases.sort((a, b) => Number(b.is_sla_breached) - Number(a.is_sla_breached) || b.age_days - a.age_days),
+            cases: cases.sort((a, b) => Number(b.is_forwarding_sla_breached) - Number(a.is_forwarding_sla_breached) || Number(b.is_sla_breached) - Number(a.is_sla_breached) || b.age_days - a.age_days),
             feedback, repeated_delays: repeatedDelays });
     } catch (error) {
         console.error("Authority dashboard error:", error.message);
@@ -1783,7 +1836,7 @@ app.post("/api/authority/announcements", requireRole("authority"), async (req, r
 
 async function getInstitutionAccount(userId) {
     const [rows] = await db.query(
-        `SELECT i.institution_id, i.institution_name, u.user_id, u.full_name, u.email
+        `SELECT i.institution_id, i.institution_name, i.logo_url, u.user_id, u.full_name, u.email
          FROM institution_user_accounts m
          JOIN institutions i ON i.institution_id = m.institution_id
          JOIN users u ON u.user_id = m.user_id
@@ -1958,125 +2011,169 @@ app.put("/api/institution/reports/:reportId/schedule", requireRole("institution"
     }
 });
 
-app.post("/api/institution/reports/:reportId/comments", requireRole("institution"), async (req, res) => {
-    const reportId = Number(req.params.reportId);
-    const comment = typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
-    if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
-    if (!comment || comment.length > 1000) return res.status(400).json({ success: false, message: "Write an explanation of up to 1000 characters." });
+app.post(
+    "/api/institution/reports/:reportId/comments",
+    requireRole("institution"),
+    upload.array("images", 3),
+    async (req, res) => {
+        const reportId = Number(req.params.reportId);
+        const comment = typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
+        const files = req.files || [];
+        const storedImages = [];
+        const cloudAssets = [];
+        const reject = (status, message) => {
+            deleteUploadedFiles(files);
+            return res.status(status).json({ success: false, message });
+        };
+        if (!Number.isSafeInteger(reportId) || reportId < 1) return reject(400, "Invalid report.");
+        if ((!comment && !files.length) || comment.length > 1000) return reject(400, "Write an explanation of up to 1000 characters or attach a photo.");
+        if (files.length && !cloudImageStorageConfigured && process.env.NODE_ENV === "production") return reject(503, "Image storage is not configured yet.");
 
-    const connection = await db.getConnection();
-    try {
-        const account = await getInstitutionAccount(getLoggedInUserId(req));
-        if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
-        await connection.beginTransaction();
-        const [assigned] = await connection.query(
-            `SELECT r.report_id, r.user_id, r.title
-             FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id
-             WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE`,
-            [reportId, account.institution_id]
-        );
-        if (!assigned.length) {
-            await connection.rollback();
-            return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
-        }
-        const report = assigned[0];
-        const [result] = await connection.query(
-            "INSERT INTO report_comments (report_id, user_id, comment_text) VALUES (?, ?, ?)",
-            [reportId, getLoggedInUserId(req), comment]
-        );
-        await connection.query(
-            `INSERT INTO report_status_history
-             (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks)
-             VALUES (?, ?, ?, ?, 'institution', 'Institution update', ?)`,
-            [reportId, report.status || "pending", report.status || "pending", getLoggedInUserId(req), comment]
-        );
-        const message = `${account.institution_name} update on “${report.title || `Report CF-${reportId}`}”: ${comment}`;
-        if (report.user_id) {
-            await connection.query(
-                `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
-                 VALUES ('Institution report update', ?, 'user', ?, ?, ?)`,
-                [message, report.user_id, reportId, getLoggedInUserId(req)]
+        const connection = await db.getConnection();
+        try {
+            for (const file of files) {
+                const asset = await uploadLocalImage(file.path, "reports", path.parse(file.filename).name);
+                if (asset) cloudAssets.push(asset.publicId);
+                storedImages.push(asset ? asset.url : "/uploads/reports/" + file.filename);
+            }
+            if (cloudAssets.length) deleteUploadedFiles(files);
+            const account = await getInstitutionAccount(getLoggedInUserId(req));
+            if (!account) {
+                await connection.rollback().catch(() => {});
+                deleteUploadedFiles(files);
+                for (const id of cloudAssets) await destroyImage(id);
+                return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
+            }
+            await connection.beginTransaction();
+            const [assigned] = await connection.query(
+                "SELECT r.report_id, r.user_id, r.title, r.status FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE",
+                [reportId, account.institution_id]
             );
-        }
-        await connection.query(
-            `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
-             VALUES ('Institution report update', ?, 'admin', NULL, ?, ?)`,
-            [message, reportId, getLoggedInUserId(req)]
-        );
-        await connection.commit();
-        return res.status(201).json({ success: true, comment: {
-            comment_id: result.insertId, comment_text: comment,
-            author: req.session.user.full_name || account.institution_name,
-            created_at: new Date().toISOString()
-        }});
-    } catch (error) {
-        await connection.rollback().catch(() => {});
-        console.error("Institution report comment error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to post the report explanation." });
-    } finally {
-        connection.release();
-    }
-});
-
-app.put("/api/institution/reports/:reportId/resolution-note", requireRole("institution"), async (req, res) => {
-    const reportId = Number(req.params.reportId);
-    const resolutionNote = typeof req.body?.resolution_note === "string" ? req.body.resolution_note.trim() : "";
-    if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
-    if (!resolutionNote || resolutionNote.length > 3000) return res.status(400).json({ success: false, message: "Write a resolution note of up to 3000 characters." });
-
-    let connection;
-    try {
-        const account = await getInstitutionAccount(getLoggedInUserId(req));
-        if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
-        connection = await db.getConnection();
-        await connection.beginTransaction();
-        const [assigned] = await connection.query(
-            `SELECT r.report_id, r.user_id, r.title, r.status
-             FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id
-             WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE`,
-            [reportId, account.institution_id]
-        );
-        if (!assigned.length) {
-            await connection.rollback();
-            return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
-        }
-        if (!["resolved", "closed"].includes(String(assigned[0].status || "").toLowerCase())) {
-            await connection.rollback();
-            return res.status(409).json({ success: false, message: "Mark the case resolved before adding its resolution note." });
-        }
-        await connection.query(
-            `INSERT INTO institution_report_resolution_notes
-                (report_id, institution_id, resolution_note, created_by_user_id)
-             VALUES (?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE institution_id = VALUES(institution_id),
-                resolution_note = VALUES(resolution_note), created_by_user_id = VALUES(created_by_user_id)`,
-            [reportId, account.institution_id, resolutionNote, getLoggedInUserId(req)]
-        );
-
-        const report = assigned[0];
-        const message = `${account.institution_name} resolved “${report.title || `Report CF-${reportId}`}”. Resolution: ${resolutionNote}`;
-        if (report.user_id) {
-            await connection.query(
-                `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
-                 VALUES ('Report resolution note', ?, 'user', ?, ?, ?)`,
-                [message, report.user_id, reportId, getLoggedInUserId(req)]
+            if (!assigned.length) {
+                await connection.rollback();
+                deleteUploadedFiles(files);
+                for (const id of cloudAssets) await destroyImage(id);
+                return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
+            }
+            const report = assigned[0];
+            const [result] = await connection.query(
+                "INSERT INTO report_comments (report_id, user_id, comment_text, comment_image_urls) VALUES (?, ?, ?, ?)",
+                [reportId, getLoggedInUserId(req), comment || "Shared progress photos.", storedImages.length ? JSON.stringify(storedImages) : null]
             );
+            await connection.query(
+                "INSERT INTO report_status_history (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks) VALUES (?, ?, ?, ?, 'institution', 'Institution update', ?)",
+                [reportId, report.status || "pending", report.status || "pending", getLoggedInUserId(req), comment || "Shared progress photos."]
+            );
+            const message = account.institution_name + " update on “" + (report.title || ("Report CF-" + reportId)) + "”: " + (comment || "Progress photos added.");
+            if (report.user_id) {
+                await connection.query(
+                    "INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES ('Institution report update', ?, 'user', ?, ?, ?)",
+                    [message, report.user_id, reportId, getLoggedInUserId(req)]
+                );
+            }
+            await connection.query(
+                "INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES ('Institution report update', ?, 'admin', NULL, ?, ?)",
+                [message, reportId, getLoggedInUserId(req)]
+            );
+            await connection.commit();
+            return res.status(201).json({ success: true, message: "Progress update posted.", comment_id: result.insertId });
+        } catch (error) {
+            await connection.rollback().catch(() => {});
+            deleteUploadedFiles(files);
+            for (const id of cloudAssets) await destroyImage(id);
+            console.error("Institution report comment error:", error.message);
+            return res.status(500).json({ success: false, message: "Unable to post the report explanation." });
+        } finally {
+            connection.release();
         }
-        await connection.query(
-            `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
-             VALUES ('Report resolution note', ?, 'admin', NULL, ?, ?)`,
-            [message, reportId, getLoggedInUserId(req)]
-        );
-        await connection.commit();
-        return res.json({ success: true, message: "Resolution note saved and shared with the citizen and admins." });
-    } catch (error) {
-        await connection?.rollback().catch(() => {});
-        console.error("Institution resolution note error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to save the resolution note." });
-    } finally {
-        connection?.release();
     }
-});
+);
+
+app.put(
+    "/api/institution/reports/:reportId/resolution-note",
+    requireRole("institution"),
+    upload.array("images", 3),
+    async (req, res) => {
+        const reportId = Number(req.params.reportId);
+        const resolutionNote = typeof req.body?.resolution_note === "string" ? req.body.resolution_note.trim() : "";
+        const files = req.files || [];
+        const storedImages = [];
+        const cloudAssets = [];
+        const reject = (status, message) => {
+            deleteUploadedFiles(files);
+            return res.status(status).json({ success: false, message });
+        };
+        if (!Number.isSafeInteger(reportId) || reportId < 1) return reject(400, "Invalid report.");
+        if ((!resolutionNote && !files.length) || resolutionNote.length > 3000) return reject(400, "Write a resolution note of up to 3000 characters or attach a photo.");
+        if (files.length && !cloudImageStorageConfigured && process.env.NODE_ENV === "production") return reject(503, "Image storage is not configured yet.");
+
+        let connection;
+        try {
+            for (const file of files) {
+                const asset = await uploadLocalImage(file.path, "reports", path.parse(file.filename).name);
+                if (asset) cloudAssets.push(asset.publicId);
+                storedImages.push(asset ? asset.url : "/uploads/reports/" + file.filename);
+            }
+            if (cloudAssets.length) deleteUploadedFiles(files);
+            const account = await getInstitutionAccount(getLoggedInUserId(req));
+            if (!account) {
+                deleteUploadedFiles(files);
+                for (const id of cloudAssets) await destroyImage(id);
+                return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
+            }
+            connection = await db.getConnection();
+            await connection.beginTransaction();
+            const [assigned] = await connection.query(
+                "SELECT r.report_id, r.user_id, r.title, r.status FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE",
+                [reportId, account.institution_id]
+            );
+            if (!assigned.length) {
+                await connection.rollback();
+                for (const id of cloudAssets) await destroyImage(id);
+                return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
+            }
+            const report = assigned[0];
+            if (!["resolved", "closed"].includes(String(report.status || "").toLowerCase())) {
+                await connection.rollback();
+                for (const id of cloudAssets) await destroyImage(id);
+                return res.status(409).json({ success: false, message: "Mark the case resolved before adding its resolution note." });
+            }
+            await connection.query(
+                "INSERT INTO institution_report_resolution_notes (report_id, institution_id, resolution_note, created_by_user_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE institution_id = VALUES(institution_id), resolution_note = VALUES(resolution_note), created_by_user_id = VALUES(created_by_user_id)",
+                [reportId, account.institution_id, resolutionNote || "Resolution photos attached.", getLoggedInUserId(req)]
+            );
+            await connection.query(
+                "INSERT INTO report_comments (report_id, user_id, comment_text, comment_image_urls) VALUES (?, ?, ?, ?)",
+                [reportId, getLoggedInUserId(req), resolutionNote || "Resolution photos shared by the institution.", storedImages.length ? JSON.stringify(storedImages) : null]
+            );
+            await connection.query(
+                "INSERT INTO report_status_history (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks) VALUES (?, ?, ?, ?, 'institution', 'Resolution note', ?)",
+                [reportId, report.status, report.status, getLoggedInUserId(req), resolutionNote || "Resolution photos added."]
+            );
+            const message = account.institution_name + " resolved “" + (report.title || ("Report CF-" + reportId)) + "”. " + (resolutionNote || "Resolution photos added.");
+            if (report.user_id) {
+                await connection.query(
+                    "INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES ('Report resolution note', ?, 'user', ?, ?, ?)",
+                    [message, report.user_id, reportId, getLoggedInUserId(req)]
+                );
+            }
+            await connection.query(
+                "INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES ('Report resolution note', ?, 'admin', NULL, ?, ?)",
+                [message, reportId, getLoggedInUserId(req)]
+            );
+            await connection.commit();
+            return res.json({ success: true, message: "Resolution note posted to the report comments." });
+        } catch (error) {
+            await connection?.rollback().catch(() => {});
+            deleteUploadedFiles(files);
+            for (const id of cloudAssets) await destroyImage(id);
+            console.error("Institution resolution note error:", error.message);
+            return res.status(500).json({ success: false, message: "Unable to save the resolution note." });
+        } finally {
+            connection?.release();
+        }
+    }
+);
 
 app.patch("/api/institution/reports/:reportId/status", requireRole("institution"), async (req, res) => {
     const reportId = Number(req.params.reportId);
@@ -2484,9 +2581,12 @@ app.get(
                     END AS status,
                     r.created_at,
                     r.updated_at,
+                    hi.institution_name AS handling_institution,
                     rn.resolution_note,
                     i.institution_name AS resolution_institution_name
                 FROM reports r
+                LEFT JOIN admin_report_assignments a ON a.report_id = r.report_id
+                LEFT JOIN institutions hi ON hi.institution_id = a.institution_id
                 LEFT JOIN institution_report_resolution_notes rn ON rn.report_id = r.report_id
                 LEFT JOIN institutions i ON i.institution_id = rn.institution_id
                 WHERE r.user_id = ?
@@ -2567,7 +2667,7 @@ app.get("/api/reports/:reportId/history", async (req, res) => {
     if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
     try {
         const role = String(actor.role || "").toLowerCase();
-        let sql = "SELECT r.report_id FROM reports r WHERE r.report_id = ?";
+        let sql = "SELECT r.report_id, r.status AS current_status FROM reports r WHERE r.report_id = ?";
         const params = [reportId];
         if (role === "citizen") { sql += " AND r.user_id = ?"; params.push(Number(actor.user_id)); }
         else if (role === "institution") { sql += " AND EXISTS (SELECT 1 FROM admin_report_assignments a JOIN institution_user_accounts m ON m.institution_id = a.institution_id WHERE a.report_id = r.report_id AND m.user_id = ?)"; params.push(Number(actor.user_id)); }
@@ -2576,12 +2676,21 @@ app.get("/api/reports/:reportId/history", async (req, res) => {
         if (!allowed.length) return res.status(404).json({ success: false, message: "Report not found." });
         const [history] = await db.query(
             `SELECT h.history_id, h.old_status, h.new_status, h.actor_role, h.action_label,
-                    h.remarks, h.created_at, COALESCE(u.full_name, 'System') AS actor_name
+                    h.remarks, h.created_at, COALESCE(u.full_name, 'System') AS actor_name,
+                    (SELECT c.comment_image_urls
+                     FROM report_comments c
+                     WHERE c.report_id = h.report_id
+                       AND c.user_id = h.actor_user_id
+                       AND c.comment_image_urls IS NOT NULL
+                       AND c.created_at BETWEEN DATE_SUB(h.created_at, INTERVAL 2 MINUTE)
+                                            AND DATE_ADD(h.created_at, INTERVAL 2 MINUTE)
+                     ORDER BY ABS(TIMESTAMPDIFF(SECOND, c.created_at, h.created_at)) ASC, c.comment_id DESC
+                     LIMIT 1) AS comment_image_urls
              FROM report_status_history h LEFT JOIN users u ON u.user_id = h.actor_user_id
              WHERE h.report_id = ? ORDER BY h.created_at ASC, h.history_id ASC`,
             [reportId]
         );
-        return res.json({ success: true, history });
+        return res.json({ success: true, current_status: allowed[0].current_status, history });
     } catch (error) {
         console.error("Report history error:", error.message);
         return res.status(500).json({ success: false, message: "Unable to load report history. Apply the report status-history migration first." });
@@ -2699,6 +2808,11 @@ app.post(
                     "UPDATE report_submission_idempotency SET report_id = ? WHERE user_id = ? AND request_key = ?",
                     [reportId, citizenId, idempotencyKey]
                 );
+            } else {
+                await connection.query(
+                    "INSERT IGNORE INTO report_submission_idempotency (user_id, request_key, report_id) VALUES (?, ?, ?)",
+                    [citizenId, "report-" + reportId, reportId]
+                );
             }
             for (let index = 0; index < uploadedFiles.length; index++) {
                 const file = uploadedFiles[index];
@@ -2800,496 +2914,42 @@ app.delete("/api/citizen/reports/:reportId", requireRole("citizen"), async (req,
 
 app.get(
     "/api/citizen/stats",
-
-    requireRole(
-        "citizen"
-    ),
-
-    async (
-        req,
-        res
-    ) => {
-
-        try {
-
-            const citizenId =
-                getLoggedInUserId(
-                    req
-                );
-
-
-            const sql = `
-
-                SELECT
-
-                    COUNT(*)
-                        AS total_reports,
-
-                    SUM(
-
-                        CASE
-
-                            WHEN status IN (
-
-                                'pending',
-
-                                'in_progress'
-
-                            )
-
-                            THEN 1
-
-                            ELSE 0
-
-                        END
-
-                    )
-                        AS progress_reports,
-
-                    SUM(
-
-                        CASE
-
-                            WHEN status =
-                                'resolved'
-
-                            THEN 1
-
-                            ELSE 0
-
-                        END
-
-                    )
-                        AS resolved_reports
-
-                FROM reports
-
-                WHERE user_id = ?
-
-            `;
-
-
-            const [result] =
-                await db.query(
-                    sql,
-                    [
-                        citizenId
-                    ]
-                );
-
-
-            res.json({
-
-                success: true,
-
-                stats: {
-
-                    total_reports:
-
-                        Number(
-
-                            result[0]
-                                .total_reports ||
-
-                            0
-
-                        ),
-
-
-                    progress_reports:
-
-                        Number(
-
-                            result[0]
-                                .progress_reports ||
-
-                            0
-
-                        ),
-
-
-                    resolved_reports:
-
-                        Number(
-
-                            result[0]
-                                .resolved_reports ||
-
-                            0
-
-                        )
-
-                }
-
-            });
-
-        }
-
-        catch (
-        error
-        ) {
-
-            console.error(
-                "Citizen statistics error:",
-                error.message
-            );
-
-
-            res
-                .status(500)
-                .json({
-
-                    success: false,
-
-                    message:
-                        "Unable to load your dashboard statistics."
-
-                });
-
-        }
-
-    }
-);
-
-
-// ==========================================
-// ==========================================
-// 21A. CITIZEN MAP ADDRESS SEARCH
-// Proxy/cache user-triggered map searches. Photon is a fallback for transient
-// failures from the primary Nominatim endpoint.
-// ==========================================
-
-app.get(
-    "/api/citizen/geocode",
     requireRole("citizen"),
     async (req, res) => {
-        const query = typeof req.query.q === "string"
-            ? req.query.q.trim().replace(/\s+/g, " ")
-            : "";
-        if (query.length < 3 || query.length > 180) {
-            return res.status(400).json({ success: false, message: "Enter a location between 3 and 180 characters." });
-        }
-
-        const cacheKey = query.toLocaleLowerCase();
-        const maxCacheAge = 7 * 24 * 60 * 60 * 1000;
-        const cached = geocodeResultCache.get(cacheKey);
-        if (cached && Date.now() - cached.cachedAt < maxCacheAge) {
-            return res.json({ success: true, place: cached.place, cached: true });
-        }
-
-        let releaseQueue;
-        const previousRequest = geocodeRequestQueue;
-        geocodeRequestQueue = new Promise(resolve => { releaseQueue = resolve; });
-        await previousRequest;
-
+        let connection;
         try {
-            const queuedCache = geocodeResultCache.get(cacheKey);
-            if (queuedCache && Date.now() - queuedCache.cachedAt < maxCacheAge) {
-                return res.json({ success: true, place: queuedCache.place, cached: true });
-            }
-
-            const primaryUrl = process.env.GEOCODER_URL || "https://nominatim.openstreetmap.org/search";
-            const fallbackUrl = process.env.GEOCODER_FALLBACK_URL || "https://photon.komoot.io/api/";
-            const providers = [...new Set([primaryUrl, fallbackUrl])];
-            let place = null;
-            const providerErrors = [];
-
-            for (let providerIndex = 0; providerIndex < providers.length; providerIndex += 1) {
-                const waitMs = Math.max(0, 1100 - (Date.now() - lastGeocodeRequestAt));
-                if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
-                lastGeocodeRequestAt = Date.now();
-
-                try {
-                    const geocoderUrl = new URL(providers[providerIndex]);
-                    geocoderUrl.searchParams.set("limit", "1");
-                    geocoderUrl.searchParams.set("q", query);
-                    if (/photon\.komoot\.io$/i.test(geocoderUrl.hostname)) {
-                        geocoderUrl.searchParams.delete("format");
-                    } else {
-                        geocoderUrl.searchParams.set("format", "jsonv2");
-                    }
-
-                    const response = await fetch(geocoderUrl, {
-                        headers: {
-                            Accept: "application/json",
-                            "User-Agent": "CivicFix/1.0 (citizen service request map)",
-                            ...(process.env.PUBLIC_BASE_URL ? { Referer: process.env.PUBLIC_BASE_URL } : {})
-                        },
-                        signal: AbortSignal.timeout(10000)
-                    });
-                    if (!response.ok) {
-                        providerErrors.push({ host: geocoderUrl.host, error: `HTTP ${response.status}` });
-                        continue;
-                    }
-
-                    const results = await response.json();
-                    let result = Array.isArray(results) ? results[0] : null;
-                    let lat = result?.lat;
-                    let lon = result?.lon;
-                    let name = result?.name;
-                    let displayName = result?.display_name;
-
-                    // Photon returns GeoJSON with [longitude, latitude] coordinates.
-                    if (!result && Array.isArray(results?.features) && results.features.length) {
-                        result = results.features[0];
-                        [lon, lat] = result.geometry?.coordinates || [];
-                        const properties = result.properties || {};
-                        name = properties.name || properties.city || properties.street || "";
-                        displayName = properties.label || [
-                            properties.name, properties.street, properties.city,
-                            properties.state, properties.country
-                        ].filter(Boolean).join(", ");
-                    }
-
-                    if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
-                        place = {
-                            lat: Number(lat),
-                            lon: Number(lon),
-                            name: typeof name === "string" ? name.slice(0, 180) : "",
-                            display_name: typeof displayName === "string" ? displayName.slice(0, 300) : ""
-                        };
-                        break;
-                    }
-
-                    // A valid empty result from the primary provider may still be
-                    // found by the fallback's different OSM index.
-                    providerErrors.push({ host: geocoderUrl.host, error: "No matching result" });
-                } catch (error) {
-                    providerErrors.push({
-                        host: (() => { try { return new URL(providers[providerIndex]).host; } catch { return "unknown provider"; } })(),
-                        error: error.cause?.code || error.cause?.message || error.message
-                    });
+            const citizenId = getLoggedInUserId(req);
+            await ensureReportStatisticsSchema(db);
+            connection = await db.getConnection();
+            await connection.beginTransaction();
+            await initializeReportStatistics(connection);
+            const [[historical]] = await connection.query(
+                "SELECT COUNT(DISTINCT report_id) AS total_reports FROM report_submission_idempotency WHERE user_id = ? AND report_id IS NOT NULL",
+                [citizenId]
+            );
+            const [[live]] = await connection.query(
+                "SELECT SUM(status IN ('pending', 'in_progress')) AS progress_reports, SUM(status = 'resolved') AS resolved_reports FROM reports WHERE user_id = ?",
+                [citizenId]
+            );
+            await connection.commit();
+            return res.json({
+                success: true,
+                stats: {
+                    total_reports: Number(historical?.total_reports || 0),
+                    progress_reports: Number(live?.progress_reports || 0),
+                    resolved_reports: Number(live?.resolved_reports || 0)
                 }
-            }
-
-            if (!place && providerErrors.length) {
-                console.error("Citizen map geocoder providers failed:", providerErrors);
-            }
-
-            if (geocodeResultCache.size >= 1000) {
-                geocodeResultCache.delete(geocodeResultCache.keys().next().value);
-            }
-            geocodeResultCache.set(cacheKey, { place, cachedAt: Date.now() });
-            return res.json({ success: true, place, cached: false });
+            });
         } catch (error) {
-            console.error("Citizen map geocoder error:", error.message);
-            return res.status(502).json({ success: false, message: "Location search is temporarily unavailable." });
+            if (connection) await connection.rollback().catch(() => {});
+            console.error("Citizen statistics error:", error.message);
+            return res.status(500).json({ success: false, message: "Unable to load your dashboard statistics." });
         } finally {
-            releaseQueue();
+            if (connection) connection.release();
         }
     }
 );
 
-app.get("/api/citizen/reverse-geocode", requireRole("citizen"), async (req, res) => {
-    const latitude = Number(req.query.lat);
-    const longitude = Number(req.query.lon);
-    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-        !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-        return res.status(400).json({ success: false, message: "Valid latitude and longitude are required." });
-    }
-
-    // Keep the reverse lookup cache at near GPS precision so adjacent buildings
-    // do not reuse an address looked up from a point several metres away.
-    const cacheKey = `reverse:${latitude.toFixed(6)},${longitude.toFixed(6)}`;
-    const cached = geocodeResultCache.get(cacheKey);
-    if (cached && Date.now() - cached.cachedAt < 30 * 24 * 60 * 60 * 1000) {
-        return res.json({ success: true, address: cached.place, cached: true });
-    }
-
-    let releaseQueue;
-    const previousRequest = geocodeRequestQueue;
-    geocodeRequestQueue = new Promise(resolve => { releaseQueue = resolve; });
-    await previousRequest;
-    try {
-        const primaryUrl = process.env.GEOCODER_REVERSE_URL || process.env.GEOCODER_URL || "https://nominatim.openstreetmap.org/search";
-        const fallbackUrl = process.env.GEOCODER_FALLBACK_URL || "https://photon.komoot.io/api/";
-        for (const baseUrl of [...new Set([primaryUrl, fallbackUrl])]) {
-            const waitMs = Math.max(0, 1100 - (Date.now() - lastGeocodeRequestAt));
-            if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
-            lastGeocodeRequestAt = Date.now();
-            try {
-                const url = new URL(baseUrl);
-                const isPhoton = /photon\.komoot\.io$/i.test(url.hostname);
-                if (isPhoton) {
-                    const basePath = url.pathname.replace(/\/$/, "");
-                    url.pathname = /\/reverse$/i.test(basePath) ? basePath : `${basePath}/reverse`;
-                    url.searchParams.set("lat", String(latitude));
-                    url.searchParams.set("lon", String(longitude));
-                } else {
-                    // GEOCODER_URL is normally Nominatim's /search endpoint. Reverse
-                    // lookups require /reverse; sending lat/lon to /search returns no address.
-                    if (/nominatim\.openstreetmap\.org$/i.test(url.hostname) && /\/search\/?$/i.test(url.pathname)) {
-                        url.pathname = url.pathname.replace(/\/search\/?$/i, "/reverse");
-                    } else if (!/\/reverse\/?$/i.test(url.pathname) && !process.env.GEOCODER_REVERSE_URL) {
-                        continue;
-                    }
-                    url.searchParams.set("lat", String(latitude));
-                    url.searchParams.set("lon", String(longitude));
-                    url.searchParams.set("format", "jsonv2");
-                    url.searchParams.set("zoom", "18");
-                    url.searchParams.set("addressdetails", "1");
-                }
-                const response = await fetch(url, {
-                    headers: { Accept: "application/json", "User-Agent": "CivicFix/1.0 (citizen service request)" },
-                    signal: AbortSignal.timeout(9000)
-                });
-                if (!response.ok) continue;
-                const result = await response.json();
-                let address = "";
-                const parts = result?.address && typeof result.address === "object" ? result.address : null;
-                if (parts) {
-                    const locality = parts.city || parts.town || parts.village || parts.municipality || parts.hamlet;
-                    const orderedParts = [
-                        [parts.house_number, parts.road].filter(Boolean).join(" "),
-                        parts.building,
-                        parts.neighbourhood || parts.quarter,
-                        parts.suburb || parts.residential,
-                        locality,
-                        parts.postcode,
-                        parts.state,
-                        parts.country
-                    ].filter(Boolean);
-                    address = [...new Set(orderedParts)].join(", ");
-                }
-                if (!address && typeof result?.display_name === "string") address = result.display_name;
-                if (!address && result?.features?.[0]?.properties) {
-                    const properties = result.features[0].properties;
-                    address = properties.label || [properties.name, properties.street, properties.city, properties.state, properties.country].filter(Boolean).join(", ");
-                }
-                if (address) {
-                    const value = address.slice(0, 300);
-                    if (geocodeResultCache.size >= 1000) geocodeResultCache.delete(geocodeResultCache.keys().next().value);
-                    geocodeResultCache.set(cacheKey, { place: value, cachedAt: Date.now() });
-                    return res.json({ success: true, address: value, cached: false });
-                }
-            } catch (error) {
-                console.error("Citizen reverse geocoder provider failed:", error.cause?.code || error.message);
-            }
-        }
-        return res.status(502).json({ success: false, message: "Could not find an address for your current location." });
-    } finally {
-        releaseQueue();
-    }
-});
-
-// Direct messages and public profile discovery for signed-in users.
-app.get("/api/messages/users", requireLogin, async (req, res) => {
-    const search = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 80) : "";
-    if (search.length < 2) return res.json({ success: true, users: [] });
-    try {
-        const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
-        const [users] = await db.query(
-            `SELECT user_id, full_name, username, role, profile_image
-             FROM users WHERE user_id <> ? AND account_status = 'active'
-             AND (full_name LIKE ? OR username LIKE ?)
-             ORDER BY full_name ASC LIMIT 20`,
-            [getLoggedInUserId(req), pattern, pattern]
-        );
-        return res.json({ success: true, users });
-    } catch (error) {
-        console.error("Message user search error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to search users." });
-    }
-});
-
-app.get("/api/users/:userId/profile", requireLogin, async (req, res) => {
-    const userId = Number(req.params.userId);
-    if (!Number.isSafeInteger(userId) || userId < 1) return res.status(400).json({ success: false, message: "Invalid user." });
-    try {
-        const [users] = await db.query(
-            `SELECT user_id, full_name, username, role, city, profile_image
-             FROM users WHERE user_id = ? AND account_status = 'active' LIMIT 1`, [userId]
-        );
-        if (!users.length) return res.status(404).json({ success: false, message: "User not found." });
-        await ensureCitizenPointAwards(db);
-        const [stats] = await db.query("SELECT COUNT(*) AS report_count FROM reports WHERE user_id = ?", [userId]);
-        const [reports] = await db.query(
-            `SELECT report_id, title, category, location, status, created_at
-             FROM reports WHERE user_id = ? ORDER BY created_at DESC LIMIT 20`, [userId]
-        );
-        const [pointRows] = await db.query("SELECT COALESCE(SUM(points), 0) AS points FROM citizen_point_awards WHERE user_id = ?", [userId]);
-        return res.json({ success: true, profile: { ...users[0], report_count: Number(stats[0]?.report_count || 0), points: Number(pointRows[0]?.points || 0), reports } });
-    } catch (error) {
-        console.error("Public profile error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to load this profile." });
-    }
-});
-
-app.get("/api/messages/conversations", requireLogin, async (req, res) => {
-    const userId = getLoggedInUserId(req);
-    try {
-        const [rows] = await db.query(
-            `SELECT m.message_id, m.sender_id, m.recipient_id, m.message_text, m.created_at,
-                    CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END AS other_user_id,
-                    CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END AS user_id,
-                    u.full_name, u.username, u.role, u.profile_image
-             FROM civic_messages m
-             JOIN users u ON u.user_id = CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END
-             WHERE (m.sender_id = ? OR m.recipient_id = ?) AND u.account_status = 'active'
-             ORDER BY m.message_id DESC LIMIT 500`,
-            [userId, userId, userId, userId, userId]
-        );
-        const latest = new Map();
-        for (const row of rows) if (!latest.has(Number(row.other_user_id))) latest.set(Number(row.other_user_id), row);
-        return res.json({ success: true, conversations: [...latest.values()] });
-    } catch (error) {
-        console.error("Conversation list error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to load conversations." });
-    }
-});
-
-app.get("/api/messages/conversations/:userId", requireLogin, async (req, res) => {
-    const userId = getLoggedInUserId(req);
-    const otherId = Number(req.params.userId);
-    if (!Number.isSafeInteger(otherId) || otherId < 1 || otherId === Number(userId)) return res.status(400).json({ success: false, message: "Invalid conversation." });
-    try {
-        const [users] = await db.query("SELECT user_id FROM users WHERE user_id = ? AND account_status = 'active' LIMIT 1", [otherId]);
-        if (!users.length) return res.status(404).json({ success: false, message: "User not found." });
-        const [messages] = await db.query(
-            `SELECT message_id, sender_id, recipient_id, message_text, created_at FROM civic_messages
-             WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
-             ORDER BY message_id DESC LIMIT 100`, [userId, otherId, otherId, userId]
-        );
-        return res.json({ success: true, messages: messages.reverse() });
-    } catch (error) {
-        console.error("Message history error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to load messages." });
-    }
-});
-
-app.post("/api/messages/conversations/:userId", requireLogin, async (req, res) => {
-    const senderId = getLoggedInUserId(req);
-    const recipientId = Number(req.params.userId);
-    const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
-    if (!Number.isSafeInteger(recipientId) || recipientId < 1 || recipientId === Number(senderId)) return res.status(400).json({ success: false, message: "Invalid recipient." });
-    if (!message || message.length > 2000) return res.status(400).json({ success: false, message: "Messages must contain 1–2000 characters." });
-    try {
-        const [users] = await db.query("SELECT user_id FROM users WHERE user_id = ? AND account_status = 'active' LIMIT 1", [recipientId]);
-        if (!users.length) return res.status(404).json({ success: false, message: "User not found." });
-        const [result] = await db.query("INSERT INTO civic_messages (sender_id, recipient_id, message_text) VALUES (?, ?, ?)", [senderId, recipientId, message]);
-        const [rows] = await db.query("SELECT message_id, sender_id, recipient_id, message_text, created_at FROM civic_messages WHERE message_id = ?", [result.insertId]);
-        return res.status(201).json({ success: true, message: rows[0] });
-    } catch (error) {
-        console.error("Send message error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to send this message." });
-    }
-});
-
-app.delete("/api/messages/conversations/:userId", requireLogin, async (req, res) => {
-    const userId = Number(getLoggedInUserId(req));
-    const otherId = Number(req.params.userId);
-    if (!Number.isSafeInteger(otherId) || otherId < 1 || otherId === userId) return res.status(400).json({ success: false, message: "Invalid conversation." });
-    try {
-        const [result] = await db.query(
-            "DELETE FROM civic_messages WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)",
-            [userId, otherId, otherId, userId]
-        );
-        return res.json({ success: true, deleted: result.affectedRows });
-    } catch (error) {
-        console.error("Conversation deletion error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to delete this conversation." });
-    }
-});
 
 // 22. LOCAL CITIZEN NEWSFEED
 // Uses browser-provided coordinates only for this request; there is no background tracking.
@@ -3392,9 +3052,19 @@ app.get(
             const [reports] = await db.query("SELECT report_id FROM reports WHERE report_id = ? LIMIT 1", [reportId]);
             if (!reports.length) return res.status(404).json({ success: false, message: "Report not found." });
             const [comments] = await db.query(`
-                SELECT c.comment_id, c.comment_text, c.created_at, u.full_name AS author
+                SELECT c.comment_id, c.comment_text, c.comment_image_urls, c.created_at,
+                       u.full_name AS author, u.role AS sender_role,
+                       u.profile_image AS sender_profile_image,
+                       CASE WHEN LOWER(u.role) = 'institution' THEN 'institution'
+                            WHEN LOWER(u.role) = 'admin' THEN 'admin'
+                            WHEN LOWER(u.role) = 'authority' THEN 'authority'
+                            ELSE 'citizen' END AS sender_type,
+                       i.institution_name AS sender_institution_name,
+                       i.logo_url AS sender_institution_logo
                 FROM report_comments c
                 INNER JOIN users u ON u.user_id = c.user_id
+                LEFT JOIN institution_user_accounts iu ON iu.user_id = u.user_id
+                LEFT JOIN institutions i ON i.institution_id = iu.institution_id
                 WHERE c.report_id = ?
                 ORDER BY c.created_at ASC, c.comment_id ASC
             `, [reportId]);
@@ -3425,15 +3095,17 @@ app.post(
                 "INSERT INTO report_comments (report_id, user_id, comment_text) VALUES (?, ?, ?)",
                 [reportId, getLoggedInUserId(req), comment]
             );
-            return res.status(201).json({
-                success: true,
-                comment: {
-                    comment_id: result.insertId,
-                    comment_text: comment,
-                    author: req.session.user.full_name || "Citizen",
-                    created_at: new Date().toISOString()
-                }
-            });
+            const [[savedComment]] = await db.query(
+                `SELECT c.comment_id, c.comment_text, c.created_at,
+                        u.user_id AS author_user_id, u.full_name AS author, u.username AS author_username,
+                        u.role AS author_role, u.profile_image AS author_profile_image,
+                        'citizen' AS sender_type, COALESCE(NULLIF(u.full_name, ''), u.username, 'Citizen') AS sender_name,
+                        NULL AS sender_institution_name, NULL AS sender_institution_logo
+                 FROM report_comments c JOIN users u ON u.user_id = c.user_id
+                 WHERE c.comment_id = ? LIMIT 1`,
+                [result.insertId]
+            );
+            return res.status(201).json({ success: true, comment: savedComment });
         } catch (error) {
             console.error("Citizen comment submission error:", error.message);
             return res.status(500).json({ success: false, message: "Unable to post this comment." });

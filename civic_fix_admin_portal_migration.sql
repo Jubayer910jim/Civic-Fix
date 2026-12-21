@@ -89,12 +89,39 @@ CREATE TABLE IF NOT EXISTS admin_announcements (
     audience ENUM('all', 'citizen', 'institution', 'authority', 'admin', 'user') NOT NULL,
     recipient_user_id INT UNSIGNED NULL,
     report_id INT UNSIGNED NULL,
+    is_manual TINYINT(1) NOT NULL DEFAULT 0,
     created_by_user_id INT UNSIGNED NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (announcement_id),
     KEY idx_admin_announcements_audience (audience, created_at),
     KEY idx_admin_announcements_recipient (recipient_user_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Add the explicit manual-announcement marker to databases created before this migration update.
+SET @has_manual_announcement_flag = (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'admin_announcements'
+      AND COLUMN_NAME = 'is_manual'
+);
+SET @add_manual_announcement_flag_sql = IF(
+    @has_manual_announcement_flag = 0,
+    'ALTER TABLE admin_announcements ADD COLUMN is_manual TINYINT(1) NOT NULL DEFAULT 0 AFTER report_id',
+    'SELECT 1'
+);
+PREPARE add_manual_announcement_flag_stmt FROM @add_manual_announcement_flag_sql;
+EXECUTE add_manual_announcement_flag_stmt;
+DEALLOCATE PREPARE add_manual_announcement_flag_stmt;
+
+-- Preserve the one verified, manually published announcement from the existing live feed.
+UPDATE admin_announcements
+SET is_manual = 1
+WHERE announcement_id = 28
+  AND title = 'stay Tuned for updates'
+  AND message = 'Coming soon'
+  AND audience = 'all'
+  AND report_id IS NULL;
 
 ALTER TABLE admin_announcements MODIFY COLUMN audience ENUM('all', 'citizen', 'institution', 'authority', 'admin', 'user') NOT NULL;
 

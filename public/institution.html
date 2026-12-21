@@ -9,8 +9,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/institution.css">
+    <link rel="stylesheet" href="css/institution.css?v=report-update-photos-20261221">
     <link rel="stylesheet" href="css/design-tokens.css">
+    <link rel="stylesheet" href="css/interaction-cursors.css?v=20261221">
 </head>
 <body>
     <div class="institution-shell">
@@ -62,7 +63,7 @@
                     <div class="section-heading"><div><span class="eyebrow" data-i18n="yourQueue">YOUR QUEUE</span><h2 data-i18n="assignedReports">Assigned reports</h2><p data-i18n="queueDescription">Open a report to review details and update its progress.</p></div><button type="button" id="refreshButton" class="refresh-button"><span aria-hidden="true">↻</span><span data-i18n="refresh">Refresh</span></button></div>
                     <div class="report-toolbar">
                         <label class="search-field"><span aria-hidden="true">⌕</span><input id="reportSearch" type="search" placeholder="Search reports, categories or locations" data-i18n-placeholder="searchPlaceholder" autocomplete="off"></label>
-                        <label class="filter-field"><span class="visually-hidden" data-i18n="filterStatus">Filter by status</span><select id="statusFilter"><option value="all" data-i18n="allStatuses">All statuses</option><option value="pending" data-i18n="awaitingAction">Awaiting action</option><option value="in_progress" data-i18n="inProgress">In progress</option><option value="resolved" data-i18n="resolved">Resolved</option></select></label>
+                        <label class="filter-field"><span class="visually-hidden" data-i18n="filterStatus">Filter by status</span><select id="statusFilter"><option value="all" data-i18n="allStatuses">All statuses</option><option value="pending" data-i18n="awaitingAction">Awaiting action</option><option value="in_progress" data-i18n="inProgress">In progress</option><option value="resolved" data-i18n="resolved">Resolved</option><option value="overdue" data-i18n="overdueWork">Overdue work</option></select></label>
                     </div>
                     <div id="reportList" class="report-list" aria-live="polite"><div class="loading-state"><span class="spinner"></span><span data-i18n="loadingReports">Loading assigned reports…</span></div></div>
                 </section>
@@ -114,6 +115,6 @@
         </main>
     </div>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-    <script src="js/institution.js?v=institution-workspace-refresh-20261206" defer></script>
+    <script src="js/institution.js?v=report-update-photos-20261221" defer></script>
 </body>
 </html>

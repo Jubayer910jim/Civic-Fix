@@ -14,8 +14,9 @@
 
     <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="css/admin.css?v=admin-issue-hotspots-20261214">
+    <link rel="stylesheet" href="css/admin.css?v=admin-soft-light-theme-20261221">
     <link rel="stylesheet" href="css/design-tokens.css">
+    <link rel="stylesheet" href="css/interaction-cursors.css?v=20261221">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 </head>
 
@@ -405,6 +406,7 @@
                                     <th>AI Confidence</th>
                                     <th>AI Flag</th>
                                     <th>AI Institution</th>
+                                    <th>Forward by (5 days)</th>
                                     <th>Status</th>
                                     <th>Action</th>
                                 </tr>
@@ -424,51 +426,81 @@
 
             </section>
 
-            <section class="page-section analytics-section" id="analytics" hidden>
-                <div class="section-title analytics-page-heading">
-                    <div><span class="analytics-eyebrow">CIVIC FIX · DATA INTELLIGENCE</span><h1>Analytics &amp; Insights</h1><p>Understand complaint demand, citizen participation, institutional delivery, and review quality.</p></div>
-                    <div class="analytics-header-actions"><span id="analyticsUpdatedAt" class="analytics-updated">Loading data…</span><button type="button" class="action-btn" id="analyticsRefresh">↻ Refresh</button></div>
-                </div>
-                <form class="analytics-filter-panel" id="analyticsFilters">
-                    <label>Date range<select name="range"><option value="30d">Last 30 days</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="90d">Last 90 days</option><option value="year">This year</option><option value="all">All time</option><option value="custom">Custom dates</option></select></label>
-                    <label class="analytics-custom-date" hidden>Start date<input name="startDate" type="date"></label>
-                    <label class="analytics-custom-date" hidden>End date<input name="endDate" type="date"></label>
-                    <label>Category<select name="category"><option value="">All categories</option></select></label>
-                    <label>Approximate area<select name="location"><option value="">All areas</option></select></label>
-                    <label>Institution<select name="institution"><option value="">All institutions</option></select></label>
-                    <label>Status<select name="status"><option value="">All statuses</option><option value="pending">Pending</option><option value="submitted">Submitted</option><option value="under_review">Under review</option><option value="forwarded">Forwarded</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option><option value="reopened">Reopened</option><option value="on_hold">On hold</option><option value="rejected">Rejected</option><option value="closed">Closed</option></select></label>
-                    <label>Priority<select name="priority"><option value="">All priorities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
-                    <label>Chart interval<select name="granularity"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
-                    <label class="analytics-location-search">Search location text<input name="locationSearch" type="search" maxlength="80" placeholder="Find matching reports"></label>
-                    <div class="analytics-filter-actions"><button class="action-btn" type="submit">Apply filters</button><button class="analytics-reset-btn" type="reset">Reset</button></div>
-                </form>
-                <div class="analytics-error" id="analyticsError" role="alert" hidden></div>
-                <div class="analytics-metric-grid" id="analyticsMetrics" aria-live="polite"></div>
-                <div class="analytics-grid analytics-grid-primary">
-                    <article class="analytics-card analytics-chart-card"><div class="analytics-card-heading"><div><h2>Complaint demand &amp; resolution</h2><p>Submissions and resolutions by selected interval</p></div><span class="analytics-legend"><i></i> Submitted <i class="resolved-key"></i> Resolved</span></div><div id="analyticsTrend" class="analytics-chart" role="img" aria-label="Complaint trend"></div></article>
-                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Current status mix</h2><p>Filtered report status distribution</p></div></div><div id="analyticsStatuses" class="analytics-status-chart"></div></article>
-                </div>
-                <div class="analytics-grid analytics-grid-secondary">
-                    <article class="analytics-card analytics-issues-card"><div class="analytics-card-heading"><div><h2>Most Reported Issues</h2><p>Ranked actual categories with volume, outcomes, and prior-period change</p></div><div class="analytics-complaint-controls"><select id="analyticsIssueLimit" aria-label="Choose issue ranking length"><option value="5">Top 5</option><option value="10" selected>Top 10</option><option value="all">All categories</option></select><button type="button" class="analytics-export" data-export="issues">Export issues CSV</button></div></div><div id="analyticsCategories" class="analytics-issue-rankings"></div><div id="analyticsIssueDetail" class="analytics-issue-detail" hidden></div></article>
-                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Priority &amp; case age</h2><p>Unresolved workload and aging</p></div></div><div id="analyticsPriorities" class="analytics-priority-list"></div><div class="analytics-divider"></div><div id="analyticsAging" class="analytics-bars compact-bars"></div></article>
-                </div>
-                <article class="analytics-card analytics-institutions-card"><div class="analytics-card-heading"><div><h2>Institution service delivery</h2><p>Assigned workload, outcomes, average resolution, and schedule breaches where schedule data exists.</p></div><button type="button" class="analytics-export" data-export="institutions">Export CSV</button></div><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>Institution</th><th>Assigned</th><th>Resolved</th><th>Open</th><th>Resolution rate</th><th>Avg. hours</th><th>Overdue</th></tr></thead><tbody id="analyticsInstitutionRows"></tbody></table></div></article>
-                <div class="analytics-grid analytics-grid-secondary">
-                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Citizen participation</h2><p>Registration and repeat reporting in this period</p></div></div><div id="analyticsCitizens" class="analytics-insight-cards"></div><div id="analyticsCitizenTrend" class="analytics-mini-trend"></div></article>
-                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Resolution &amp; service levels</h2><p>Elapsed time is estimated from report submission to the current updated_at timestamp.</p></div></div><div id="analyticsResolution" class="analytics-insight-cards"></div><p class="analytics-note" id="analyticsScheduleNote"></p></article>
-                </div>
-                <div class="analytics-grid analytics-grid-secondary">
-                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Review integrity</h2><p>AI suggestions and recorded duplicate decisions</p></div></div><div id="analyticsIntegrity" class="analytics-insight-cards"></div><p class="analytics-note">AI flags are advisory and are not confirmed outcomes unless a human review decision is recorded.</p></article>
-                    <article class="analytics-card analytics-location-card"><div class="analytics-card-heading"><div><h2>Most Reported Locations</h2><p>GPS is rounded to a coarse area grid, and an area is listed only when at least two reports share it.</p></div><div class="analytics-complaint-controls"><select id="analyticsLocationLimit" aria-label="Choose location ranking length"><option value="5">Top 5</option><option value="10" selected>Top 10</option><option value="all">All locations</option></select><button type="button" class="analytics-export" data-export="locations">Export locations CSV</button></div></div><div id="analyticsLocationRankings" class="analytics-location-rankings"></div><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>Rank</th><th>Approximate area</th><th>Reports</th><th>Most common issue</th><th>Resolved</th><th>Pending</th><th>In progress</th><th>Resolution rate</th><th>Trend</th></tr></thead><tbody id="analyticsLocationRows"></tbody></table></div><p class="analytics-note">This project stores a free-text location and GPS coordinates, not structured division, district, upazila, thana, or ward fields. Search filters records by the stored location text, but the dashboard never displays that text or a citizen’s exact coordinates.</p></article>
-                </div>
-                <div class="analytics-grid analytics-grid-secondary">
-                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Issue vs Location</h2><p>Complaint counts for the leading categories across the leading approximate areas. Select a cell to filter the complaint list.</p></div><div class="analytics-complaint-controls"><button type="button" class="analytics-export" data-export="matrix">Export matrix CSV</button><button type="button" class="analytics-export" data-export="hotspots">Export hotspot CSV</button></div></div><div class="analytics-table-wrap"><table class="analytics-table analytics-matrix"><thead id="analyticsMatrixHead"></thead><tbody id="analyticsMatrixRows"></tbody></table></div><div class="analytics-map-wrap"><div class="analytics-map-heading"><strong>Complaint hotspot map</strong><span>Heat intensity and bubble size reflect report count · click a bubble for breakdown</span></div><div id="analyticsMap" class="analytics-map"></div><div id="analyticsLocationEmpty" class="analytics-empty" hidden>No repeated complaint clusters with coordinates are available for these filters.</div></div><p class="analytics-note" id="analyticsGeoNote"></p></article>
-                    <article class="analytics-card"><div class="analytics-card-heading"><div><h2>Location trend vs previous period</h2><p>Volume change for each approximate hotspot, compared with the equivalent preceding dates</p></div></div><div id="analyticsLocationTrends" class="analytics-bars"></div><div class="analytics-empty" id="analyticsNoStructuredAreas">Division, district, and ward comparisons are unavailable because those fields are not stored in the current reports schema.</div></article>
-                </div>
-                <article class="analytics-card analytics-ai-card"><div class="analytics-card-heading"><div><h2>AI executive observations</h2><p>Optional summary of aggregate metrics only. No citizen names, report descriptions, or exact locations are sent.</p></div><button type="button" class="action-btn" id="analyticsAiButton">Generate observations</button></div><div id="analyticsAiOutput" class="analytics-ai-output" aria-live="polite">Use the button to request evidence-based observations for the current filters.</div></article>
-                <article class="analytics-card analytics-complaints-card"><div class="analytics-card-heading"><div><h2>Filtered complaints</h2><p id="analyticsComplaintCount">Current report records matching your filters</p></div><div class="analytics-complaint-controls"><input type="search" name="analyticsSearch" id="analyticsSearch" placeholder="Search ID, title, category" aria-label="Search analytics complaints"><select id="analyticsSort" aria-label="Sort complaints"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="priority">Priority</option><option value="resolution">Resolution time</option><option value="status">Status</option></select><button type="button" class="analytics-export" data-export="complaints">Export CSV</button></div></div><div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>Report</th><th>Issue</th><th>Category</th><th>Institution</th><th>Submitted</th><th>Status</th><th>Priority</th><th>Resolution hours</th></tr></thead><tbody id="analyticsComplaintRows"></tbody></table></div><div class="analytics-pagination"><button type="button" id="analyticsPrevious">Previous</button><span id="analyticsPageLabel">Page 1</span><button type="button" id="analyticsNext">Next</button></div><p class="analytics-note">CSV exports include up to 20,000 filtered complaint rows. Resolution hours are approximate because the current schema does not record a dedicated resolution timestamp.</p></article>
-            </section>
+            <section class="page-section analytics-section analytics-v2" id="analytics" hidden>
+    <header class="analytics-v2-header">
+        <div>
+            <span class="analytics-v2-kicker">CIVIC FIX / ADMIN</span>
+            <h1>Analytics &amp; Insights</h1>
+            <p>Understand the issues citizens report, see where help is needed, and track progress.</p>
+        </div>
+        <div class="analytics-v2-header-tools">
+            <span id="analyticsUpdatedAt" class="analytics-v2-updated" aria-live="polite">Loading analytics…</span>
+            <button type="button" id="analyticsRefresh" class="analytics-v2-refresh"><span aria-hidden="true">↻</span> Refresh</button>
+        </div>
+    </header>
 
+    <form id="analyticsFilters" class="analytics-v2-filters">
+        <div class="analytics-v2-filter-heading">
+            <div><strong>Filter your view</strong><span>Choose a period, issue type or area.</span></div>
+            <button type="reset" class="analytics-v2-clear">Clear filters</button>
+        </div>
+        <div class="analytics-v2-filter-fields">
+            <label>Date range<select name="range">
+                <option value="30d">Last 30 days</option><option value="today">Today</option>
+                <option value="7d">Last 7 days</option><option value="90d">Last 90 days</option>
+                <option value="year">This year</option><option value="all">All time</option>
+                <option value="custom">Custom dates</option>
+            </select></label>
+            <label>Issue type<select name="category"><option value="">All issue types</option></select></label>
+            <label>Area<select name="location"><option value="">All areas</option></select></label>
+            <div class="analytics-v2-custom-date" hidden><label>From<input name="startDate" type="date"></label><label>To<input name="endDate" type="date"></label></div>
+            <button type="submit" class="analytics-v2-apply">Apply filters</button>
+        </div>
+    </form>
+
+    <div id="analyticsError" class="analytics-v2-error" role="alert" hidden></div>
+    <section class="analytics-v2-metrics" id="analyticsMetrics" aria-live="polite" aria-label="Complaint summary"></section>
+
+    <div class="analytics-v2-section-heading"><div><h2>Community insights</h2><p>Explore the most common problems and the areas reporting them.</p></div></div>
+    <div class="analytics-v2-main-grid">
+        <article class="analytics-v2-card">
+            <div class="analytics-v2-card-heading"><div><h3>Most reported issues</h3><p>Select an issue to filter the dashboard.</p></div><span class="analytics-v2-card-icon">▤</span></div>
+            <div id="analyticsCategories" class="analytics-v2-ranking-list"></div>
+        </article>
+        <article class="analytics-v2-card analytics-v2-location-card">
+            <div class="analytics-v2-card-heading"><div><h3>Location hotspots</h3><p>Approximate areas with repeated reports.</p></div><span class="analytics-v2-card-icon">⌖</span></div>
+            <div id="analyticsLocationRankings" class="analytics-v2-ranking-list"></div>
+            <div class="analytics-v2-map-heading"><strong>Complaint map</strong><button type="button" id="analyticsMapReset" class="analytics-v2-map-reset">Reset map view</button></div>
+            <div id="analyticsMap" class="analytics-v2-map" role="application" aria-label="Interactive complaint hotspot map. Pan, zoom and select a hotspot to filter reports."></div>
+            <div id="analyticsLocationEmpty" class="analytics-v2-empty" hidden></div>
+            <p class="analytics-v2-privacy">Map markers show approximate clusters only. Exact citizen addresses and coordinates are not displayed.</p>
+        </article>
+    </div>
+
+    <div class="analytics-v2-secondary-grid">
+        <article class="analytics-v2-card">
+            <div class="analytics-v2-card-heading"><div><h3>Report activity</h3><p>Submitted and resolved reports over time.</p></div></div>
+            <div id="analyticsTrend" class="analytics-v2-trend" role="img" aria-label="Report activity trend"></div>
+            <div class="analytics-v2-chart-legend"><span><i></i> Submitted</span><span><i></i> Resolved</span></div>
+        </article>
+        <article class="analytics-v2-card">
+            <div class="analytics-v2-card-heading"><div><h3>Report status</h3><p>Current status of matching reports.</p></div></div>
+            <div id="analyticsStatuses" class="analytics-v2-status-list"></div>
+        </article>
+    </div>
+
+    <details class="analytics-v2-records">
+        <summary><span><strong>Individual reports</strong><small>Search, open or export reports matching the filters.</small></span><b>View reports <i>⌄</i></b></summary>
+        <div class="analytics-v2-record-tools">
+            <input type="search" id="analyticsSearch" placeholder="Search report ID, title or category" aria-label="Search reports">
+            <select id="analyticsSort" aria-label="Sort reports"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="priority">Priority</option><option value="status">Status</option></select>
+            <button type="button" id="analyticsExportReports">Export CSV</button>
+        </div>
+        <div class="analytics-v2-table-wrap"><table class="analytics-v2-table"><thead><tr><th>Report</th><th>Issue</th><th>Category</th><th>Submitted</th><th>Status</th><th>Priority</th></tr></thead><tbody id="analyticsComplaintRows"></tbody></table></div>
+        <div class="analytics-v2-pagination"><button type="button" id="analyticsPrevious">Previous</button><span id="analyticsPageLabel">Page 1</span><button type="button" id="analyticsNext">Next</button></div>
+        <p class="analytics-v2-privacy">Report details open in the existing admin report view. Exports contain the filtered report records.</p>
+    </details>
+</section>
 
             <!-- SUSPICIOUS REPORTS -->
 
@@ -584,7 +616,7 @@
                         <label class="announcement-filter-field"><span>Audience</span><select id="announcementAudienceFilter"><option value="all">All audiences</option><option value="citizen">Citizens</option><option value="institution">Institution users</option><option value="authority">Authorities</option><option value="admin">Admins</option><option value="user">Direct message</option></select></label>
                         <label class="announcement-filter-field"><span>From</span><input type="date" id="announcementDateFrom"></label>
                         <label class="announcement-filter-field"><span>To</span><input type="date" id="announcementDateTo"></label>
-                        <label class="announcement-filter-field announcement-sort-field"><span>Sort</span><select id="announcementSort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+                        <label class="announcement-filter-field announcement-sort-field"><span>Sort</span><select id="announcementSort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label><button type="button" class="announcement-clear-filters" id="clearAnnouncementFilters">Clear filters</button>
                     </div>
                     <div id="adminAnnouncementList" class="admin-announcement-list" aria-live="polite"></div>
                 </div>
@@ -592,7 +624,7 @@
                     <div class="announcement-detail-header"><span class="announcement-eyebrow">OFFICIAL ANNOUNCEMENT</span><button type="button" class="announcement-dialog-close" id="closeAnnouncementDetails" aria-label="Close announcement details">×</button></div>
                     <div class="announcement-detail-meta"><span id="announcementDetailAudience"></span><span id="announcementDetailStatus"></span></div>
                     <h2 id="announcementDetailTitle"></h2>
-                    <div class="announcement-detail-byline"><span><span>Published by</span> <strong id="announcementDetailPublisher"></strong></span><time id="announcementDetailDate"></time></div>
+                    <div class="announcement-detail-byline"><span class="announcement-detail-publisher"><span class="announcement-publisher-avatar" id="announcementDetailPublisherAvatar" aria-hidden="true">CF</span><span><span>Published by</span> <strong id="announcementDetailPublisher"></strong></span></span><time id="announcementDetailDate"></time></div>
                     <div class="announcement-detail-content" id="announcementDetailContent"></div>
                 </dialog>
             </section>
@@ -842,8 +874,8 @@
 
 
     <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
-    <script src="js/admin.js?v=admin-analytics-20261214"></script>
-    <script src="js/admin-analytics.js?v=admin-issue-hotspots-20261214"></script>
+    <script src="js/admin.js?v=admin-forwarding-sla-20261221"></script>
+    <script src="js/admin-analytics.js?v=analytics-map-exact-pins-fix1"></script>
     <script src="js/admin-ui.js?v=admin-issue-hotspots-20261214"></script>
 
 </body>

@@ -130,7 +130,8 @@ function formatDate(dateValue) {
         {
             day: "2-digit",
             month: "short",
-            year: "numeric"
+            year: "numeric",
+            timeZone: "Asia/Dhaka"
         }
     );
 }
@@ -138,17 +139,15 @@ function formatDate(dateValue) {
 function formatNotificationDateTime(dateValue) {
     const date = new Date(dateValue);
     if (Number.isNaN(date.getTime())) return "";
-    const locale = currentLanguage === "bn" ? "bn-BD" : "en-GB";
-    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
+    const locale = currentLanguage === "bn" ? "bn-BD" : "en-US";
+    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Dhaka" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" })}`;
 }
 
 function formatReportTime(dateValue) {
     if (!dateValue) return "";
     const date = new Date(dateValue);
     if (Number.isNaN(date.getTime())) return "";
-    return date.toLocaleTimeString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {
-        hour: "2-digit", minute: "2-digit"
-    });
+    return date.toLocaleTimeString(currentLanguage === "bn" ? "bn-BD" : "en-US", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" });
 }
 
 function getFriendlyStatus(status) {
@@ -813,7 +812,7 @@ function formatReportDateTime(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "";
     return date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {
-        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
+        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka"
     });
 }
 
@@ -1239,6 +1238,16 @@ if ($("newsfeedList")) {
     });
 }
 
+function bindSenderAvatarFallbacks(root) {
+    root?.querySelectorAll("img[data-avatar-fallback]").forEach(image => {
+        image.addEventListener("error", () => {
+            const fallback = image.dataset.avatarFallback || "CF";
+            image.remove();
+            if (image.parentElement) image.parentElement.textContent = fallback;
+        }, { once: true });
+    });
+}
+
 async function loadReportComments(reportId, panel) {
     const commentList = panel?.querySelector(`[data-comment-list="${reportId}"]`);
     if (!commentList) return;
@@ -1246,13 +1255,38 @@ async function loadReportComments(reportId, panel) {
     try {
         const data = await apiRequest(`${API_URL}/reports/${reportId}/comments`);
         const comments = Array.isArray(data.comments) ? data.comments : [];
-        commentList.innerHTML = comments.length ? comments.map(comment => `
-            <article class="newsfeed-comment">
-                <strong>${escapeHTML(comment.author || getCurrentText("Citizen", "নাগরিক"))}</strong>
-                <time>${escapeHTML(formatReportDateTime(comment.created_at))}</time>
-                <p>${escapeHTML(comment.comment_text)}</p>
-            </article>
-        `).join("") : `<p class="newsfeed-comment-loading">${escapeHTML(getCurrentText("No comments yet. Start the conversation.", "এখনও মন্তব্য নেই। আলোচনা শুরু করুন।"))}</p>`;
+        commentList.innerHTML = comments.length ? comments.map(comment => {
+            const senderType = String(comment.sender_type || "citizen").toLowerCase();
+            const isInstitution = senderType === "institution";
+            const senderName = isInstitution
+                ? (comment.sender_institution_name || comment.author || getCurrentText("Institution", "প্রতিষ্ঠান"))
+                : (comment.author || getCurrentText("Citizen", "নাগরিক"));
+            const imageUrl = ["admin", "authority", "system"].includes(senderType) ? "" : (isInstitution ? comment.sender_institution_logo : comment.sender_profile_image);
+            const initials = senderType === "authority" ? "AU" : ["admin", "system"].includes(senderType) ? "CF" : (String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "CF");
+            const avatar = imageUrl
+                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials)}">`
+                : escapeHTML(senderType === "system" ? "CF" : initials);
+            const senderLabel = isInstitution ? getCurrentText("Official institution", "সরকারি প্রতিষ্ঠান")
+                : senderType === "admin" ? getCurrentText("Administrator", "প্রশাসক")
+                : senderType === "authority" ? getCurrentText("Authority", "কর্তৃপক্ষ") : "";
+            let commentImages = [];
+            try {
+                commentImages = Array.isArray(comment.comment_image_urls)
+                    ? comment.comment_image_urls
+                    : JSON.parse(comment.comment_image_urls || "[]");
+            } catch (_error) { commentImages = []; }
+            const imageMarkup = commentImages.filter(url => typeof url === "string" && /^https:\/\/|^\/uploads\//i.test(url))
+                .map(url => `<a class="newsfeed-comment-image" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHTML(url)}" alt="Photo attached to report update" loading="lazy"></a>`).join("");
+            return `<article class="newsfeed-comment newsfeed-comment--${escapeHTML(senderType)}">
+                <span class="newsfeed-comment-avatar" aria-hidden="true">${avatar}</span>
+                <div class="newsfeed-comment-body">
+                    <header class="newsfeed-comment-heading"><strong>${escapeHTML(senderName)}</strong>${senderLabel ? `<span class="newsfeed-comment-role">${escapeHTML(senderLabel)}</span>` : ""}<time>${escapeHTML(formatReportDateTime(comment.created_at))}</time></header>
+                    ${comment.comment_text ? `<p>${escapeHTML(comment.comment_text)}</p>` : ""}
+                    ${imageMarkup ? `<div class="newsfeed-comment-images">${imageMarkup}</div>` : ""}
+                </div>
+            </article>`;
+        }).join("") : `<p class="newsfeed-comment-loading">${escapeHTML(getCurrentText("No comments yet. Start the conversation.", "এখনও মন্তব্য নেই। আলোচনা শুরু করুন।"))}</p>`;
+        bindSenderAvatarFallbacks(commentList);
         panel.dataset.loaded = "true";
     } catch (error) {
         commentList.innerHTML = `<p class="newsfeed-comment-loading">${escapeHTML(error.message || getCurrentText("Unable to load comments.", "মন্তব্য লোড করা যায়নি।"))}</p>`;
@@ -1260,7 +1294,7 @@ async function loadReportComments(reportId, panel) {
 }
 
 function calculateStatisticsFromReports() {
-    citizenStats.total_reports = citizenReports.length;
+    citizenStats.total_reports = Math.max(Number(citizenStats.total_reports || 0), citizenReports.length);
     citizenStats.progress_reports = citizenReports.filter(report => [
         "Submitted",
         "Under review",
@@ -1286,7 +1320,10 @@ function citizenAnalyticsStatusKey(status) {
 function citizenAnalyticsDateLabel(value, options = {}) {
     const date = value instanceof Date ? value : new Date(value);
     if (!Number.isFinite(date.getTime())) return "—";
-    return date.toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-US", options);
+    return date.toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-US", {
+        ...options,
+        timeZone: options.timeZone || "Asia/Dhaka"
+    });
 }
 
 function renderCitizenAnalyticsActivity(reports) {
@@ -1678,38 +1715,204 @@ async function loadCitizenReports() {
     }
 }
 
+
+function complaintHistoryDate(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    if (!Number.isFinite(date.getTime())) return "";
+    return date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", {
+        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+        hour12: true, timeZone: "Asia/Dhaka"
+    });
+}
+
+function complaintStatusKey(value) {
+    const key = String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (["submitted", "pending"].includes(key)) return "submitted";
+    if (["under_review", "review"].includes(key)) return "under_review";
+    if (["forwarded", "approved"].includes(key)) return "forwarded";
+    if (["in_progress", "inprogress", "reopened", "on_hold"].includes(key)) return "in_progress";
+    if (["resolved", "completed", "closed"].includes(key)) return "resolved";
+    return key || "submitted";
+}
+
+function renderComplaintHistory(report, events, currentStatus) {
+    const content = $("reportHistoryContent");
+    const stages = [
+        { key: "submitted", title: getCurrentText("Complaint submitted", "অভিযোগ জমা হয়েছে"), description: getCurrentText("Your complaint was received by Civic Fix.", "আপনার অভিযোগ Civic Fix গ্রহণ করেছে।"), icon: "↗" },
+        { key: "under_review", title: getCurrentText("Administrative review", "প্রশাসনিক পর্যালোচনা"), description: getCurrentText("The complaint is checked before it is sent to the responsible institution.", "দায়িত্বপ্রাপ্ত প্রতিষ্ঠানে পাঠানোর আগে অভিযোগ যাচাই করা হয়।"), icon: "⌕" },
+        { key: "forwarded", title: getCurrentText("Forwarded to institution", "প্রতিষ্ঠানে পাঠানো হয়েছে"), description: getCurrentText("The complaint has been assigned to the responsible institution.", "অভিযোগটি দায়িত্বপ্রাপ্ত প্রতিষ্ঠানে বরাদ্দ করা হয়েছে।"), icon: "⇢" },
+        { key: "in_progress", title: getCurrentText("Work in progress", "কাজ চলমান"), description: getCurrentText("The institution has started working on the reported issue.", "প্রতিষ্ঠানটি সমস্যার সমাধানে কাজ শুরু করেছে।"), icon: "⚒" },
+        { key: "resolved", title: getCurrentText("Complaint resolved", "অভিযোগ সমাধান হয়েছে"), description: getCurrentText("The institution has marked the reported issue as resolved.", "প্রতিষ্ঠানটি সমস্যাটি সমাধান হয়েছে বলে চিহ্নিত করেছে।"), icon: "✓" }
+    ];
+    const latest = events.length ? events[events.length - 1] : null;
+    const rawCurrentStatus = currentStatus || report?.status || latest?.new_status || "submitted";
+    const rawStatusKey = String(rawCurrentStatus).toLowerCase().replace(/[\s-]+/g, "_");
+    const currentKey = complaintStatusKey(rawCurrentStatus);
+    const rejected = currentKey === "rejected";
+    const foundIndex = stages.findIndex(stage => stage.key === currentKey);
+    const currentIndex = rejected ? 2 : Math.max(0, foundIndex);
+    const progress = Math.round((currentIndex / (stages.length - 1)) * 100);
+    const completedCount = currentIndex;
+    const latestTime = latest ? complaintHistoryDate(latest.created_at) : "";
+    const historyImagesMarkup = item => {
+        let urls = [];
+        try {
+            urls = Array.isArray(item.comment_image_urls)
+                ? item.comment_image_urls
+                : JSON.parse(item.comment_image_urls || "[]");
+        } catch (_error) { urls = []; }
+        return urls.filter(url => typeof url === "string" && (/^https:\/\//i.test(url) || /^\/uploads\//i.test(url)))
+            .map(url => '<a class="cf-history-activity-image" href="' + escapeHTML(url) + '" target="_blank" rel="noopener noreferrer"><img src="' + escapeHTML(url) + '" alt="' + escapeHTML(getCurrentText("Photo attached to this report update", "এই রিপোর্ট আপডেটের সঙ্গে সংযুক্ত ছবি")) + '" loading="lazy"></a>').join("");
+    };
+    const stageEvent = key => [...events].reverse().find(item => complaintStatusKey(item.new_status) === key);
+    const currentStatusLabel = rejected ? getCurrentText("Rejected", "বাতিল") : getTranslatedStatus(["on_hold", "reopened", "closed"].includes(rawStatusKey) ? rawStatusKey : currentKey);
+    const stageMarkup = stages.map((stage, index) => {
+        const event = stageEvent(stage.key);
+        const state = index < currentIndex ? "complete" : index === currentIndex && !rejected ? "current" : "upcoming";
+        const eventDate = event ? complaintHistoryDate(event.created_at) : "";
+        const details = event ? (event.remarks || "") : "";
+        const actor = event ? (event.actor_name || "System") : "";
+        const label = state === "complete" ? getCurrentText("Completed", "সম্পন্ন") :
+            state === "current" ? getCurrentText("Current stage", "বর্তমান ধাপ") :
+            event ? getCurrentText("Recorded", "রেকর্ড করা হয়েছে") : getCurrentText("Awaiting update", "আপডেটের অপেক্ষায়");
+        let detailMarkup = "";
+        if (event) {
+            detailMarkup = '<details class="cf-track-detail"><summary>' + escapeHTML(getCurrentText("View update details", "আপডেটের বিস্তারিত দেখুন")) + '</summary>' +
+                (eventDate ? '<time>' + escapeHTML(eventDate) + '</time>' : '') +
+                (details ? '<p>' + escapeHTML(details) + '</p>' : '') +
+                '<small>' + escapeHTML(getCurrentText("Updated by", "আপডেট করেছেন")) + ' ' + escapeHTML(actor) + (event.actor_role ? ' · ' + escapeHTML(event.actor_role) : '') + '</small></details>';
+        } else {
+            detailMarkup = '<small class="cf-track-not-recorded">' + escapeHTML(getCurrentText("No separate event has been recorded for this stage.", "এই ধাপের আলাদা কোনো কার্যক্রম রেকর্ড করা হয়নি।")) + '</small>';
+        }
+        return '<li class="cf-track-step ' + state + '"><span class="cf-track-marker" aria-hidden="true">' + (state === "complete" ? "✓" : stage.icon) + '</span><div class="cf-track-step-body"><div class="cf-track-step-heading"><h3>' + escapeHTML(stage.title) + '</h3><span class="cf-track-state">' + escapeHTML(label) + '</span></div><p>' + escapeHTML(stage.description) + '</p>' + detailMarkup + '</div></li>';
+    }).join("");
+    const activityMarkup = [...events].reverse().map((item, index) => {
+        const when = complaintHistoryDate(item.created_at);
+        const statusText = item.new_status ? getTranslatedStatus(item.new_status) : "";
+        return '<article class="cf-history-activity ' + (index === 0 ? "latest" : "") + '"><span class="cf-history-activity-icon" aria-hidden="true">' + (index === 0 ? "●" : "•") + '</span><div class="cf-history-activity-main"><div class="cf-history-activity-heading"><h4>' + escapeHTML(item.action_label || statusText || getCurrentText("Complaint update", "অভিযোগের আপডেট")) + '</h4>' + (statusText ? '<span class="cf-history-status">' + escapeHTML(statusText) + '</span>' : '') + '</div>' + (item.remarks ? '<p>' + escapeHTML(item.remarks) + '</p>' : '') + (historyImagesMarkup(item) ? '<div class="cf-history-activity-images">' + historyImagesMarkup(item) + '</div>' : '') + '<footer>' + (when ? '<time>' + escapeHTML(when) + '</time>' : '') + '<span>' + escapeHTML(item.actor_name || "System") + (item.actor_role ? ' · ' + escapeHTML(item.actor_role) : '') + '</span></footer></div></article>';
+    }).join("");
+    const reportId = report?.id || ("CF-" + (report?.report_id || ""));
+    const title = report?.title || getCurrentText("Complaint details", "অভিযোগের বিবরণ");
+    content.innerHTML =
+        '<section class="cf-track-summary"><div class="cf-track-summary-top"><div><span class="cf-track-eyebrow">' + escapeHTML(getCurrentText("COMPLAINT PROGRESS", "অভিযোগের অগ্রগতি")) + '</span><h3>' + escapeHTML(title) + '</h3><p>' + escapeHTML(reportId) + (report?.category ? ' · ' + escapeHTML(report.category) : '') + '</p></div><span class="cf-track-status-badge ' + (rejected ? "rejected" : "") + '">' + escapeHTML(currentStatusLabel) + '</span></div>' +
+        '<div class="cf-track-progress-meta"><strong>' + progress + '%</strong><span>' + completedCount + ' ' + escapeHTML(getCurrentText("of", "এর মধ্যে")) + ' 4 ' + escapeHTML(getCurrentText("stages completed", "টি ধাপ সম্পন্ন")) + '</span></div><div class="cf-track-progress" role="progressbar" aria-label="' + escapeHTML(getCurrentText("Complaint progress", "অভিযোগের অগ্রগতি")) + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progress + '"><span data-progress="' + progress + '" style="--cf-progress:0%"></span></div><div class="cf-track-latest">' + (latestTime ? escapeHTML(getCurrentText("Latest recorded activity", "সর্বশেষ কার্যক্রম")) + ': <strong>' + escapeHTML(latestTime) + '</strong>' : escapeHTML(getCurrentText("No activity has been recorded yet.", "এখনো কোনো কার্যক্রম রেকর্ড করা হয়নি।"))) + '</div></section>' +
+        (rejected ? '<div class="cf-track-rejection"><strong>' + escapeHTML(getCurrentText("This complaint was rejected", "এই অভিযোগটি বাতিল করা হয়েছে")) + '</strong>' + (latest?.remarks ? '<p>' + escapeHTML(latest.remarks) + '</p>' : '') + '</div>' : '') +
+        (report?.resolution_note ? '<section class="cf-track-resolution"><span class="cf-track-eyebrow">' + escapeHTML(getCurrentText("RESOLUTION DETAILS", "সমাধানের বিবরণ")) + '</span><h3>' + escapeHTML(getCurrentText("Institution update", "প্রতিষ্ঠানের আপডেট")) + '</h3>' + (report.resolution_institution_name ? '<strong>' + escapeHTML(report.resolution_institution_name) + '</strong>' : '') + '<p>' + escapeHTML(report.resolution_note) + '</p></section>' : '') +
+        '<div class="cf-track-layout"><section class="cf-track-journey"><div class="cf-track-section-heading"><div><span>' + escapeHTML(getCurrentText("THE JOURNEY", "অভিযোগের যাত্রা")) + '</span><h3>' + escapeHTML(getCurrentText("From submission to resolution", "জমা থেকে সমাধান")) + '</h3></div><small>' + escapeHTML(getCurrentText("All workflow stages", "সব প্রক্রিয়ার ধাপ")) + '</small></div><ol class="cf-track-steps">' + stageMarkup +
+        (rejected ? '<li class="cf-track-step rejected current"><span class="cf-track-marker" aria-hidden="true">!</span><div class="cf-track-step-body"><div class="cf-track-step-heading"><h3>' + escapeHTML(getCurrentText("Complaint rejected", "অভিযোগ বাতিল")) + '</h3><span class="cf-track-state">' + escapeHTML(getCurrentText("Final status", "চূড়ান্ত অবস্থা")) + '</span></div><p>' + escapeHTML(getCurrentText("The administrator has rejected this complaint.", "প্রশাসক এই অভিযোগটি বাতিল করেছেন।")) + '</p></div></li>' : '') +
+        '</ol></section><aside class="cf-track-sidecard"><span class="cf-track-side-icon">⌖</span><span class="cf-track-eyebrow">' + escapeHTML(getCurrentText("COMPLAINT INFORMATION", "অভিযোগের তথ্য")) + '</span><h3>' + escapeHTML(title) + '</h3><dl><div><dt>' + escapeHTML(getCurrentText("Complaint ID", "অভিযোগ আইডি")) + '</dt><dd>' + escapeHTML(reportId) + '</dd></div><div><dt>' + escapeHTML(getCurrentText("Category", "বিভাগ")) + '</dt><dd>' + escapeHTML(report?.category || "—") + '</dd></div><div><dt>' + escapeHTML(getCurrentText("Location", "অবস্থান")) + '</dt><dd>' + escapeHTML(report?.location || "—") + '</dd></div>' + (report?.handling_institution ? '<div><dt>' + escapeHTML(getCurrentText("Responsible institution", "দায়িত্বপ্রাপ্ত প্রতিষ্ঠান")) + '</dt><dd>' + escapeHTML(report.handling_institution) + '</dd></div>' : '') + '<div><dt>' + escapeHTML(getCurrentText("Current status", "বর্তমান অবস্থা")) + '</dt><dd>' + escapeHTML(currentStatusLabel) + '</dd></div></dl></aside></div>' +
+        '<section class="cf-track-history"><div class="cf-track-section-heading"><div><span>' + escapeHTML(getCurrentText("VERIFIED RECORD", "যাচাইকৃত রেকর্ড")) + '</span><h3>' + escapeHTML(getCurrentText("Detailed activity history", "বিস্তারিত কার্যক্রমের ইতিহাস")) + '</h3></div><small>' + events.length + ' ' + escapeHTML(getCurrentText("recorded updates", "টি রেকর্ডকৃত আপডেট")) + '</small></div>' + (activityMarkup || '<div class="report-history-empty">' + escapeHTML(getCurrentText("No historical activity is available yet. New updates will appear here as they happen.", "এখনো কোনো কার্যক্রমের ইতিহাস নেই। নতুন আপডেট এখানে দেখা যাবে।")) + '</div>') + '</section>';
+    const progressFill = content.querySelector(".cf-track-progress > span");
+    if (progressFill) {
+        window.requestAnimationFrame(() => {
+            progressFill.style.setProperty("--cf-progress", progressFill.dataset.progress + "%");
+        });
+    }
+}
+
+let reportHistoryRequestId = 0;
+let reportHistoryFocusReturn = null;
+let reportHistoryPreviousBodyOverflow = "";
+let reportHistoryCloseTimer = null;
+
 async function openReportHistory(reportId) {
     const modal = $("reportHistoryModal"), content = $("reportHistoryContent");
-    if (!modal || !content) return;
-    const report = citizenReports.find(item => Number(item.report_id) === Number(reportId));
-    $("reportHistorySubtitle").textContent = report ? `${report.title} · ${report.id}` : `Report #${reportId}`;
-    content.innerHTML = '<div class="report-history-loading">Loading verified activity…</div>';
-    modal.hidden = false; modal.setAttribute("aria-hidden", "false"); modal.classList.add("show");
+    const numericReportId = Number(reportId);
+    if (!modal || !content || !Number.isSafeInteger(numericReportId) || numericReportId < 1) return;
+
+    if (reportHistoryCloseTimer) window.clearTimeout(reportHistoryCloseTimer);
+    if (openReportHistory.controller) openReportHistory.controller.abort();
+    const controller = new AbortController();
+    openReportHistory.controller = controller;
+    const requestId = ++reportHistoryRequestId;
+    const report = citizenReports.find(item => Number(item.report_id) === numericReportId);
+
+    if (modal.hidden) {
+        reportHistoryFocusReturn = document.activeElement;
+        reportHistoryPreviousBodyOverflow = document.body.style.overflow;
+    }
+    document.body.style.overflow = "hidden";
+    modal.hidden = false;
+    modal.classList.remove("is-closing");
+    modal.setAttribute("aria-hidden", "false");
+    content.innerHTML = '<div class="cf-track-skeleton" role="status" aria-label="' +
+        escapeHTML(getCurrentText("Loading complaint activity", "অভিযোগের কার্যক্রম লোড হচ্ছে")) +
+        '"><span></span><span></span><span></span></div>';
+    $("reportHistorySubtitle").textContent = report
+        ? report.title + " · " + report.id
+        : "Report #" + numericReportId;
+    window.requestAnimationFrame(() => {
+        if (!modal.hidden && requestId === reportHistoryRequestId) modal.classList.add("show");
+    });
+    $("closeReportHistory")?.focus();
+
     try {
-        const response = await fetch(`/api/reports/${Number(reportId)}/history`, { credentials: "same-origin" });
+        const response = await fetch("/api/reports/" + numericReportId + "/history", {
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: { Accept: "application/json" },
+            signal: controller.signal
+        });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load report history.");
+        if (requestId !== reportHistoryRequestId || modal.hidden) return;
         const events = Array.isArray(data.history) ? data.history : [];
-        if (!events.length) { content.innerHTML = '<div class="report-history-empty">No historical status events are available yet. New updates will appear here as they happen.</div>'; return; }
-        content.innerHTML = `<ol class="report-history-timeline">${events.map(item => {
-            const date = new Date(item.created_at);
-            const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
-            return `<li class="report-history-event"><span class="report-history-dot" aria-hidden="true">✓</span><article><div class="report-history-event-top"><h3>${escapeHTML(item.action_label || getTranslatedStatus(item.new_status))}</h3><span class="report-history-role">${escapeHTML(item.actor_role || "system")}</span></div><time>${escapeHTML(when)}</time><p>${escapeHTML(item.remarks || "")}</p><small>Updated by ${escapeHTML(item.actor_name || "System")}</small></article></li>`;
-        }).join("")}</ol>`;
-    } catch (error) { content.innerHTML = `<div class="report-history-empty error">${escapeHTML(error.message || "Unable to load report history.")}</div>`; }
+        renderComplaintHistory(report, events, data.current_status);
+    } catch (error) {
+        if (error.name === "AbortError" || requestId !== reportHistoryRequestId || modal.hidden) return;
+        content.innerHTML = '<div class="report-history-empty error" role="alert">' +
+            escapeHTML(error.message || "Unable to load report history.") + '</div>';
+    }
 }
+
 function closeReportHistory() {
     const modal = $("reportHistoryModal");
-    if (!modal) return;
-    modal.classList.remove("show"); modal.hidden = true; modal.setAttribute("aria-hidden", "true");
+    if (!modal || modal.hidden || modal.classList.contains("is-closing")) return;
+    ++reportHistoryRequestId;
+    if (openReportHistory.controller) openReportHistory.controller.abort();
+    modal.classList.remove("show");
+    modal.classList.add("is-closing");
+    modal.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = reportHistoryPreviousBodyOverflow;
+    reportHistoryCloseTimer = window.setTimeout(() => {
+        modal.hidden = true;
+        modal.classList.remove("is-closing");
+        reportHistoryCloseTimer = null;
+        const focusTarget = reportHistoryFocusReturn;
+        reportHistoryFocusReturn = null;
+        if (focusTarget instanceof HTMLElement && focusTarget.isConnected) focusTarget.focus();
+    }, 190);
 }
+
 $("allReportsList")?.addEventListener("click", event => {
     const history = event.target.closest("[data-report-history]");
     if (history) { openReportHistory(history.dataset.reportHistory); return; }
 });
 $("closeReportHistory")?.addEventListener("click", closeReportHistory);
-$("reportHistoryModal")?.addEventListener("click", event => { if (event.target.id === "reportHistoryModal") closeReportHistory(); });
-document.addEventListener("keydown", event => { if (event.key === "Escape") closeReportHistory(); });
+$("reportHistoryModal")?.addEventListener("click", event => {
+    if (event.target.id === "reportHistoryModal") closeReportHistory();
+});
+document.addEventListener("keydown", event => {
+    const modal = $("reportHistoryModal");
+    if (!modal || modal.hidden) return;
+    if (event.key === "Escape") {
+        event.preventDefault();
+        closeReportHistory();
+        return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = [...modal.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        .filter(element => element.getClientRects().length > 0);
+    if (!focusable.length) { event.preventDefault(); return; }
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+    }
+});
 
 document.querySelectorAll("[data-citizen-report-filter]").forEach(card => {
     const openFilteredReports = () => {
@@ -1847,8 +2050,28 @@ async function loadCitizenNotifications() {
         target.classList.add("citizen-announcement-list");
         target.innerHTML = notifications.map(item => {
             const originalTitle = item.title || "Civic Fix update";
-            return `<article class="citizen-announcement ${item.is_read ? "read" : "unread"}"><div><strong class="citizen-notification-title" data-original-title="${escapeHTML(originalTitle)}">${escapeHTML(translateCitizenNotificationTitle(originalTitle))}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time class="citizen-notification-timestamp" data-created-at="${escapeHTML(item.created_at || "")}">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>${item.is_read ? `<span class="citizen-notification-read-label">${escapeHTML(getCurrentText("Read", "পঠিত"))}</span>` : `<button type="button" class="small-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(getCurrentText("Mark read", "পড়া হিসেবে চিহ্নিত করুন"))}</button>`}</article>`;
+            const senderType = String(item.sender_type || (item.sender_name ? "admin" : "system")).toLowerCase();
+            const senderName = item.sender_name || getCurrentText("Civic Fix System", "সিভিক ফিক্স সিস্টেম");
+            const imageUrl = ["admin", "authority", "system"].includes(senderType) ? "" : (senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image);
+            const initials = senderType === "authority" ? "AU" : ["admin", "system"].includes(senderType) ? "CF" : String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+            const avatar = imageUrl
+                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials || "CF")}">`
+                : escapeHTML(initials || "CF");
+            const senderLabel = senderType === "institution" ? getCurrentText("Official institution", "সরকারি প্রতিষ্ঠান")
+                : senderType === "admin" ? getCurrentText("Administrator", "প্রশাসক")
+                : senderType === "system" ? getCurrentText("Civic Fix System", "সিভিক ফিক্স সিস্টেম") : "";
+            return `<article class="citizen-announcement ${item.is_read ? "read" : "unread"} citizen-announcement--${escapeHTML(senderType)}">
+                <span class="citizen-notification-avatar" aria-hidden="true">${avatar}</span>
+                <div class="citizen-notification-copy">
+                    <header class="citizen-notification-sender"><strong>${escapeHTML(senderName)}</strong>${senderLabel ? `<span>${escapeHTML(senderLabel)}</span>` : ""}</header>
+                    <strong class="citizen-notification-title" data-original-title="${escapeHTML(originalTitle)}">${escapeHTML(translateCitizenNotificationTitle(originalTitle))}</strong>
+                    <p>${escapeHTML(item.message || "")}</p>
+                    <time class="citizen-notification-timestamp" data-created-at="${escapeHTML(item.created_at || "")}">${escapeHTML(formatNotificationDateTime(item.created_at))}</time>
+                </div>
+                ${item.is_read ? `<span class="citizen-notification-read-label">${escapeHTML(getCurrentText("Read", "পঠিত"))}</span>` : `<button type="button" class="small-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(getCurrentText("Mark read", "পড়া হিসেবে চিহ্নিত করুন"))}</button>`}
+            </article>`;
         }).join("");
+        bindSenderAvatarFallbacks(target);
     } catch (error) {
         if (!hasLoadedCitizenNotifications) target.innerHTML = `<div class="notification-empty" data-notification-state="error"><p>${escapeHTML(getCurrentText("Unable to load notifications. Please try again.", "নোটিফিকেশন লোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"))}</p></div>`;
     } finally {
@@ -2961,8 +3184,12 @@ if ($("logoutButton")) {
 ========================================================= */
 
 function userAvatarMarkup(user, sizeClass = "") {
-    const name = user.full_name || "Citizen";
-    return `<span class="inbox-avatar ${sizeClass}">${user.profile_image ? `<img src="${escapeHTML(user.profile_image)}" alt="">` : escapeHTML(getInitials(name))}</span>`;
+    const name = user.full_name || user.sender_name || user.username || user.sender_username || "Citizen";
+    const isInstitution = String(user.role || user.sender_role || "").toLowerCase() === "institution";
+    const imageUrl = isInstitution
+        ? (user.institution_logo || user.sender_institution_logo || user.profile_image || user.sender_profile_image)
+        : (user.profile_image || user.sender_profile_image);
+    return `<span class="inbox-avatar ${sizeClass}" aria-hidden="true">${imageUrl ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.parentElement.textContent='${escapeHTML(getInitials(name))}'">` : escapeHTML(getInitials(name))}</span>`;
 }
 
 async function openPublicProfile(userId) {
@@ -3072,7 +3299,11 @@ async function refreshMessageHistory() {
     try {
         const data = await apiRequest(`/api/messages/conversations/${activeMessageUser}`);
         const list = $("inboxMessages");
-        list.innerHTML = (data.messages || []).map(message => `<article class="inbox-message ${Number(message.sender_id) === Number(citizenProfile.user_id) ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatReportDateTime(message.created_at))}</time></article>`).join("") || `<p class="inbox-list-empty">${escapeHTML(getCurrentText("No messages yet. Say hello!", "কোনো বার্তা নেই। শুভেচ্ছা জানান!"))}</p>`;
+        list.innerHTML = (data.messages || []).map(message => {
+            const mine = Number(message.sender_id) === Number(citizenProfile.user_id);
+            const sender = { full_name: message.sender_name || (mine ? citizenProfile.full_name : "User"), username: message.sender_username, role: message.sender_role, profile_image: message.sender_profile_image, institution_logo: message.sender_institution_logo };
+            return `<article class="inbox-message ${mine ? "mine" : "theirs"}">${userAvatarMarkup(sender, "inbox-message-avatar")}<div class="inbox-message-content"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatReportDateTime(message.created_at))}</time></div></article>`;
+        }).join("") || `<p class="inbox-list-empty">${escapeHTML(getCurrentText("No messages yet. Say hello!", "কোনো বার্তা নেই। শুভেচ্ছা জানান!"))}</p>`;
         list.scrollTop = list.scrollHeight;
     } catch (error) {
         showToast(error.message || "Unable to load messages.");

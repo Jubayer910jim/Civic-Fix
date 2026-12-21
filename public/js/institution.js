@@ -32,6 +32,9 @@ const translations = {
         reportEvidence: "Report evidence", untitled: "Untitled report", generalIssue: "General issue", locationMissing: "Location not given",
         noDescription: "No description provided.", reportedBy: "Reported by", citizen: "Citizen", priority: "Priority", submitted: "Submitted",
         markInProgress: "Mark in progress", markResolved: "Mark resolved", scheduleRequired: "Save the work schedule before updating this report.", tryAgain: "Try again", reportUpdated: "Report progress updated.",
+        operationsSnapshot: "OPERATIONS SNAPSHOT", workloadOverview: "Workload overview", workloadDescription: "A live view of scheduling and overdue work in your assigned queue.",
+        overdueWork: "Overdue work", viewOverdue: "View overdue reports", scheduledWork: "Scheduled work", withTargetDates: "Reports with target dates",
+        needsScheduling: "Needs scheduling", withoutTargetDates: "Open reports without a schedule",
         reportLocation: "Open report location", workSchedule: "Work schedule", plannedStart: "Planned start date", targetEnd: "Target completion date",
         scheduleSaved: "Schedule saved. The citizen and administrators were notified.", scheduleError: "Unable to save the work schedule.",
         scheduledPeriod: "Scheduled work", overdue: "Work is overdue", delayExplanation: "Progress or delay explanation", explanationPlaceholder: "Explain the current progress or why work is delayed…",
@@ -63,6 +66,9 @@ const translations = {
         reportEvidence: "প্রতিবেদনের ছবি", untitled: "শিরোনামহীন প্রতিবেদন", generalIssue: "সাধারণ সমস্যা", locationMissing: "অবস্থান দেওয়া হয়নি",
         noDescription: "কোনো বিবরণ দেওয়া হয়নি।", reportedBy: "প্রতিবেদনকারী", citizen: "নাগরিক", priority: "অগ্রাধিকার", submitted: "জমা হয়েছে",
         markInProgress: "কাজ শুরু করুন", markResolved: "সমাধান চিহ্নিত করুন", scheduleRequired: "প্রতিবেদনের অবস্থা পরিবর্তনের আগে কাজের সময়সূচি সংরক্ষণ করুন।", tryAgain: "আবার চেষ্টা করুন", reportUpdated: "প্রতিবেদনের অগ্রগতি আপডেট হয়েছে।",
+        operationsSnapshot: "কাজের সারসংক্ষেপ", workloadOverview: "কাজের অবস্থা", workloadDescription: "বরাদ্দকৃত প্রতিবেদনের সময়সূচি ও বিলম্বের হালনাগাদ চিত্র।",
+        overdueWork: "সময়সীমা পেরিয়েছে", viewOverdue: "বিলম্বিত প্রতিবেদন দেখুন", scheduledWork: "সময়সূচি নির্ধারিত", withTargetDates: "লক্ষ্যমাত্রার তারিখসহ প্রতিবেদন",
+        needsScheduling: "সময়সূচি প্রয়োজন", withoutTargetDates: "সময়সূচি ছাড়া চলমান প্রতিবেদন",
         reportLocation: "প্রতিবেদনের অবস্থান খুলুন", workSchedule: "কাজের সময়সূচি", plannedStart: "কাজ শুরুর তারিখ", targetEnd: "সমাধানের লক্ষ্যমাত্রার তারিখ",
         scheduleSaved: "সময়সূচি সংরক্ষিত হয়েছে। নাগরিক ও প্রশাসকদের জানানো হয়েছে।", scheduleError: "কাজের সময়সূচি সংরক্ষণ করা যায়নি।",
         scheduledPeriod: "নির্ধারিত কাজ", overdue: "কাজের সময়সীমা পেরিয়েছে", delayExplanation: "অগ্রগতি বা বিলম্বের ব্যাখ্যা", explanationPlaceholder: "বর্তমান অগ্রগতি বা কাজ দেরি হওয়ার কারণ লিখুন…",
@@ -104,25 +110,20 @@ function localizeInstitutionName(name) {
     return name || t("institutionFallback");
 }
 
-function setInstitutionAvatar(name) {
+function setInstitutionAvatar(name, logoUrl = null) {
     const avatar = $("accountInitials");
-    const normalized = String(name || "").toLowerCase().replace(/[^a-z]/g, "");
+    if (!avatar) return;
     const initials = String(name || "Civic Fix").split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join("").toUpperCase();
-    const institutionLogos = [
-        { match: value => value.includes("wasa"), url: "https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Dhaka_Water_Supply_and_Sewerage_Authority.svg" },
-        { match: value => value.includes("citycorporation"), url: "https://erevenue.dncc.gov.bd/images/logo_TL_Print.png" },
-        { match: value => value.includes("pollibiddut") || value.includes("pallibidyut") || value.includes("ruralelectrification"), url: "https://www.tbsnews.net/sites/default/files/styles/author/public/organization/logo/bangladesh_rural_electrification_board.jpg" }
-    ];
-    const logo = institutionLogos.find(item => item.match(normalized));
     avatar.textContent = initials || "CF";
     avatar.removeAttribute("aria-label");
-    if (!logo) return;
-    avatar.innerHTML = `<img src="${logo.url}" alt="${escapeHTML(name || "Institution")} logo" loading="lazy">`;
+    if (!logoUrl) return;
+    const image = document.createElement("img");
+    image.src = logoUrl;
+    image.alt = "";
+    image.loading = "lazy";
+    image.onerror = () => { avatar.replaceChildren(document.createTextNode(initials || "CF")); };
+    avatar.replaceChildren(image);
     avatar.setAttribute("aria-label", `${name || "Institution"} logo`);
-    avatar.querySelector("img").addEventListener("error", () => {
-        avatar.textContent = initials || "CF";
-        avatar.removeAttribute("aria-label");
-    }, { once: true });
 }
 
 function applyLanguage() {
@@ -158,6 +159,28 @@ function safeAssetUrl(value) {
     return url.startsWith("/") || /^https:\/\//i.test(url) ? url : "";
 }
 
+async function apiUpload(url, formData) {
+    const response = await fetch(url, { method: "POST", credentials: "same-origin", body: formData });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+        window.location.replace("/login.html?role=institution");
+        throw new Error("Please sign in to your institution account.");
+    }
+    if (!response.ok || !data.success) throw new Error(data.message || "The upload could not be completed.");
+    return data;
+}
+
+async function apiUploadPut(url, formData) {
+    const response = await fetch(url, { method: "PUT", credentials: "same-origin", body: formData });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+        window.location.replace("/login.html?role=institution");
+        throw new Error("Please sign in to your institution account.");
+    }
+    if (!response.ok || !data.success) throw new Error(data.message || "The upload could not be completed.");
+    return data;
+}
+
 async function apiRequest(url, options = {}) {
     const response = await fetch(url, {
         credentials: "same-origin",
@@ -191,27 +214,27 @@ function localizedError(error) {
 
 function formatDateTime(value) {
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {
-        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
-    });
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" });
 }
 
 function formatNotificationDateTime(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "";
-    const locale = currentLanguage === "bn" ? "bn-BD" : "en-GB";
-    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
+    const locale = currentLanguage === "bn" ? "bn-BD" : "en-US";
+    return `${date.toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Dhaka" })} · ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" })}`;
 }
 
 function formatMessageTime(value) {
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" });
 }
 
-function messageAvatar(user) {
-    const name = user.full_name || user.username || "?";
+function messageAvatar(user, extraClass = "") {
+    const name = user.full_name || user.sender_name || user.username || user.sender_username || "?";
     const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
-    return `<span class="institution-person-avatar">${escapeHTML(initials || "?")}</span>`;
+    const isInstitution = String(user.role || user.sender_role || "").toLowerCase() === "institution";
+    const imageUrl = isInstitution ? (user.institution_logo || user.sender_institution_logo || user.profile_image || user.sender_profile_image) : (user.profile_image || user.sender_profile_image);
+    return `<span class="institution-person-avatar ${extraClass}" aria-hidden="true">${imageUrl ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove()">` : escapeHTML(initials || "?")}</span>`;
 }
 
 function renderInboxPeople(people, container, emptyText, showLastMessage = false) {
@@ -250,6 +273,16 @@ async function loadInstitutionConversations() {
     }
 }
 
+function bindInstitutionNotificationAvatarFallbacks(root) {
+    root?.querySelectorAll("img[data-avatar-fallback]").forEach(image => {
+        image.addEventListener("error", () => {
+            const fallback = image.dataset.avatarFallback || "CF";
+            image.remove();
+            if (image.parentElement) image.parentElement.textContent = fallback;
+        }, { once: true });
+    });
+}
+
 function renderNotifications() {
     const target = $("institutionNotificationList");
     if (!target) return;
@@ -277,8 +310,19 @@ function renderNotifications() {
         const name = message.full_name || message.username || "User";
         return `<article class="institution-notification">${messageAvatar(message)}<div><strong>${escapeHTML(t("notificationFrom"))} ${escapeHTML(name)}</strong><p>${escapeHTML(message.message_text || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(message.created_at))}</time></div><button type="button" class="refresh-button" data-open-institution-chat="${Number(message.other_user_id)}" data-user-name="${escapeHTML(name)}">${escapeHTML(t("openChat"))}</button></article>`;
     }).join("");
-    const announcementsHTML = institutionAnnouncements.map(item => `<article class="institution-notification official-announcement ${item.is_read ? "read" : "unread"}"><span class="institution-person-avatar" aria-hidden="true">CF</span><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div><span class="notification-read-state">${escapeHTML(t(item.is_read ? "read" : "unread"))}</span>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`).join("");
+    const announcementsHTML = institutionAnnouncements.map(item => {
+        const senderType = String(item.sender_type || (item.sender_name ? "admin" : "system")).toLowerCase();
+        const senderName = item.sender_name || "Civic Fix System";
+        const imageUrl = ["admin", "authority", "system"].includes(senderType) ? "" : (senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image);
+        const initials = senderType === "authority" ? "AU" : ["admin", "system"].includes(senderType) ? "CF" : String(senderName).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+        const avatar = imageUrl
+            ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" data-avatar-fallback="${escapeHTML(initials || "CF")}">`
+            : escapeHTML(initials || "CF");
+        const senderLabel = senderType === "institution" ? "Official institution" : senderType === "admin" ? "Administrator" : senderType === "authority" ? "Authority" : senderType === "system" ? "Civic Fix System" : senderType;
+        return `<article class="institution-notification official-announcement ${item.is_read ? "read" : "unread"} institution-notification--${escapeHTML(senderType)}"><span class="institution-person-avatar" aria-hidden="true">${avatar}</span><div><strong>${escapeHTML(senderName)}</strong><small class="institution-notification-sender-role">${escapeHTML(senderLabel)}</small><strong class="institution-notification-title">${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><time class="notification-timestamp">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div><span class="notification-read-state">${escapeHTML(t(item.is_read ? "read" : "unread"))}</span>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`;
+    }).join("");
     target.innerHTML = announcementsHTML + messagesHTML;
+    bindInstitutionNotificationAvatarFallbacks(target);
 }
 
 async function loadInstitutionAnnouncements() {
@@ -300,7 +344,7 @@ async function openInstitutionConversation(userId, name = "") {
     const displayName = name || person?.full_name || person?.username || "User";
     $("institutionInboxEmpty").hidden = true;
     $("institutionActiveChat").hidden = false;
-    $("institutionChatHeader").innerHTML = `<strong>${escapeHTML(displayName)}</strong><small>@${escapeHTML(person?.username || "")}</small>`;
+    $("institutionChatHeader").innerHTML = `<span class="institution-chat-person">${messageAvatar(person || { full_name: displayName })}<span><strong>${escapeHTML(displayName)}</strong><small>@${escapeHTML(person?.username || "")}</small></span></span>`;
     await refreshInstitutionMessages();
     if (inboxRefreshTimer) clearInterval(inboxRefreshTimer);
     inboxRefreshTimer = setInterval(() => { if (activeConversationUser) refreshInstitutionMessages(); }, 15000);
@@ -311,7 +355,11 @@ async function refreshInstitutionMessages() {
     try {
         const data = await apiRequest(`/api/messages/conversations/${activeConversationUser}`);
         const list = $("institutionMessages");
-        list.innerHTML = (data.messages || []).map(message => `<article class="institution-message ${Number(message.sender_id) === Number(institutionProfile?.user_id) ? "mine" : "theirs"}"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatDateTime(message.created_at))}</time></article>`).join("") || `<p class="inbox-list-empty">${escapeHTML(t("noMessages"))}</p>`;
+        list.innerHTML = (data.messages || []).map(message => {
+            const mine = Number(message.sender_id) === Number(institutionProfile?.user_id);
+            const sender = { full_name: message.sender_name || (mine ? institutionProfile?.full_name : "User"), role: message.sender_role, profile_image: message.sender_profile_image, sender_institution_logo: message.sender_institution_logo };
+            return `<article class="institution-message ${mine ? "mine" : "theirs"}">${messageAvatar(sender, "institution-message-avatar")}<div class="institution-message-content"><p>${escapeHTML(message.message_text)}</p><time>${escapeHTML(formatDateTime(message.created_at))}</time></div></article>`;
+        }).join("") || `<p class="inbox-list-empty">${escapeHTML(t("noMessages"))}</p>`;
         list.scrollTop = list.scrollHeight;
     } catch (error) { showToast(error.message || t("messageError")); }
 }
@@ -364,6 +412,7 @@ function renderStats(stats) {
     $("navReportCount").textContent = Number(stats.total || 0).toLocaleString(locale);
 }
 
+
 function jumpToAssignedReports(status) {
     const filter = $("statusFilter");
     if (!filter) return;
@@ -382,7 +431,10 @@ function getVisibleReports() {
     return reports.filter(report => {
         const searchable = [report.title, report.tracking_code, report.report_id, report.category_name,
             report.location_address, report.citizen_name, report.description].join(" ").toLowerCase();
-        return searchable.includes(query) && (status === "all" || statusKey(report.status) === status);
+        const statusMatches = status === "all" || (status === "overdue"
+            ? Number(report.work_overdue) === 1 || report.work_overdue === true
+            : statusKey(report.status) === status);
+        return searchable.includes(query) && statusMatches;
     });
 }
 
@@ -429,11 +481,15 @@ function renderReports() {
                     <button type="submit">${escapeHTML(t("workSchedule"))}</button>
                 </form>` : ""}
                 ${canUpdate && Number(report.work_overdue) ? `<form class="institution-explanation-form" data-explanation-form data-report-id="${id}">
-                    <label>${escapeHTML(t("delayExplanation"))}<textarea name="comment" maxlength="1000" required placeholder="${escapeHTML(t("explanationPlaceholder"))}"></textarea></label>
+                    <label>${escapeHTML(t("delayExplanation"))}<textarea name="comment" maxlength="1000" placeholder="${escapeHTML(t("explanationPlaceholder"))}"></textarea></label>
+                    <label class="institution-update-photos">Attach progress photos<input type="file" name="images" accept="image/jpeg,image/png,image/webp" multiple data-image-input><small>Up to 3 photos · JPG, PNG or WebP · 5 MB each</small></label>
+                    <div class="institution-upload-preview" data-upload-preview></div>
                     <button type="submit">${escapeHTML(t("postUpdate"))}</button>
                 </form>` : ""}
                 ${["resolved", "closed"].includes(key) ? `<form class="institution-resolution-form" data-resolution-form data-report-id="${id}">
-                    <label>${escapeHTML(t("resolutionNote"))}<small>${escapeHTML(t("resolutionNoteHelp"))}</small><textarea name="resolution_note" maxlength="3000" required>${escapeHTML(report.resolution_note || "")}</textarea></label>
+                    <label>${escapeHTML(t("resolutionNote"))}<small>${escapeHTML(t("resolutionNoteHelp"))}</small><textarea name="resolution_note" maxlength="3000" placeholder="Describe the completed work and outcome…">${escapeHTML(report.resolution_note || "")}</textarea></label>
+                    <label class="institution-update-photos">Attach resolution photos<input type="file" name="images" accept="image/jpeg,image/png,image/webp" multiple data-image-input><small>Up to 3 photos · JPG, PNG or WebP · 5 MB each</small></label>
+                    <div class="institution-upload-preview" data-upload-preview></div>
                     <button type="submit">${escapeHTML(t("saveResolutionNote"))}</button>
                 </form>` : ""}
                 ${canUpdate ? `<div class="report-actions"><button type="button" data-report-status="in_progress" data-report-id="${id}"${key === "in_progress" ? " disabled" : ""}${!hasSavedSchedule ? ` title="${escapeHTML(t("scheduleRequired"))}"` : ""}>${escapeHTML(t("markInProgress"))}</button><button type="button" class="resolve" data-report-status="resolved" data-report-id="${id}"${!hasSavedSchedule ? ` title="${escapeHTML(t("scheduleRequired"))}"` : ""}>${escapeHTML(t("markResolved"))}</button></div>` : ""}
@@ -483,7 +539,7 @@ async function initialize() {
         $("accountName").textContent = institutionProfile.full_name || localizeInstitutionName(institutionProfile.institution_name) || t("institutionAccount");
         $("accountEmail").textContent = institutionProfile.email || t("institutionAccount");
         const name = institutionProfile.institution_name || institutionProfile.full_name || "Civic Fix";
-        setInstitutionAvatar(name);
+        setInstitutionAvatar(name, institutionProfile.logo_url);
         await loadReports();
         await loadInstitutionConversations();
         await loadInstitutionAnnouncements();
@@ -550,6 +606,32 @@ $("reportList").addEventListener("click", async event => {
     }
 });
 
+$("reportList").addEventListener("change", event => {
+    const input = event.target.closest("[data-image-input]");
+    if (!input) return;
+    const preview = input.closest("form")?.querySelector("[data-upload-preview]");
+    if (!preview) return;
+    const files = Array.from(input.files || []);
+    preview.replaceChildren();
+    if (files.length > 3) {
+        input.value = "";
+        showToast("Choose no more than 3 photos.");
+        return;
+    }
+    for (const file of files) {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+            input.value = "";
+            preview.replaceChildren();
+            showToast("Use JPG, PNG or WebP photos up to 5 MB each.");
+            return;
+        }
+        const image = document.createElement("img");
+        image.alt = "Selected update photo preview";
+        image.src = URL.createObjectURL(file);
+        preview.append(image);
+    }
+});
+
 $("reportList").addEventListener("submit", async event => {
     const scheduleForm = event.target.closest("[data-schedule-form]");
     const explanationForm = event.target.closest("[data-explanation-form]");
@@ -569,16 +651,17 @@ $("reportList").addEventListener("submit", async event => {
                 })
             });
             showToast(t("scheduleSaved"));
-        } else if (explanationForm) {
-            await apiRequest(`/api/institution/reports/${Number(form.dataset.reportId)}/comments`, {
-                method: "POST", body: JSON.stringify({ comment: form.elements.comment.value })
-            });
-            showToast(t("explanationPosted"));
-        } else {
-            await apiRequest(`/api/institution/reports/${Number(form.dataset.reportId)}/resolution-note`, {
-                method: "PUT", body: JSON.stringify({ resolution_note: form.elements.resolution_note.value })
-            });
-            showToast(t("resolutionNoteSaved"));
+        } else if (explanationForm || resolutionForm) {
+            const formData = new FormData(form);
+            const files = form.elements.images?.files || [];
+            if (files.length > 3) throw new Error("Choose no more than 3 photos.");
+            for (const file of files) if (file.size > 5 * 1024 * 1024) throw new Error("Each photo must be 5 MB or smaller.");
+            const endpoint = explanationForm
+                ? `/api/institution/reports/${Number(form.dataset.reportId)}/comments`
+                : `/api/institution/reports/${Number(form.dataset.reportId)}/resolution-note`;
+            if (explanationForm) await apiUpload(endpoint, formData);
+            else await apiUploadPut(endpoint, formData);
+            showToast(explanationForm ? t("explanationPosted") : t("resolutionNoteSaved"));
         }
         await loadReports();
     } catch (error) {
@@ -596,6 +679,7 @@ $("menuButton").addEventListener("click", () => {
     const open = $("institutionSidebar").classList.toggle("open");
     $("menuButton").setAttribute("aria-expanded", String(open));
 });
+
 document.querySelectorAll("[data-page]").forEach(link => link.addEventListener("click", event => {
     event.preventDefault();
     showInstitutionPage(link.dataset.page);
