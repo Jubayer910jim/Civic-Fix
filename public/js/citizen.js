@@ -1245,13 +1245,28 @@ async function loadReportComments(reportId, panel) {
     try {
         const data = await apiRequest(`${API_URL}/reports/${reportId}/comments`);
         const comments = Array.isArray(data.comments) ? data.comments : [];
-        commentList.innerHTML = comments.length ? comments.map(comment => `
-            <article class="newsfeed-comment">
-                <strong>${escapeHTML(comment.author || getCurrentText("Citizen", "নাগরিক"))}</strong>
-                <time>${escapeHTML(formatReportDateTime(comment.created_at))}</time>
-                <p>${escapeHTML(comment.comment_text)}</p>
-            </article>
-        `).join("") : `<p class="newsfeed-comment-loading">${escapeHTML(getCurrentText("No comments yet. Start the conversation.", "এখনও মন্তব্য নেই। আলোচনা শুরু করুন।"))}</p>`;
+        commentList.innerHTML = comments.length ? comments.map(comment => {
+            const senderType = String(comment.sender_type || "citizen").toLowerCase();
+            const isInstitution = senderType === "institution";
+            const senderName = isInstitution
+                ? (comment.sender_institution_name || comment.author || getCurrentText("Institution", "প্রতিষ্ঠান"))
+                : (comment.author || getCurrentText("Citizen", "নাগরিক"));
+            const imageUrl = isInstitution ? comment.sender_institution_logo : comment.sender_profile_image;
+            const initials = String(senderName).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "CF";
+            const avatar = imageUrl
+                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='${escapeHTML(initials)}'">`
+                : escapeHTML(senderType === "system" ? "CF" : initials);
+            const senderLabel = isInstitution ? getCurrentText("Official institution", "সরকারি প্রতিষ্ঠান")
+                : senderType === "admin" ? getCurrentText("Administrator", "প্রশাসক")
+                : senderType === "authority" ? getCurrentText("Authority", "কর্তৃপক্ষ") : "";
+            return `<article class="newsfeed-comment newsfeed-comment--${escapeHTML(senderType)}">
+                <span class="newsfeed-comment-avatar" aria-hidden="true">${avatar}</span>
+                <div class="newsfeed-comment-body">
+                    <header class="newsfeed-comment-heading"><strong>${escapeHTML(senderName)}</strong>${senderLabel ? `<span class="newsfeed-comment-role">${escapeHTML(senderLabel)}</span>` : ""}<time>${escapeHTML(formatReportDateTime(comment.created_at))}</time></header>
+                    <p>${escapeHTML(comment.comment_text)}</p>
+                </div>
+            </article>`;
+        }).join("") : `<p class="newsfeed-comment-loading">${escapeHTML(getCurrentText("No comments yet. Start the conversation.", "এখনও মন্তব্য নেই। আলোচনা শুরু করুন।"))}</p>`;
         panel.dataset.loaded = "true";
     } catch (error) {
         commentList.innerHTML = `<p class="newsfeed-comment-loading">${escapeHTML(error.message || getCurrentText("Unable to load comments.", "মন্তব্য লোড করা যায়নি।"))}</p>`;
@@ -1991,7 +2006,26 @@ async function loadCitizenNotifications() {
         target.classList.add("citizen-announcement-list");
         target.innerHTML = notifications.map(item => {
             const originalTitle = item.title || "Civic Fix update";
-            return `<article class="citizen-announcement ${item.is_read ? "read" : "unread"}"><div><strong class="citizen-notification-title" data-original-title="${escapeHTML(originalTitle)}">${escapeHTML(translateCitizenNotificationTitle(originalTitle))}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time class="citizen-notification-timestamp" data-created-at="${escapeHTML(item.created_at || "")}">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>${item.is_read ? `<span class="citizen-notification-read-label">${escapeHTML(getCurrentText("Read", "পঠিত"))}</span>` : `<button type="button" class="small-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(getCurrentText("Mark read", "পড়া হিসেবে চিহ্নিত করুন"))}</button>`}</article>`;
+            const senderType = String(item.sender_type || (item.sender_name ? "admin" : "system")).toLowerCase();
+            const senderName = item.sender_name || getCurrentText("Civic Fix System", "সিভিক ফিক্স সিস্টেম");
+            const imageUrl = senderType === "institution" ? item.sender_institution_logo : item.sender_profile_image;
+            const initials = senderType === "system" ? "CF" : String(senderName).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+            const avatar = imageUrl
+                ? `<img src="${escapeHTML(imageUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='${escapeHTML(initials || "CF")}'">`
+                : escapeHTML(initials || "CF");
+            const senderLabel = senderType === "institution" ? getCurrentText("Official institution", "সরকারি প্রতিষ্ঠান")
+                : senderType === "admin" ? getCurrentText("Administrator", "প্রশাসক")
+                : senderType === "system" ? getCurrentText("Civic Fix System", "সিভিক ফিক্স সিস্টেম") : "";
+            return `<article class="citizen-announcement ${item.is_read ? "read" : "unread"} citizen-announcement--${escapeHTML(senderType)}">
+                <span class="citizen-notification-avatar" aria-hidden="true">${avatar}</span>
+                <div class="citizen-notification-copy">
+                    <header class="citizen-notification-sender"><strong>${escapeHTML(senderName)}</strong>${senderLabel ? `<span>${escapeHTML(senderLabel)}</span>` : ""}</header>
+                    <strong class="citizen-notification-title" data-original-title="${escapeHTML(originalTitle)}">${escapeHTML(translateCitizenNotificationTitle(originalTitle))}</strong>
+                    <p>${escapeHTML(item.message || "")}</p>
+                    <time class="citizen-notification-timestamp" data-created-at="${escapeHTML(item.created_at || "")}">${escapeHTML(formatNotificationDateTime(item.created_at))}</time>
+                </div>
+                ${item.is_read ? `<span class="citizen-notification-read-label">${escapeHTML(getCurrentText("Read", "পঠিত"))}</span>` : `<button type="button" class="small-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(getCurrentText("Mark read", "পড়া হিসেবে চিহ্নিত করুন"))}</button>`}
+            </article>`;
         }).join("");
     } catch (error) {
         if (!hasLoadedCitizenNotifications) target.innerHTML = `<div class="notification-empty" data-notification-state="error"><p>${escapeHTML(getCurrentText("Unable to load notifications. Please try again.", "নোটিফিকেশন লোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"))}</p></div>`;
