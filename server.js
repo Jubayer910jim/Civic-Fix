@@ -2004,6 +2004,7 @@ app.post(
             const account = await getInstitutionAccount(getLoggedInUserId(req));
             if (!account) {
                 await connection.rollback().catch(() => {});
+                deleteUploadedFiles(files);
                 for (const id of cloudAssets) await destroyImage(id);
                 return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
             }
@@ -2014,6 +2015,7 @@ app.post(
             );
             if (!assigned.length) {
                 await connection.rollback();
+                deleteUploadedFiles(files);
                 for (const id of cloudAssets) await destroyImage(id);
                 return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
             }
@@ -2079,6 +2081,7 @@ app.put(
             if (cloudAssets.length) deleteUploadedFiles(files);
             const account = await getInstitutionAccount(getLoggedInUserId(req));
             if (!account) {
+                deleteUploadedFiles(files);
                 for (const id of cloudAssets) await destroyImage(id);
                 return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
             }
