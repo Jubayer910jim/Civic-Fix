@@ -559,8 +559,7 @@ function updateStatistics() {
 
     const forwarded = reports.filter(function (report) {
 
-        return report.status === "Forwarded" ||
-               report.status === "In Progress";
+        return report.statusValue === "forwarded";
 
     }).length;
 
@@ -679,8 +678,7 @@ function renderReports() {
 
 
         const matchesStatus = selectedStatus === "all" ||
-            report.status === selectedStatus ||
-            (selectedStatus === "Forwarded" && report.status === "In Progress");
+            report.status === selectedStatus;
 
 
         const matchesPriority =
@@ -1634,7 +1632,7 @@ function navigateToAdminSection(targetId) {
     });
     sidebar.classList.remove("open");
     if (targetId === "admin-notifications") loadAdminNotifications();
-    if (targetId === "analytics") window.loadAdminAnalytics?.();
+    if (targetId === "analytics") { window.loadAdminAnalytics?.(); window.refreshAdminAnalyticsMap?.(); }
 }
 
 window.openAdminAnalyticsReport = async reportId => {
