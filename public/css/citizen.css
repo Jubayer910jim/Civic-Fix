@@ -844,3 +844,216 @@ body.dark .inbox-message.mine .inbox-message-content{background:#203b35}
 .cf-history-activity-image{display:block;width:min(190px,100%);overflow:hidden;border:1px solid var(--line,#344054);border-radius:12px;background:var(--surface,#111827)}
 .cf-history-activity-image img{display:block;width:100%;height:132px;object-fit:cover}
 @media(max-width:520px){.cf-history-activity-image{width:min(100%,240px)}.cf-history-activity-image img{height:150px}}
+
+
+/* Citizen analytics refresh — align chart language with Admin Analytics */
+#section-my-analytics {
+    --citizen-chart-line: var(--cf-brand, #12806e);
+    --citizen-chart-resolved: #489b72;
+    gap: 18px;
+}
+#section-my-analytics .citizen-analytics-heading {
+    align-items: flex-end;
+    gap: 18px;
+}
+#section-my-analytics .citizen-analytics-heading h1 {
+    margin: 3px 0 5px;
+    font-size: clamp(25px, 2.5vw, 32px);
+    font-weight: 800;
+    letter-spacing: -.035em;
+}
+#section-my-analytics .citizen-analytics-heading p {
+    margin: 0;
+    max-width: 620px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.55;
+}
+#section-my-analytics .citizen-analytics-period-label {
+    min-width: 165px;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 750;
+}
+#section-my-analytics .citizen-analytics-period-label select {
+    min-height: 40px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 650;
+}
+#section-my-analytics .citizen-analytics-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0;
+}
+#section-my-analytics .citizen-analytics-stat {
+    position: relative;
+    min-height: 104px;
+    padding: 15px 16px;
+    border-radius: 14px;
+    box-shadow: 0 5px 17px rgb(24 50 56 / 4%);
+    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+#section-my-analytics .citizen-analytics-stat:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 9px 22px rgb(24 50 56 / 8%);
+}
+#section-my-analytics .citizen-analytics-stat > div > span {
+    font-size: 11px;
+    font-weight: 700;
+}
+#section-my-analytics .citizen-analytics-stat strong {
+    margin: 7px 0 3px;
+    font-size: clamp(22px, 2vw, 27px);
+    font-weight: 800;
+    letter-spacing: -.035em;
+}
+#section-my-analytics .citizen-analytics-grid {
+    gap: 15px;
+}
+#section-my-analytics .citizen-analytics-card,
+#section-my-analytics .citizen-analytics-recent {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: 0 8px 24px rgb(24 50 56 / 5%);
+}
+#section-my-analytics .citizen-analytics-card {
+    padding: 18px;
+}
+#section-my-analytics .citizen-analytics-card-heading {
+    margin-bottom: 15px;
+}
+#section-my-analytics .citizen-analytics-card-heading h2 {
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: -.015em;
+}
+#section-my-analytics .citizen-analytics-card-heading p {
+    font-size: 12px;
+    line-height: 1.5;
+}
+#section-my-analytics .citizen-analytics-activity-card {
+    grid-column: 1 / -1;
+}
+#section-my-analytics .citizen-analytics-chart {
+    min-height: 220px;
+    padding-top: 2px;
+}
+#section-my-analytics .citizen-analytics-chart svg {
+    height: 220px;
+}
+#section-my-analytics .citizen-analytics-grid-line {
+    stroke: var(--line);
+    stroke-width: 1;
+    opacity: .9;
+}
+#section-my-analytics .citizen-analytics-axis-label {
+    fill: var(--muted);
+    font: 10px Inter, "Hind Siliguri", sans-serif;
+}
+#section-my-analytics .citizen-analytics-activity-line {
+    stroke: var(--citizen-chart-line);
+    stroke-width: 2.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+#section-my-analytics .citizen-analytics-activity-point {
+    fill: var(--surface);
+    stroke: var(--citizen-chart-line);
+    stroke-width: 2.4;
+}
+#section-my-analytics .citizen-analytics-statuses,
+#section-my-analytics .citizen-analytics-categories {
+    gap: 14px;
+}
+#section-my-analytics .citizen-analytics-status-row,
+#section-my-analytics .citizen-analytics-category-row > div {
+    font-size: 11px;
+    font-weight: 650;
+}
+#section-my-analytics .citizen-analytics-status-row > i,
+#section-my-analytics .citizen-analytics-category-row > i {
+    height: 7px;
+    border-radius: 99px;
+}
+#section-my-analytics .citizen-analytics-status-row > i em,
+#section-my-analytics .citizen-analytics-category-row > i em {
+    background: var(--citizen-chart-line);
+}
+#section-my-analytics .citizen-analytics-resolution-content {
+    gap: 15px;
+}
+#section-my-analytics .citizen-resolution-rate {
+    border-color: color-mix(in srgb, var(--citizen-chart-line) 18%, var(--surface));
+    border-right-color: var(--citizen-chart-line);
+    border-bottom-color: var(--citizen-chart-line);
+}
+#section-my-analytics .citizen-analytics-impact {
+    margin: 0;
+    border-radius: 16px;
+    background: linear-gradient(115deg, color-mix(in srgb, var(--citizen-chart-line) 8%, var(--surface)), var(--surface));
+    box-shadow: 0 8px 24px rgb(24 50 56 / 4%);
+}
+#section-my-analytics .citizen-analytics-recent {
+    margin: 0;
+    padding: 18px;
+}
+#section-my-analytics .citizen-analytics-table th {
+    font-size: 10px;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+#section-my-analytics .citizen-analytics-table td {
+    font-size: 12px;
+}
+#section-my-analytics .citizen-analytics-data-note {
+    margin: -5px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.55;
+}
+body.dark #section-my-analytics .citizen-analytics-stat,
+body.dark #section-my-analytics .citizen-analytics-card,
+body.dark #section-my-analytics .citizen-analytics-recent {
+    background: var(--surface);
+    border-color: var(--line);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
+}
+body.dark #section-my-analytics .citizen-analytics-stat strong,
+body.dark #section-my-analytics .citizen-analytics-card-heading h2,
+body.dark #section-my-analytics .citizen-analytics-table td {
+    color: var(--ink);
+}
+body.dark #section-my-analytics .citizen-analytics-impact {
+    border-color: var(--line);
+    background: linear-gradient(115deg, color-mix(in srgb, #168b7a 15%, var(--surface)), var(--surface));
+}
+body.dark #section-my-analytics .citizen-analytics-impact-mark {
+    background: #1e403a;
+    color: #8fe0c4;
+}
+body.dark #section-my-analytics .citizen-analytics-milestones span {
+    border-color: #365a4d;
+    background: #1b302b;
+    color: #a7e0c7;
+}
+@media (max-width: 900px) {
+    #section-my-analytics .citizen-analytics-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+    #section-my-analytics .citizen-analytics-heading { align-items: stretch; flex-direction: column; }
+    #section-my-analytics .citizen-analytics-period-label { width: 100%; }
+    #section-my-analytics .citizen-analytics-stats { grid-template-columns: 1fr 1fr; gap: 9px; }
+    #section-my-analytics .citizen-analytics-stat { min-height: 92px; padding: 12px; gap: 9px; }
+    #section-my-analytics .citizen-analytics-stat-icon { width: 32px; height: 32px; border-radius: 10px; }
+    #section-my-analytics .citizen-analytics-grid { grid-template-columns: 1fr; }
+    #section-my-analytics .citizen-analytics-activity-card { grid-column: auto; }
+    #section-my-analytics .citizen-analytics-card,
+    #section-my-analytics .citizen-analytics-recent { padding: 14px; }
+    #section-my-analytics .citizen-analytics-chart,
+    #section-my-analytics .citizen-analytics-chart svg { min-height: 205px; height: 205px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #section-my-analytics .citizen-analytics-stat { transition: none; }
+}
