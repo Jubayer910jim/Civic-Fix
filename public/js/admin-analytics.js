@@ -7,6 +7,7 @@
     const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
     const dateText = value => value ? new Date(value).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "—";
     let page = 1, pages = 1, total = 0, timer = 0, initialized = false, map = null, mapLayer = null, heatLayer = null, requestToken = 0, currentData = null, lastMapSignature = "";
+    let mapResizeObserver = null, mapTileLayer = null;
     const knownLocationOptions = new Map();
     const responseCache = new Map();
     const analyticsCacheTtlMs = 20000;
@@ -175,23 +176,70 @@
     }
     function renderMap(locations) {
         const host = $("analyticsMap"), empty = $("analyticsLocationEmpty");
-        if (!window.L || !locations.length) { host.hidden = true; empty.hidden = false; empty.textContent = window.L ? "No repeated complaint clusters with coordinates are available for these filters." : "The map library could not load. Cluster counts remain protected and are not shown as exact addresses."; if (mapLayer) mapLayer.clearLayers(); heatLayer?.setPoints([]); lastMapSignature = ""; return; }
-        host.hidden = false; empty.hidden = true;
-        if (!map) { map = L.map(host, { scrollWheelZoom: false }).setView([locations[0].latitude, locations[0].longitude], 11); L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }).addTo(map); heatLayer = createHeatLayer().addTo(map); mapLayer = L.layerGroup().addTo(map); }
-        const signature = locations.map(item => `${item.key}:${item.total}:${item.resolved}:${item.pending}:${item.in_progress}:${item.common_category}`).join(";");
-        if (signature === lastMapSignature) { window.setTimeout(() => map.invalidateSize(), 0); return; }
-        lastMapSignature = signature;
-        heatLayer.setPoints(locations);
-        mapLayer.clearLayers();
-        const bounds = [];
-        for (const item of locations) {
-            const point = [item.latitude, item.longitude]; bounds.push(point);
-            const popup = `<div class="analytics-map-popup"><strong>${esc(item.label)}</strong><span>${number(item.total)} reports · ${esc(item.common_category)} most common</span><span>${number(item.resolved)} resolved · ${number(item.pending)} pending · ${number(item.in_progress)} in progress</span><button type="button" data-location-key="${esc(item.key)}">View matching reports</button></div>`;
-            L.circleMarker(point, { radius: Math.min(25, 8 + Math.sqrt(item.total) * 2), color: "#087b69", weight: 2, fillColor: item.total >= 10 ? "#d17b31" : "#31b99a", fillOpacity: .78 }).bindTooltip(`${number(item.total)} reports in approximate area`).bindPopup(popup).addTo(mapLayer);
+        const validLocations = (Array.isArray(locations) ? locations : []).filter(item =>
+            Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) &&
+            Number(item.latitude) >= -90 && Number(item.latitude) <= 90 &&
+            Number(item.longitude) >= -180 && Number(item.longitude) <= 180 &&
+            Number(item.total) > 0
+        );
+        if (!window.L) {
+            host.hidden = true; empty.hidden = false;
+            empty.textContent = "The map service did not load. Check the network connection or allow the Leaflet CDN.";
+            lastMapSignature = ""; return;
         }
-        if (bounds.length > 1) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 12 }); else if (bounds[0]) map.setView(bounds[0], 11);
-        window.setTimeout(() => map.invalidateSize(), 150);
+        if (!validLocations.length) {
+            host.hidden = true; empty.hidden = false;
+            empty.textContent = "No repeated complaint clusters with valid GPS coordinates match these filters. Try a wider date range or reset the filters.";
+            if (mapLayer) mapLayer.clearLayers();
+            if (heatLayer) heatLayer.setPoints([]);
+            lastMapSignature = ""; return;
+        }
+        host.hidden = false; empty.hidden = true;
+        if (!map) {
+            map = L.map(host, { scrollWheelZoom: true, preferCanvas: true, zoomControl: true }).setView([validLocations[0].latitude, validLocations[0].longitude], 11);
+            mapTileLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
+            }).addTo(map);
+            mapTileLayer.on("tileerror", () => {
+                const note = $("analyticsGeoNote");
+                if (note && !note.textContent.includes("Map tiles")) note.textContent += " Map tiles could not be loaded; check your connection or content blocker.";
+            });
+            heatLayer = createHeatLayer().addTo(map);
+            mapLayer = L.layerGroup().addTo(map);
+            if ("ResizeObserver" in window) {
+                mapResizeObserver = new ResizeObserver(() => {
+                    if (!host.hidden && map) map.invalidateSize({ pan: false });
+                });
+                mapResizeObserver.observe(host);
+            }
+        }
+        const signature = validLocations.map(item => `${item.key}:${item.total}:${item.resolved}:${item.pending}:${item.in_progress}:${item.common_category}`).join(";");
+        if (signature !== lastMapSignature) {
+            lastMapSignature = signature;
+            heatLayer.setPoints(validLocations);
+            mapLayer.clearLayers();
+            const bounds = [];
+            for (const item of validLocations) {
+                const point = [Number(item.latitude), Number(item.longitude)];
+                bounds.push(point);
+                const popup = `<div class="analytics-map-popup"><strong>${esc(item.label)}</strong><span>${number(item.total)} reports · ${esc(item.common_category)} most common</span><span>${number(item.resolved)} resolved · ${number(item.pending)} pending · ${number(item.in_progress)} in progress</span><button type="button" data-location-key="${esc(item.key)}">View matching reports</button></div>`;
+                L.circleMarker(point, { radius: Math.min(25, 8 + Math.sqrt(Number(item.total)) * 2), color: "#087b69", weight: 2, fillColor: Number(item.total) >= 10 ? "#d17b31" : "#31b99a", fillOpacity: .78 })
+                    .bindTooltip(`${number(item.total)} reports in approximate area`)
+                    .bindPopup(popup).addTo(mapLayer);
+            }
+            if (bounds.length > 1) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 12 });
+            else map.setView(bounds[0], 12);
+        }
+        const refreshSize = () => { if (map && !host.hidden) map.invalidateSize({ pan: false }); };
+        window.requestAnimationFrame(refreshSize);
+        window.setTimeout(refreshSize, 180);
+        window.setTimeout(refreshSize, 500);
     }
+    window.refreshAdminAnalyticsMap = () => {
+        if (!map || $("analytics").hidden) return;
+        window.requestAnimationFrame(() => map.invalidateSize({ pan: false }));
+        window.setTimeout(() => map && map.invalidateSize({ pan: false }), 180);
+    };
     function renderComplaints(data) {
         $("analyticsComplaintCount").textContent = `${number(data.pagination.total)} matching reports`;
         pages = data.pagination.pages; page = data.pagination.page; total = data.pagination.total;
