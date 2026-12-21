@@ -713,19 +713,31 @@ router.get("/reports/:reportId", async (req, res) => {
 });
 
 router.get("/stats", async (_req, res) => {
+    let connection;
     try {
-        const [[stats]] = await db.query(
-            `SELECT COUNT(*) AS total_reports,
-                    SUM(status IN ('pending','submitted','under_review')) AS pending_reports,
+        await ensureReportStatisticsSchema(db);
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        await initializeReportStatistics(connection);
+        const [[historical]] = await connection.query(
+            "SELECT total_submitted FROM public_report_statistics WHERE statistics_id = 1"
+        );
+        const [[live]] = await connection.query(
+            `SELECT SUM(status IN ('pending','submitted','under_review')) AS pending_reports,
                     SUM(status IN ('forwarded','in_progress')) AS forwarded_reports,
                     (SELECT COUNT(DISTINCT report_id) FROM admin_ai_suggestions
                      WHERE is_suspicious = 1 OR is_possible_duplicate = 1) AS flagged_reports
              FROM reports`
         );
+        await connection.commit();
+        const stats = { ...live, total_reports: Number(historical?.total_submitted || 0) };
         res.json({ success: true, stats });
     } catch (error) {
+        if (connection) await connection.rollback().catch(() => {});
         console.error("Admin stats error:", error.message);
         res.status(500).json({ success: false, message: "Unable to load dashboard statistics." });
+    } finally {
+        if (connection) connection.release();
     }
 });
 
