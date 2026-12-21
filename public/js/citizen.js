@@ -1269,11 +1269,20 @@ async function loadReportComments(reportId, panel) {
             const senderLabel = isInstitution ? getCurrentText("Official institution", "সরকারি প্রতিষ্ঠান")
                 : senderType === "admin" ? getCurrentText("Administrator", "প্রশাসক")
                 : senderType === "authority" ? getCurrentText("Authority", "কর্তৃপক্ষ") : "";
+            let commentImages = [];
+            try {
+                commentImages = Array.isArray(comment.comment_image_urls)
+                    ? comment.comment_image_urls
+                    : JSON.parse(comment.comment_image_urls || "[]");
+            } catch (_error) { commentImages = []; }
+            const imageMarkup = commentImages.filter(url => typeof url === "string" && /^https:\/\/|^\/uploads\//i.test(url))
+                .map(url => `<a class="newsfeed-comment-image" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHTML(url)}" alt="Photo attached to report update" loading="lazy"></a>`).join("");
             return `<article class="newsfeed-comment newsfeed-comment--${escapeHTML(senderType)}">
                 <span class="newsfeed-comment-avatar" aria-hidden="true">${avatar}</span>
                 <div class="newsfeed-comment-body">
                     <header class="newsfeed-comment-heading"><strong>${escapeHTML(senderName)}</strong>${senderLabel ? `<span class="newsfeed-comment-role">${escapeHTML(senderLabel)}</span>` : ""}<time>${escapeHTML(formatReportDateTime(comment.created_at))}</time></header>
-                    <p>${escapeHTML(comment.comment_text)}</p>
+                    ${comment.comment_text ? `<p>${escapeHTML(comment.comment_text)}</p>` : ""}
+                    ${imageMarkup ? `<div class="newsfeed-comment-images">${imageMarkup}</div>` : ""}
                 </div>
             </article>`;
         }).join("") : `<p class="newsfeed-comment-loading">${escapeHTML(getCurrentText("No comments yet. Start the conversation.", "এখনও মন্তব্য নেই। আলোচনা শুরু করুন।"))}</p>`;
