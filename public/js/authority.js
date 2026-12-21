@@ -52,6 +52,28 @@ async function apiRequest(url, options = {}) {
     if (!response.ok || !data.success) throw new Error(data.message || t("loadError"));
     return data;
 }
+function initials(value) {
+    return String(value || "Civic Fix").trim().split(/\\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "CF";
+}
+function avatarMarkup({ name, profileImage, institutionLogo, type = "citizen" } = {}) {
+    const image = type === "institution" ? institutionLogo : profileImage;
+    const fallback = initials(name);
+    const className = type === "institution" ? "authority-person-avatar institution-avatar" : "authority-person-avatar";
+    return `<span class="${className}" aria-hidden="true">${image ? `<img src="${escapeHTML(image)}" alt="" loading="lazy" onerror="this.parentElement.textContent='${fallback}'">` : escapeHTML(fallback)}</span>`;
+}
+async function loadAuthorityProfile() {
+    try {
+        const data = await apiRequest("/api/authority/profile");
+        const profile = data.profile || {};
+        $("accountName").textContent = profile.full_name || "Civic Fix Authority";
+        $("accountAvatar").innerHTML = profile.profile_image
+            ? `<img src="${escapeHTML(profile.profile_image)}" alt="" onerror="this.parentElement.textContent='${initials(profile.full_name)}'">`
+            : escapeHTML(initials(profile.full_name));
+        $("accountAvatar").setAttribute("aria-label", profile.full_name || "Authority profile");
+    } catch (error) {
+        console.warn("Authority profile unavailable:", error.message);
+    }
+}
 function statusText(status) {
     const key = String(status || "").toLowerCase();
     const keys = {pending:"awaiting",submitted:"submitted",under_review:"underReview",forwarded:"forwarded",in_progress:"inProgress",resolved:"resolved",closed:"closed",rejected:"rejected"};
@@ -83,7 +105,12 @@ function renderFeedback() {
     const feedback = dashboardData.feedback || [];
     $("feedbackSectionCount").textContent = Number(feedback.length).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US");
     if (!feedback.length) { $("feedbackList").innerHTML = `<div class="table-state">${escapeHTML(t("noFeedback"))}</div>`; return; }
-    $("feedbackList").innerHTML = feedback.map(item => `<article class="feedback-item"><p>${escapeHTML(item.comment_text)}</p><footer><span>${escapeHTML(item.citizen_name || "Citizen")} · ${escapeHTML(item.institution_name || t("unknownInstitution"))}</span><span>${escapeHTML(item.tracking_code || `#${item.report_id}`)} · ${escapeHTML(new Date(item.created_at).toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {day:"2-digit",month:"short",year:"numeric",timeZone:"Asia/Dhaka"}))}</span></footer></article>`).join("");
+    $("feedbackList").innerHTML = feedback.map(item => {
+        let images = [];
+        try { images = Array.isArray(item.comment_image_urls) ? item.comment_image_urls : JSON.parse(item.comment_image_urls || "[]"); } catch (_error) {}
+        const photos = images.filter(url => typeof url === "string" && (/^https:\\/\\//i.test(url) || /^\\/uploads\\//i.test(url))).map(url => `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer"><img class="authority-feedback-photo" src="${escapeHTML(url)}" alt="Citizen report photo" loading="lazy"></a>`).join("");
+        return `<article class="feedback-item"><header class="authority-feedback-author">${avatarMarkup({name:item.citizen_name,profileImage:item.citizen_profile_image})}<strong>${escapeHTML(item.citizen_name || "Citizen")}</strong><span>${escapeHTML(item.institution_name || t("unknownInstitution"))}</span></header><p>${escapeHTML(item.comment_text || "")}</p>${photos ? `<div class="authority-feedback-photos">${photos}</div>` : ""}<footer><span>${escapeHTML(item.tracking_code || `#${item.report_id}`)}</span><span>${escapeHTML(new Date(item.created_at).toLocaleDateString(currentLanguage === "bn" ? "bn-BD" : "en-GB", {day:"2-digit",month:"short",year:"numeric",timeZone:"Asia/Dhaka"}))}</span></footer></article>`;
+    }).join("");
 }
 function renderDashboard() {
     const locale = currentLanguage === "bn" ? "bn-BD" : "en-US";
@@ -132,7 +159,12 @@ async function loadAuthorityNotifications() {
         const unread = authorityAnnouncements.filter(item => !item.is_read).length;
         const badge = $("navNotificationCount"); badge.textContent = String(unread); badge.hidden = unread === 0;
         if (!authorityAnnouncements.length) { list.innerHTML = `<div class="table-state">${escapeHTML(t("noNotifications"))}</div>`; return; }
-        list.innerHTML = authorityAnnouncements.map(item => `<article class="authority-notification ${item.is_read ? "read" : "unread"}"><div><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || "Civic Fix")}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", { day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true, timeZone:"Asia/Dhaka" }))}</time></div>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`).join("");
+        list.innerHTML = authorityAnnouncements.map(item => {
+            const senderType = item.sender_type || "system";
+            const senderName = item.sender_person_name || item.sender_name || "Civic Fix";
+            const avatar = avatarMarkup({name:senderName,profileImage:item.sender_profile_image,institutionLogo:item.sender_institution_logo,type:senderType});
+            return `<article class="authority-notification ${item.is_read ? "read" : "unread"}">${avatar}<div class="authority-notification-body"><strong>${escapeHTML(item.title || "Civic Fix update")}</strong><p>${escapeHTML(item.message || "")}</p><small>${escapeHTML(item.sender_name || senderName)}${item.sender_role ? " · " + escapeHTML(item.sender_role) : ""}${item.report_title ? ` · ${escapeHTML(item.report_title)}` : ""}</small><time>${escapeHTML(new Date(item.created_at).toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", { day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true, timeZone:"Asia/Dhaka" }))}</time></div>${item.is_read ? "" : `<button type="button" class="refresh-button" data-read-announcement="${Number(item.announcement_id)}">${escapeHTML(t("markRead"))}</button>`}</article>`;
+        }).join("");
     } catch (error) { list.innerHTML = `<div class="table-state">${escapeHTML(error.message || t("loadError"))}</div>`; }
 }
 async function loadDashboard(showSuccess = false) {
@@ -146,7 +178,7 @@ async function loadDashboard(showSuccess = false) {
     try {
         const dashboard = await apiRequest("/api/authority/dashboard");
         dashboardData = dashboard;
-        $("accountName").textContent = "CivicFix Authority";
+        await loadAuthorityProfile();
         renderDashboard();
         await loadAuthorityNotifications();
         $("lastRefreshed").textContent = `${t("updated")}: ${new Date().toLocaleTimeString(currentLanguage === "bn" ? "bn-BD" : "en-US", {hour:"2-digit",minute:"2-digit",hour12:true,timeZone:"Asia/Dhaka"})}`;
