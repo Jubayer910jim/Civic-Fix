@@ -2839,6 +2839,16 @@ body:not(.dark-admin) .admin-footer {
 }
 
 
-/* Images received in the admin direct-message workspace. */
-.admin-chat-image-link{display:block;max-width:100%;margin-top:7px;overflow:hidden;border-radius:10px}
-.admin-chat-image{display:block;width:auto;max-width:min(340px,100%);max-height:280px;object-fit:contain;border-radius:10px}
+/* Keep admin-sent messages clearly visible in the admin chat only. */
+.admin-chat-messages{align-items:stretch;}
+.admin-chat-message{display:flex;align-items:flex-end;gap:9px;max-width:min(88%,620px);min-width:0;align-self:flex-start;}
+.admin-chat-message.mine{align-self:flex-end;flex-direction:row-reverse;}
+.admin-chat-message-content{box-sizing:border-box;min-width:0;max-width:calc(100% - 40px);width:max-content;padding:10px 13px;border:1px solid var(--cf-border,#dce5ee);border-radius:14px;background:#f1f5f9;color:#243447;overflow-wrap:anywhere;}
+.admin-chat-message.mine .admin-chat-message-content{border-color:#0f766e;background:#0f766e;color:#fff;}
+.admin-chat-message-content p{margin:0;color:inherit;white-space:pre-wrap;overflow-wrap:anywhere;}
+.admin-chat-message-content time{display:block;margin-top:5px;color:#d1fae5;font-size:10px;text-align:right;}
+.admin-chat-message.theirs .admin-chat-message-content time{color:#64748b;}
+body.dark-admin .admin-chat-message-content{border-color:#3a4b60;background:#263548;color:#e8eef6;}
+body.dark-admin .admin-chat-message.mine .admin-chat-message-content{border-color:#0f766e;background:#0f766e;color:#fff;}
+body.dark-admin .admin-chat-message.mine .admin-chat-message-content time{color:#d1fae5;}
+@media(max-width:760px){.admin-chat-message{max-width:94%;}}
