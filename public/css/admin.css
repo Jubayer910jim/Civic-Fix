@@ -2452,3 +2452,7 @@ body.dark-admin .admin-notification-avatar{background:#263a36;border-color:#405a
 .institution-logo-editor>small{display:block;margin-top:7px;color:var(--muted);font-size:10px}
 @media(max-width:560px){.institution-logo-editor>div{flex-direction:column}.institution-logo-save{width:100%}}
 body.dark-admin .institution-logo-editor{background:#1e302a;border-color:#3a5147}
+
+/* Branded initials for platform roles; real institution and citizen avatars remain image-backed. */
+.admin-announcement-item--admin .admin-notification-avatar,.admin-announcement-item--system .admin-notification-avatar{background:linear-gradient(145deg,#174d78,#287db0);border-color:#2c79a5;color:#fff}
+.admin-announcement-item--authority .admin-notification-avatar{background:linear-gradient(145deg,#176747,#27966a);border-color:#27845e;color:#fff}
