@@ -395,13 +395,6 @@ async function loadInstitutions() {
         if (directoryFilter) directoryFilter.innerHTML = '<option value="">All institutions</option>';
         if (announcementInstitution) announcementInstitution.innerHTML = '<option value="">All institution users</option>';
         const fallbackIcons = ["🏙️", "💧", "⚡", "🏢"];
-        const institutionLogo = name => {
-            const value = String(name || "").toLowerCase();
-            if (value.includes("wasa") || value.includes("water supply")) return "https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Dhaka_Water_Supply_and_Sewerage_Authority.svg";
-            if (value.includes("city corporation") || value.includes("corporation") || value.includes("dncc") || value.includes("dscc")) return "https://erevenue.dncc.gov.bd/images/logo_TL_Print.png";
-            if (value.includes("polli") || value.includes("palli") || value.includes("bidyut") || value.includes("biddut")) return "https://www.tbsnews.net/sites/default/files/styles/author/public/organization/logo/bangladesh_rural_electrification_board.jpg";
-            return "";
-        };
         (data.institutions || []).forEach((institution, index) => {
             const option = document.createElement("option");
             option.value = institution.institution_name;
@@ -419,7 +412,7 @@ async function loadInstitutions() {
             const item = document.createElement("div");
             item.className = "institution-item";
             item.dataset.institutionId = String(institution.institution_id);
-            const logoUrl = institutionLogo(institution.institution_name);
+            const logoUrl = institution.logo_url || "";
             const forwardedReports = Array.isArray(institution.forwarded_reports) ? institution.forwarded_reports : [];
             const completedReports = Array.isArray(institution.completed_reports) ? institution.completed_reports : [];
             const forwardedTotal = Math.max(0, Number(institution.reports_forwarded ?? forwardedReports.length) || 0);
@@ -452,6 +445,11 @@ async function loadInstitutions() {
                         <div class="institution-card-title-row"><h3>${escapeHTML(institution.institution_name)}</h3>${accountStatus}</div>
                         ${typeBadge || accountLabel}
                     </div>
+                </div>
+                <div class="institution-logo-editor">
+                    <label for="institution-logo-${Number(institution.institution_id)}">Official logo URL</label>
+                    <div><input id="institution-logo-${Number(institution.institution_id)}" type="url" inputmode="url" placeholder="https://… (official logo)" value="${escapeHTML(logoUrl)}" maxlength="500"><button type="button" class="institution-logo-save" data-save-institution-logo="${Number(institution.institution_id)}">Save logo</button></div>
+                    <small>Use a verified HTTPS image URL. Leave blank to use the initials fallback.</small>
                 </div>
                 <div class="institution-card-stats">
                     <div class="institution-stat forwarded-stat"><span class="institution-stat-icon" aria-hidden="true">↗</span><div><strong>${forwardedTotal.toLocaleString()}</strong><small>Reports forwarded</small></div></div>
@@ -489,6 +487,32 @@ async function loadInstitutions() {
             grid.appendChild(item);
         });
         if (!data.institutions?.length) grid.textContent = "No institutions have been added to the database yet.";
+        grid.querySelectorAll("[data-save-institution-logo]").forEach(button => {
+            button.addEventListener("click", async () => {
+                const institutionId = Number(button.dataset.saveInstitutionLogo);
+                const input = document.getElementById("institution-logo-" + institutionId);
+                const logoUrl = String(input?.value || "").trim();
+                button.disabled = true;
+                const previousText = button.textContent;
+                button.textContent = "Saving…";
+                try {
+                    const response = await fetch("/api/admin/institutions/" + institutionId + "/logo", {
+                        method: "PATCH",
+                        credentials: "same-origin",
+                        headers: { "Content-Type": "application/json", Accept: "application/json" },
+                        body: JSON.stringify({ logo_url: logoUrl })
+                    });
+                    const result = await response.json().catch(() => ({}));
+                    if (!response.ok || !result.success) throw new Error(result.message || "Unable to save institution logo.");
+                    await loadInstitutions();
+                    showToast?.("Institution logo updated.", "success");
+                } catch (error) {
+                    showToast?.(error.message || "Unable to save institution logo.", "error");
+                    button.disabled = false;
+                    button.textContent = previousText;
+                }
+            });
+        });
         updateInstitutionDirectoryCount();
         return true;
     } catch (error) {
