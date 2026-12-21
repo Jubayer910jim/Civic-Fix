@@ -1759,12 +1759,7 @@ async function openReportHistory(reportId) {
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.success) throw new Error(data.message || "Unable to load report history.");
         const events = Array.isArray(data.history) ? data.history : [];
-        if (!events.length) { content.innerHTML = '<div class="report-history-empty">No historical status events are available yet. New updates will appear here as they happen.</div>'; return; }
-        content.innerHTML = `<ol class="report-history-timeline">${events.map(item => {
-            const date = new Date(item.created_at);
-            const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString(currentLanguage === "bn" ? "bn-BD" : "en-US", { day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true, timeZone:"Asia/Dhaka" });
-            return `<li class="report-history-event"><span class="report-history-dot" aria-hidden="true">✓</span><article><div class="report-history-event-top"><h3>${escapeHTML(item.action_label || getTranslatedStatus(item.new_status))}</h3><span class="report-history-role">${escapeHTML(item.actor_role || "system")}</span></div><time>${escapeHTML(when)}</time><p>${escapeHTML(item.remarks || "")}</p><small>Updated by ${escapeHTML(item.actor_name || "System")}</small></article></li>`;
-        }).join("")}</ol>`;
+        renderComplaintHistory(report, events);
     } catch (error) { content.innerHTML = `<div class="report-history-empty error">${escapeHTML(error.message || "Unable to load report history.")}</div>`; }
 }
 function closeReportHistory() {
