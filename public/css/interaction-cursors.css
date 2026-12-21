@@ -18,6 +18,11 @@
   [role="tab"],
   [role="menuitem"],
   [data-clickable="true"],
+  [data-status-filter],
+  [data-citizen-report-filter],
+  [data-metric-target],
+  [data-report-filter],
+  [data-admin-profile-card],
   .clickable,
   .is-clickable,
   .nav-link,
@@ -85,7 +90,7 @@
     transition: background-color 160ms ease, color 160ms ease;
   }
 
-  :where([data-clickable="true"], .clickable, .is-clickable):not(:disabled):hover {
+  :where([data-clickable="true"], [data-status-filter], [data-citizen-report-filter], [data-metric-target], [data-report-filter], [data-admin-profile-card], .clickable, .is-clickable):not(:disabled):hover {
     transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
   }
 }
