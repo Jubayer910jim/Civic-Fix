@@ -585,7 +585,7 @@
                         <label class="announcement-filter-field"><span>Audience</span><select id="announcementAudienceFilter"><option value="all">All audiences</option><option value="citizen">Citizens</option><option value="institution">Institution users</option><option value="authority">Authorities</option><option value="admin">Admins</option><option value="user">Direct message</option></select></label>
                         <label class="announcement-filter-field"><span>From</span><input type="date" id="announcementDateFrom"></label>
                         <label class="announcement-filter-field"><span>To</span><input type="date" id="announcementDateTo"></label>
-                        <label class="announcement-filter-field announcement-sort-field"><span>Sort</span><select id="announcementSort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+                        <label class="announcement-filter-field announcement-sort-field"><span>Sort</span><select id="announcementSort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label><button type="button" class="announcement-clear-filters" id="clearAnnouncementFilters">Clear filters</button>
                     </div>
                     <div id="adminAnnouncementList" class="admin-announcement-list" aria-live="polite"></div>
                 </div>
@@ -593,7 +593,7 @@
                     <div class="announcement-detail-header"><span class="announcement-eyebrow">OFFICIAL ANNOUNCEMENT</span><button type="button" class="announcement-dialog-close" id="closeAnnouncementDetails" aria-label="Close announcement details">×</button></div>
                     <div class="announcement-detail-meta"><span id="announcementDetailAudience"></span><span id="announcementDetailStatus"></span></div>
                     <h2 id="announcementDetailTitle"></h2>
-                    <div class="announcement-detail-byline"><span><span>Published by</span> <strong id="announcementDetailPublisher"></strong></span><time id="announcementDetailDate"></time></div>
+                    <div class="announcement-detail-byline"><span class="announcement-detail-publisher"><span class="announcement-publisher-avatar" id="announcementDetailPublisherAvatar" aria-hidden="true">CF</span><span><span>Published by</span> <strong id="announcementDetailPublisher"></strong></span></span><time id="announcementDetailDate"></time></div>
                     <div class="announcement-detail-content" id="announcementDetailContent"></div>
                 </dialog>
             </section>

@@ -1763,14 +1763,19 @@ function renderAdminAnnouncements() {
         const preview = message.length > 210 ? `${message.slice(0, 210).trimEnd()}…` : message;
         const date = new Date(item.created_at);
         const dateTime = Number.isFinite(date.getTime()) ? date.toISOString() : "";
+        const publisherInitials = String(publisher).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "CF";
+        const publisherAvatar = item.publisher_profile_image
+            ? `<img src="${escapeHTML(item.publisher_profile_image)}" alt="" loading="lazy" data-announcement-avatar-fallback="${escapeHTML(publisherInitials)}">`
+            : escapeHTML(["admin", "system"].includes(String(item.publisher_role || "admin").toLowerCase()) ? "CF" : publisherInitials);
         return `<article class="announcement-card" data-announcement-card="${Number(item.announcement_id)}">
             <div class="announcement-card-topline"><span class="announcement-audience-badge">${escapeHTML(audienceLabel)}</span><span class="announcement-status-badge"><span aria-hidden="true">●</span> Published</span></div>
             <h3>${escapeHTML(item.title || "Civic Fix announcement")}</h3>
             <p class="announcement-card-preview">${escapeHTML(preview)}</p>
-            <div class="announcement-card-byline"><span class="announcement-publisher"><span class="announcement-publisher-avatar" aria-hidden="true">${escapeHTML(String(publisher).trim().slice(0, 1).toUpperCase() || "C")}</span><span><small>Published by</small><strong>${escapeHTML(publisher)}</strong></span></span><time datetime="${escapeHTML(dateTime)}">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>
-            <div class="announcement-card-footer"><span class="announcement-official-label"><span aria-hidden="true">✓</span> Civic Fix official update</span><button type="button" class="announcement-read-more" aria-label="Read full announcement" data-announcement-open="${Number(item.announcement_id)}">Read more <span aria-hidden="true">→</span></button></div>
+            <div class="announcement-card-byline"><span class="announcement-publisher"><span class="announcement-publisher-avatar" aria-hidden="true">${publisherAvatar}</span><span><small>Published by</small><strong>${escapeHTML(publisher)}</strong></span></span><time datetime="${escapeHTML(dateTime)}">${escapeHTML(formatNotificationDateTime(item.created_at))}</time></div>
+            <div class="announcement-card-footer"><span class="announcement-official-label"><span aria-hidden="true">✓</span> Civic Fix official update</span><button type="button" class="announcement-read-more" aria-label="Read full announcement" data-announcement-open="${Number(item.announcement_id)}">Read announcement <span aria-hidden="true">→</span></button></div>
         </article>`;
     }).join("");
+    container.querySelectorAll("[data-announcement-avatar-fallback]").forEach(image => image.addEventListener("error", () => { image.parentElement.textContent = image.dataset.announcementAvatarFallback || "CF"; }, { once: true }));
 }
 
 function openAnnouncementDetails(announcementId) {
@@ -1781,6 +1786,8 @@ function openAnnouncementDetails(announcementId) {
     document.getElementById("announcementDetailAudience").textContent = getAnnouncementAudience(item);
     document.getElementById("announcementDetailStatus").textContent = "Published";
     document.getElementById("announcementDetailPublisher").textContent = item.publisher_name || item.publisher_username || "Civic Fix Admin";
+    const detailAvatar = document.getElementById("announcementDetailPublisherAvatar");
+    if (detailAvatar) { const name = item.publisher_name || item.publisher_username || "Civic Fix Admin"; const initials = String(name).trim().split(/\\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "CF"; detailAvatar.innerHTML = item.publisher_profile_image ? `<img src="${escapeHTML(item.publisher_profile_image)}" alt="">` : escapeHTML(["admin", "system"].includes(String(item.publisher_role || "admin").toLowerCase()) ? "CF" : initials); detailAvatar.querySelector("img")?.addEventListener("error", () => { detailAvatar.textContent = initials; }, { once: true }); }
     document.getElementById("announcementDetailDate").textContent = formatNotificationDateTime(item.created_at);
     document.getElementById("announcementDetailContent").textContent = item.message || "";
     if (!dialog.open) dialog.showModal();
@@ -2392,3 +2399,11 @@ async function initializeDashboard() {
 
 
 initializeDashboard();
+
+
+document.getElementById("clearAnnouncementFilters")?.addEventListener("click", () => {
+    for (const id of ["announcementSearch", "announcementDateFrom", "announcementDateTo"]) document.getElementById(id).value = "";
+    document.getElementById("announcementAudienceFilter").value = "all";
+    document.getElementById("announcementSort").value = "newest";
+    renderAdminAnnouncements();
+});
