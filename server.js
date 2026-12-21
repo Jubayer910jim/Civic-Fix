@@ -1975,133 +1975,162 @@ app.put("/api/institution/reports/:reportId/schedule", requireRole("institution"
     }
 });
 
-app.post("/api/institution/reports/:reportId/comments", requireRole("institution"), async (req, res) => {
-    const reportId = Number(req.params.reportId);
-    const comment = typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
-    if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
-    if (!comment || comment.length > 1000) return res.status(400).json({ success: false, message: "Write an explanation of up to 1000 characters." });
+app.post(
+    "/api/institution/reports/:reportId/comments",
+    requireRole("institution"),
+    upload.array("images", 3),
+    async (req, res) => {
+        const reportId = Number(req.params.reportId);
+        const comment = typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
+        const files = req.files || [];
+        const storedImages = [];
+        const cloudAssets = [];
+        const reject = (status, message) => {
+            deleteUploadedFiles(files);
+            return res.status(status).json({ success: false, message });
+        };
+        if (!Number.isSafeInteger(reportId) || reportId < 1) return reject(400, "Invalid report.");
+        if ((!comment && !files.length) || comment.length > 1000) return reject(400, "Write an explanation of up to 1000 characters or attach a photo.");
+        if (files.length && !cloudImageStorageConfigured && process.env.NODE_ENV === "production") return reject(503, "Image storage is not configured yet.");
 
-    const connection = await db.getConnection();
-    try {
-        const account = await getInstitutionAccount(getLoggedInUserId(req));
-        if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
-        await connection.beginTransaction();
-        const [assigned] = await connection.query(
-            `SELECT r.report_id, r.user_id, r.title, r.status
-             FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id
-             WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE`,
-            [reportId, account.institution_id]
-        );
-        if (!assigned.length) {
-            await connection.rollback();
-            return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
-        }
-        const report = assigned[0];
-        const [result] = await connection.query(
-            "INSERT INTO report_comments (report_id, user_id, comment_text) VALUES (?, ?, ?)",
-            [reportId, getLoggedInUserId(req), comment]
-        );
-        await connection.query(
-            `INSERT INTO report_status_history
-             (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks)
-             VALUES (?, ?, ?, ?, 'institution', 'Institution update', ?)`,
-            [reportId, report.status || "pending", report.status || "pending", getLoggedInUserId(req), comment]
-        );
-        const message = `${account.institution_name} update on “${report.title || `Report CF-${reportId}`}”: ${comment}`;
-        if (report.user_id) {
-            await connection.query(
-                `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
-                 VALUES ('Institution report update', ?, 'user', ?, ?, ?)`,
-                [message, report.user_id, reportId, getLoggedInUserId(req)]
+        const connection = await db.getConnection();
+        try {
+            for (const file of files) {
+                const asset = await uploadLocalImage(file.path, "reports", path.parse(file.filename).name);
+                if (asset) cloudAssets.push(asset.publicId);
+                storedImages.push(asset ? asset.url : "/uploads/reports/" + file.filename);
+            }
+            if (cloudAssets.length) deleteUploadedFiles(files);
+            const account = await getInstitutionAccount(getLoggedInUserId(req));
+            if (!account) {
+                await connection.rollback().catch(() => {});
+                for (const id of cloudAssets) await destroyImage(id);
+                return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
+            }
+            await connection.beginTransaction();
+            const [assigned] = await connection.query(
+                "SELECT r.report_id, r.user_id, r.title, r.status FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE",
+                [reportId, account.institution_id]
             );
-        }
-        await connection.query(
-            `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
-             VALUES ('Institution report update', ?, 'admin', NULL, ?, ?)`,
-            [message, reportId, getLoggedInUserId(req)]
-        );
-        const [[savedComment]] = await connection.query(
-            `SELECT c.comment_id, c.comment_text, c.created_at,
-                    u.user_id AS author_user_id, u.full_name AS author, u.username AS author_username,
-                    u.role AS author_role, u.profile_image AS author_profile_image,
-                    'institution' AS sender_type, i.institution_name AS sender_name,
-                    i.institution_name AS sender_institution_name, i.logo_url AS sender_institution_logo
-             FROM report_comments c JOIN users u ON u.user_id = c.user_id
-             JOIN institution_user_accounts m ON m.user_id = u.user_id
-             JOIN institutions i ON i.institution_id = m.institution_id
-             WHERE c.comment_id = ? LIMIT 1`,
-            [result.insertId]
-        );
-        await connection.commit();
-        return res.status(201).json({ success: true, comment: savedComment });
-    } catch (error) {
-        await connection.rollback().catch(() => {});
-        console.error("Institution report comment error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to post the report explanation." });
-    } finally {
-        connection.release();
-    }
-});
-
-app.put("/api/institution/reports/:reportId/resolution-note", requireRole("institution"), async (req, res) => {
-    const reportId = Number(req.params.reportId);
-    const resolutionNote = typeof req.body?.resolution_note === "string" ? req.body.resolution_note.trim() : "";
-    if (!Number.isSafeInteger(reportId) || reportId < 1) return res.status(400).json({ success: false, message: "Invalid report." });
-    if (!resolutionNote || resolutionNote.length > 3000) return res.status(400).json({ success: false, message: "Write a resolution note of up to 3000 characters." });
-
-    let connection;
-    try {
-        const account = await getInstitutionAccount(getLoggedInUserId(req));
-        if (!account) return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
-        connection = await db.getConnection();
-        await connection.beginTransaction();
-        const [assigned] = await connection.query(
-            `SELECT r.report_id, r.user_id, r.title, r.status
-             FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id
-             WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE`,
-            [reportId, account.institution_id]
-        );
-        if (!assigned.length) {
-            await connection.rollback();
-            return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
-        }
-        if (!["resolved", "closed"].includes(String(assigned[0].status || "").toLowerCase())) {
-            await connection.rollback();
-            return res.status(409).json({ success: false, message: "Mark the case resolved before adding its resolution note." });
-        }
-        await connection.query(
-            `INSERT INTO institution_report_resolution_notes
-                (report_id, institution_id, resolution_note, created_by_user_id)
-             VALUES (?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE institution_id = VALUES(institution_id),
-                resolution_note = VALUES(resolution_note), created_by_user_id = VALUES(created_by_user_id)`,
-            [reportId, account.institution_id, resolutionNote, getLoggedInUserId(req)]
-        );
-
-        const report = assigned[0];
-        const message = `${account.institution_name} resolved “${report.title || `Report CF-${reportId}`}”. Resolution: ${resolutionNote}`;
-        if (report.user_id) {
-            await connection.query(
-                `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
-                 VALUES ('Report resolution note', ?, 'user', ?, ?, ?)`,
-                [message, report.user_id, reportId, getLoggedInUserId(req)]
+            if (!assigned.length) {
+                await connection.rollback();
+                for (const id of cloudAssets) await destroyImage(id);
+                return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
+            }
+            const report = assigned[0];
+            const [result] = await connection.query(
+                "INSERT INTO report_comments (report_id, user_id, comment_text, comment_image_urls) VALUES (?, ?, ?, ?)",
+                [reportId, getLoggedInUserId(req), comment || "Shared progress photos.", storedImages.length ? JSON.stringify(storedImages) : null]
             );
+            await connection.query(
+                "INSERT INTO report_status_history (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks) VALUES (?, ?, ?, ?, 'institution', 'Institution update', ?)",
+                [report.status || "pending", report.status || "pending", reportId, getLoggedInUserId(req), comment || "Shared progress photos."]
+            );
+            const message = account.institution_name + " update on “" + (report.title || ("Report CF-" + reportId)) + "”: " + (comment || "Progress photos added.");
+            if (report.user_id) {
+                await connection.query(
+                    "INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES ('Institution report update', ?, 'user', ?, ?, ?)",
+                    [message, report.user_id, reportId, getLoggedInUserId(req)]
+                );
+            }
+            await connection.query(
+                "INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES ('Institution report update', ?, 'admin', NULL, ?, ?)",
+                [message, reportId, getLoggedInUserId(req)]
+            );
+            await connection.commit();
+            return res.status(201).json({ success: true, message: "Progress update posted.", comment_id: result.insertId });
+        } catch (error) {
+            await connection.rollback().catch(() => {});
+            deleteUploadedFiles(files);
+            for (const id of cloudAssets) await destroyImage(id);
+            console.error("Institution report comment error:", error.message);
+            return res.status(500).json({ success: false, message: "Unable to post the report explanation." });
+        } finally {
+            connection.release();
         }
-        await connection.query(
-            `INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id)
-             VALUES ('Report resolution note', ?, 'admin', NULL, ?, ?)`,
-            [message, reportId, getLoggedInUserId(req)]
-        );
-        await connection.commit();
-        return res.json({ success: true, message: "Resolution note saved and shared with the citizen and admins." });
-    } catch (error) {
-        await connection?.rollback().catch(() => {});
-        console.error("Institution resolution note error:", error.message);
-        return res.status(500).json({ success: false, message: "Unable to save the resolution note." });
-    } finally {
-        connection?.release();
     }
-});
+);
+
+app.put(
+    "/api/institution/reports/:reportId/resolution-note",
+    requireRole("institution"),
+    upload.array("images", 3),
+    async (req, res) => {
+        const reportId = Number(req.params.reportId);
+        const resolutionNote = typeof req.body?.resolution_note === "string" ? req.body.resolution_note.trim() : "";
+        const files = req.files || [];
+        const storedImages = [];
+        const cloudAssets = [];
+        const reject = (status, message) => {
+            deleteUploadedFiles(files);
+            return res.status(status).json({ success: false, message });
+        };
+        if (!Number.isSafeInteger(reportId) || reportId < 1) return reject(400, "Invalid report.");
+        if ((!resolutionNote && !files.length) || resolutionNote.length > 3000) return reject(400, "Write a resolution note of up to 3000 characters or attach a photo.");
+        if (files.length && !cloudImageStorageConfigured && process.env.NODE_ENV === "production") return reject(503, "Image storage is not configured yet.");
+
+        let connection;
+        try {
+            for (const file of files) {
+                const asset = await uploadLocalImage(file.path, "reports", path.parse(file.filename).name);
+                if (asset) cloudAssets.push(asset.publicId);
+                storedImages.push(asset ? asset.url : "/uploads/reports/" + file.filename);
+            }
+            if (cloudAssets.length) deleteUploadedFiles(files);
+            const account = await getInstitutionAccount(getLoggedInUserId(req));
+            if (!account) {
+                for (const id of cloudAssets) await destroyImage(id);
+                return res.status(403).json({ success: false, message: "Your account is not linked to an institution." });
+            }
+            connection = await db.getConnection();
+            await connection.beginTransaction();
+            const [assigned] = await connection.query(
+                "SELECT r.report_id, r.user_id, r.title, r.status FROM reports r JOIN admin_report_assignments a ON a.report_id = r.report_id WHERE r.report_id = ? AND a.institution_id = ? FOR UPDATE",
+                [reportId, account.institution_id]
+            );
+            if (!assigned.length) {
+                await connection.rollback();
+                for (const id of cloudAssets) await destroyImage(id);
+                return res.status(404).json({ success: false, message: "This report is not assigned to your institution." });
+            }
+            const report = assigned[0];
+            if (!["resolved", "closed"].includes(String(report.status || "").toLowerCase())) {
+                await connection.rollback();
+                for (const id of cloudAssets) await destroyImage(id);
+                return res.status(409).json({ success: false, message: "Mark the case resolved before adding its resolution note." });
+            }
+            await connection.query(
+                "INSERT INTO institution_report_resolution_notes (report_id, institution_id, resolution_note, created_by_user_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE institution_id = VALUES(institution_id), resolution_note = VALUES(resolution_note), created_by_user_id = VALUES(created_by_user_id)",
+                [reportId, account.institution_id, resolutionNote || "Resolution photos attached.", getLoggedInUserId(req)]
+            );
+            await connection.query(
+                "INSERT INTO report_comments (report_id, user_id, comment_text, comment_image_urls) VALUES (?, ?, ?, ?)",
+                [reportId, getLoggedInUserId(req), resolutionNote || "Resolution photos shared by the institution.", storedImages.length ? JSON.stringify(storedImages) : null]
+            );
+            const message = account.institution_name + " resolved “" + (report.title || ("Report CF-" + reportId)) + "”. " + (resolutionNote || "Resolution photos added.");
+            if (report.user_id) {
+                await connection.query(
+                    "INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES ('Report resolution note', ?, 'user', ?, ?, ?)",
+                    [message, report.user_id, reportId, getLoggedInUserId(req)]
+                );
+            }
+            await connection.query(
+                "INSERT INTO admin_announcements (title, message, audience, recipient_user_id, report_id, created_by_user_id) VALUES ('Report resolution note', ?, 'admin', NULL, ?, ?)",
+                [message, reportId, getLoggedInUserId(req)]
+            );
+            await connection.commit();
+            return res.json({ success: true, message: "Resolution note posted to the report comments." });
+        } catch (error) {
+            await connection?.rollback().catch(() => {});
+            deleteUploadedFiles(files);
+            for (const id of cloudAssets) await destroyImage(id);
+            console.error("Institution resolution note error:", error.message);
+            return res.status(500).json({ success: false, message: "Unable to save the resolution note." });
+        } finally {
+            connection?.release();
+        }
+    }
+);
 
 app.patch("/api/institution/reports/:reportId/status", requireRole("institution"), async (req, res) => {
     const reportId = Number(req.params.reportId);
