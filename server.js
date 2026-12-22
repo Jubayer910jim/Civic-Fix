@@ -2716,6 +2716,80 @@ app.put(
 
 
 // ==========================================
+// Reverse geocode browser GPS coordinates into a readable address.
+// GPS coordinates remain the authoritative point; this address is a map-data label.
+app.get("/api/citizen/reverse-geocode", requireRole("citizen"), async (req, res) => {
+    const latitude = Number(req.query.lat);
+    const longitude = Number(req.query.lon);
+
+    if (
+        !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180
+    ) {
+        return res.status(400).json({ success: false, message: "Valid latitude and longitude are required." });
+    }
+
+    // Keep six decimal places for cache separation (roughly 0.1 m at the equator).
+    const cacheKey = `${latitude.toFixed(6)},${longitude.toFixed(6)}`;
+    const cached = geocodeResultCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+        return res.json({ success: true, address: cached.address, cached: true });
+    }
+
+    try {
+        // Nominatim's public service asks applications to stay at or below one
+        // request per second. Serialize uncached lookups across this server process.
+        const lookup = geocodeRequestQueue.then(async () => {
+            const waitMs = Math.max(0, 1100 - (Date.now() - lastGeocodeRequestAt));
+            if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+            lastGeocodeRequestAt = Date.now();
+
+            const url = new URL("https://nominatim.openstreetmap.org/reverse");
+            url.search = new URLSearchParams({
+                format: "jsonv2",
+                lat: String(latitude),
+                lon: String(longitude),
+                zoom: "18",
+                addressdetails: "1",
+                "accept-language": "bn,en"
+            }).toString();
+
+            const response = await fetch(url, {
+                headers: {
+                    "User-Agent": process.env.CIVIC_FIX_GEOCODER_USER_AGENT || "CivicFix/1.0 (civicfix@gmail.com)",
+                    "Accept": "application/json"
+                },
+                signal: AbortSignal.timeout(10000)
+            });
+            if (!response.ok) {
+                throw new Error(`Geocoding provider returned HTTP ${response.status}`);
+            }
+            const data = await response.json();
+            const address = typeof data.display_name === "string" ? data.display_name.trim() : "";
+            if (!address) return null;
+
+            // Bound memory usage and keep address labels fresh for 24 hours.
+            if (geocodeResultCache.size >= 1000) {
+                const oldestKey = geocodeResultCache.keys().next().value;
+                if (oldestKey) geocodeResultCache.delete(oldestKey);
+            }
+            geocodeResultCache.set(cacheKey, { address, expiresAt: Date.now() + 24 * 60 * 60 * 1000 });
+            return address;
+        });
+        geocodeRequestQueue = lookup.then(() => undefined, () => undefined);
+
+        const address = await lookup;
+        if (!address) {
+            return res.status(404).json({ success: false, message: "No street or area address was found for these coordinates." });
+        }
+        return res.json({ success: true, address, cached: false });
+    } catch (error) {
+        console.error("Citizen reverse geocoding error:", error.message);
+        return res.status(502).json({ success: false, message: "Address lookup is temporarily unavailable. Your GPS coordinates are still available." });
+    }
+});
+
+
 // 19. GET LOGGED-IN CITIZEN REPORTS
 // ==========================================
 
