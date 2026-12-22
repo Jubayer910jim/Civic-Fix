@@ -61,7 +61,7 @@ test("public statistics endpoint has no write methods", async () => {
 });
 
 test("API access control rejects unauthenticated protected routes", async () => {
-    for (const path of ["/api/authority/announcements", "/api/institution/reports", "/api/admin/reports", "/api/citizen/reports"]) {
+    for (const path of ["/api/authority/announcements", "/api/institution/reports", "/api/admin/reports", "/api/citizen/reports", "/api/citizen/reverse-geocode?lat=23.8309865&lon=90.2581903"]) {
         const response = await fetch(`${baseUrl}${path}`);
         assert.equal(response.status, 401, `${path} should require a signed-in user`);
     }
