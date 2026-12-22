@@ -29,6 +29,8 @@ const db = mysql.createPool({
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
     port: Number(process.env.DB_PORT),
+    // Use full Unicode support for Bengali, emoji, and other 4-byte characters.
+    charset: "utf8mb4",
     // MySQL DATE/TIMESTAMP values are stored/read as UTC; format them as Asia/Dhaka in the UI.
     timezone: "Z",
 
