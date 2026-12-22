@@ -558,7 +558,14 @@ router.post("/register", async (req, res) => {
 
             createdUserId = null;
 
-            console.error("Registration email error:", emailError.message);
+            console.error("Registration email error:", {
+                stage: emailError.emailStage || "unknown",
+                code: emailError.code || "EMAIL_DELIVERY_ERROR",
+                providerStatus: emailError.providerStatus,
+                providerCode: emailError.providerCode,
+                providerReason: emailError.providerReason,
+                providerMessage: emailError.providerMessage
+            });
 
             if (isPermanentlyRejectedRecipient(emailError, normalizedEmail)) {
                 return res.status(400).json({
