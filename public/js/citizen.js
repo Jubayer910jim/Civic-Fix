@@ -347,7 +347,7 @@ function captureBestGpsPosition() {
 
                 if (accuracy <= GPS_TARGET_ACCURACY_METRES) {
                     accurateReadings.push(position);
-                    const stablePair = accurateReadings.some(previous => {
+                    const stablePair = accurateReadings.slice(0, -1).some(previous => {
                         const distance = getDistanceBetweenCoordinates(
                             { latitude: previous.coords.latitude, longitude: previous.coords.longitude },
                             { latitude: position.coords.latitude, longitude: position.coords.longitude }
@@ -2608,9 +2608,9 @@ if ($("locationButton")) {
             button.textContent = originalText;
         } finally {
             button.disabled = false;
-            if (button.textContent !== originalText && !button.textContent.includes("Finding")) {
-                button.textContent = getCurrentText("◎ Location added", "◎ অবস্থান যুক্ত হয়েছে");
-            }
+            button.textContent = citizenCurrentLocation
+                ? getCurrentText("◎ Location added", "◎ অবস্থান যুক্ত হয়েছে")
+                : originalText;
         }
     });
 }
