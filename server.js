@@ -918,6 +918,15 @@ async function addImagesToReports(
 // ==========================================
 
 
+// Public legal pages (no authentication required).
+app.get("/privacy-policy", (_req, res) => {
+    res.sendFile(path.join(__dirname, "public", "privacy-policy.html"));
+});
+
+app.get("/terms", (_req, res) => {
+    res.sendFile(path.join(__dirname, "public", "terms.html"));
+});
+
 // Public website files
 
 app.use(
