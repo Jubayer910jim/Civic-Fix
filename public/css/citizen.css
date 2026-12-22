@@ -895,3 +895,40 @@ body.dark .inbox-message-image{border:1px solid var(--line)}
 @media(max-width:560px){
     .citizen-page .newsfeed-map-panel{height:58vh;min-height:320px;padding:8px}
 }
+
+/* Final newsfeed map alignment override.
+   The earlier sticky positioning (top:92px) leaves a visible blank strip
+   above the map panel. Keep the map panel aligned with the reports column. */
+.citizen-page .newsfeed-layout{
+    align-items:stretch !important;
+}
+.citizen-page .newsfeed-layout > .newsfeed-map-panel{
+    position:relative !important;
+    top:auto !important;
+    align-self:stretch !important;
+    margin-top:0 !important;
+    height:min(76vh,820px) !important;
+    min-height:420px !important;
+    max-height:none !important;
+    box-sizing:border-box !important;
+}
+.citizen-page .newsfeed-layout > .newsfeed-map-panel > #newsfeedMap{
+    position:absolute !important;
+    inset:11px !important;
+    width:calc(100% - 22px) !important;
+    height:calc(100% - 22px) !important;
+    min-height:0 !important;
+    box-sizing:border-box !important;
+}
+@media(max-width:900px){
+    .citizen-page .newsfeed-layout > .newsfeed-map-panel{
+        height:62vh !important;
+        min-height:360px !important;
+    }
+}
+@media(max-width:560px){
+    .citizen-page .newsfeed-layout > .newsfeed-map-panel{
+        height:58vh !important;
+        min-height:320px !important;
+    }
+}
