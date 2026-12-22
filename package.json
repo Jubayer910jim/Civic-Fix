@@ -26,7 +26,8 @@
     "reset:institution-passwords": "node scripts/seedInstitutionAccounts.js --reset-passwords",
     "migrate:uploads:cloudinary": "node scripts/migrateUploadsToCloudinary.js",
     "seed:test-citizens": "node scripts/seedFiveCitizensFiftyReports.js",
-    "seed:test-savar": "node scripts/seedSavarCitizensSixAndSeven.js"
+    "seed:test-savar": "node scripts/seedSavarCitizensSixAndSeven.js",
+    "seed:test-dhaka": "node scripts/seedDhakaCitizensEightAndNine.js"
   },
   "keywords": [],
   "author": "",
