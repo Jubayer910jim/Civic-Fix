@@ -282,6 +282,104 @@ async function apiRequest(url, options = {}) {
 }
 
 
+/*
+ * Collect live browser location updates and prefer a stable reading at or
+ * below the 50 m target. The browser-provided accuracy remains an estimate;
+ * this routine never fabricates or mathematically "improves" that value.
+ */
+const GPS_TARGET_ACCURACY_METRES = 50;
+const GPS_CAPTURE_WINDOW_MS = 25000;
+
+function getDistanceBetweenCoordinates(first, second) {
+    const toRadians = degrees => degrees * Math.PI / 180;
+    const earthRadiusMetres = 6371000;
+    const latitudeDelta = toRadians(second.latitude - first.latitude);
+    const longitudeDelta = toRadians(second.longitude - first.longitude);
+    const firstLatitude = toRadians(first.latitude);
+    const secondLatitude = toRadians(second.latitude);
+    const haversine = Math.sin(latitudeDelta / 2) ** 2 +
+        Math.cos(firstLatitude) * Math.cos(secondLatitude) *
+        Math.sin(longitudeDelta / 2) ** 2;
+    return 2 * earthRadiusMetres * Math.asin(Math.sqrt(Math.min(1, haversine)));
+}
+
+function captureBestGpsPosition() {
+    return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+            reject(new Error("Geolocation is not supported by this browser."));
+            return;
+        }
+
+        let watchId = null;
+        let timeoutId = null;
+        let bestPosition = null;
+        const accurateReadings = [];
+
+        const finish = (error = null) => {
+            if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+            if (timeoutId !== null) window.clearTimeout(timeoutId);
+            if (error && !bestPosition) {
+                reject(error);
+                return;
+            }
+            if (!bestPosition) {
+                reject(new Error("No GPS reading was received. Please try again."));
+                return;
+            }
+
+            const accuracy = Number(bestPosition.coords.accuracy);
+            resolve({
+                position: bestPosition,
+                accuracy: Number.isFinite(accuracy) ? accuracy : null,
+                targetReached: Number.isFinite(accuracy) && accuracy <= GPS_TARGET_ACCURACY_METRES,
+                readingsReceived: accurateReadings.length
+            });
+        };
+
+        try {
+            watchId = navigator.geolocation.watchPosition(position => {
+                const accuracy = Number(position.coords.accuracy);
+                if (!Number.isFinite(accuracy) || accuracy <= 0) return;
+
+                if (!bestPosition || accuracy < Number(bestPosition.coords.accuracy)) {
+                    bestPosition = position;
+                }
+
+                if (accuracy <= GPS_TARGET_ACCURACY_METRES) {
+                    accurateReadings.push(position);
+                    const stablePair = accurateReadings.some(previous => {
+                        const distance = getDistanceBetweenCoordinates(
+                            { latitude: previous.coords.latitude, longitude: previous.coords.longitude },
+                            { latitude: position.coords.latitude, longitude: position.coords.longitude }
+                        );
+                        return distance <= GPS_TARGET_ACCURACY_METRES;
+                    });
+
+                    // Two independent readings within the target range and close
+                    // to each other reduce the chance of accepting a transient fix.
+                    if (accurateReadings.length >= 2 && stablePair) finish();
+                }
+            }, error => {
+                // Permission denial is definitive. Other provider errors may still
+                // leave a usable reading already collected during this watch.
+                if (error && error.code === 1) finish(error);
+                else if (bestPosition) finish();
+                else finish(error || new Error("Unable to obtain a GPS reading."));
+            }, {
+                enableHighAccuracy: true,
+                timeout: GPS_CAPTURE_WINDOW_MS,
+                maximumAge: 0
+            });
+        } catch (error) {
+            finish(error);
+            return;
+        }
+
+        timeoutId = window.setTimeout(() => finish(), GPS_CAPTURE_WINDOW_MS);
+    });
+}
+
+
 /* =========================================================
    4. CITIZEN PROFILE AND GREETING
 ========================================================= */
@@ -1128,41 +1226,49 @@ if ($("newsfeedMapLocate")) {
     });
 }
 if ($("newsfeedLocateButton")) {
-    $("newsfeedLocateButton").addEventListener("click", () => {
+    $("newsfeedLocateButton").addEventListener("click", async () => {
         const intentId = ++newsfeedLocationIntentId;
+        const button = $("newsfeedLocateButton");
         if (!navigator.geolocation) {
             showToast(getCurrentText("Location is not supported by this browser.", "এই ব্রাউজারে অবস্থান সুবিধা নেই।"));
             return;
         }
-        const button = $("newsfeedLocateButton");
+
         button.disabled = true;
-        button.textContent = getCurrentText("Finding your area…", "আপনার এলাকা খোঁজা হচ্ছে…");
-        navigator.geolocation.getCurrentPosition(position => {
-            if (intentId !== newsfeedLocationIntentId) {
-                button.disabled = false;
-                button.textContent = getCurrentText("Use my location", "আমার অবস্থান ব্যবহার করুন");
-                return;
-            }
-            citizenCurrentLocation = { latitude: position.coords.latitude, longitude: position.coords.longitude };
+        button.textContent = getCurrentText("Checking GPS accuracy…", "GPS নির্ভুলতা যাচাই করা হচ্ছে…");
+        try {
+            const capture = await captureBestGpsPosition();
+            if (intentId !== newsfeedLocationIntentId) return;
+            const position = capture.position;
+            citizenCurrentLocation = {
+                latitude: position.coords.latitude,
+                longitude: position.coords.longitude,
+                accuracy: capture.accuracy
+            };
             newsfeedAreaLocation = null;
             const mapSearchStatus = $("newsfeedMapSearchStatus");
             if (mapSearchStatus) mapSearchStatus.hidden = true;
             if ($("latitude")) $("latitude").value = position.coords.latitude.toFixed(7);
             if ($("longitude")) $("longitude").value = position.coords.longitude.toFixed(7);
-            button.disabled = false;
-            button.textContent = getCurrentText("Update my location", "আমার অবস্থান আপডেট করুন");
-            loadNewsfeed();
-        }, error => {
-            button.disabled = false;
-            if (intentId !== newsfeedLocationIntentId) {
-                button.textContent = getCurrentText("Use my location", "আমার অবস্থান ব্যবহার করুন");
-                return;
+            if (!capture.targetReached) {
+                showToast(getCurrentText(
+                    "GPS is still less accurate than ±50 m. The best available point was used; retry outdoors for better accuracy.",
+                    "GPS নির্ভুলতা এখনও ±৫০ মিটারের চেয়ে কম নির্ভুল। সেরা উপলব্ধ অবস্থান ব্যবহার করা হয়েছে; আরও ভালো ফলের জন্য বাইরে গিয়ে আবার চেষ্টা করুন।"
+                ));
             }
-            button.textContent = getCurrentText("Use my location", "আমার অবস্থান ব্যবহার করুন");
-            showToast(error.code === 1
-                ? getCurrentText("Location permission was denied.", "অবস্থানের অনুমতি দেওয়া হয়নি।")
-                : getCurrentText("Could not get your location. Please try again.", "অবস্থান পাওয়া যায়নি। আবার চেষ্টা করুন।"));
-        }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+            loadNewsfeed();
+        } catch (error) {
+            if (intentId === newsfeedLocationIntentId) {
+                showToast(error.code === 1
+                    ? getCurrentText("Location permission was denied.", "অবস্থানের অনুমতি দেওয়া হয়নি।")
+                    : getCurrentText("Could not get your location. Please try again.", "অবস্থান পাওয়া যায়নি। আবার চেষ্টা করুন।"));
+            }
+        } finally {
+            if (intentId === newsfeedLocationIntentId) {
+                button.disabled = false;
+                button.textContent = getCurrentText("Update my location", "আমার অবস্থান আপডেট করুন");
+            }
+        }
     });
 }
 
@@ -2392,7 +2498,7 @@ if ($("issueDescription")) {
 ========================================================= */
 
 if ($("locationButton")) {
-    $("locationButton").addEventListener("click", () => {
+    $("locationButton").addEventListener("click", async () => {
         if (!navigator.geolocation) {
             showToast(getCurrentText(
                 "Location is not supported by this browser.",
@@ -2406,112 +2512,106 @@ if ($("locationButton")) {
             "◎ Use my current location",
             "◎ আমার বর্তমান অবস্থান ব্যবহার করুন"
         );
-
         button.disabled = true;
         button.textContent = getCurrentText(
-            "Getting your location...",
-            "আপনার অবস্থান নেওয়া হচ্ছে..."
+            "Checking GPS accuracy…",
+            "GPS নির্ভুলতা যাচাই করা হচ্ছে…"
         );
 
-        navigator.geolocation.getCurrentPosition(
-            async position => {
-                citizenCurrentLocation = {
-                    latitude: position.coords.latitude,
-                    longitude: position.coords.longitude
-                };
-                const gpsAccuracy = Number.isFinite(position.coords.accuracy)
-                    ? Math.max(1, Math.round(position.coords.accuracy)) : null;
-                const accuracyStatus = $("locationAccuracy");
-                if (accuracyStatus) {
-                    accuracyStatus.textContent = gpsAccuracy
-                        ? getCurrentText(
-                            `GPS point captured (±${gpsAccuracy} m). The address below is matched from map data.`,
-                            `GPS অবস্থান নেওয়া হয়েছে (±${gpsAccuracy} মিটার)। নিচের ঠিকানাটি মানচিত্রের তথ্য থেকে পাওয়া।`
-                        )
-                        : getCurrentText(
-                            "GPS point captured. The address below is matched from map data.",
-                            "GPS অবস্থান নেওয়া হয়েছে। নিচের ঠিকানাটি মানচিত্রের তথ্য থেকে পাওয়া।"
-                        );
-                    accuracyStatus.hidden = false;
-                }
-                if ($("latitude")) {
-                    $("latitude").value = position.coords.latitude.toFixed(7);
-                }
+        try {
+            const capture = await captureBestGpsPosition();
+            const position = capture.position;
+            const gpsAccuracy = capture.accuracy === null
+                ? null : Math.max(1, Math.round(capture.accuracy));
 
-                if ($("longitude")) {
-                    $("longitude").value = position.coords.longitude.toFixed(7);
-                }
+            citizenCurrentLocation = {
+                latitude: position.coords.latitude,
+                longitude: position.coords.longitude,
+                accuracy: gpsAccuracy
+            };
 
-                button.textContent = getCurrentText("Finding your address…", "আপনার ঠিকানা খোঁজা হচ্ছে…");
-                try {
-                    const params = new URLSearchParams({
-                        lat: position.coords.latitude.toFixed(7),
-                        lon: position.coords.longitude.toFixed(7)
-                    });
-                    const result = await apiRequest(`${API_URL}/reverse-geocode?${params.toString()}`);
-                    if (result.address && $("issueLocation")) {
-                        $("issueLocation").value = result.address;
-                        showToast(getCurrentText(
-                            gpsAccuracy && gpsAccuracy > 30
-                                ? `Address and GPS point added, but GPS accuracy is about ±${gpsAccuracy} m. Move outdoors and retry for a more precise point.`
-                                : "Address and GPS point added to your complaint.",
-                            gpsAccuracy && gpsAccuracy > 30
-                                ? `ঠিকানা ও GPS অবস্থান যোগ হয়েছে, তবে GPS নির্ভুলতা প্রায় ±${gpsAccuracy} মিটার। আরও নির্ভুল অবস্থানের জন্য বাইরে গিয়ে আবার চেষ্টা করুন।`
-                                : "আপনার অভিযোগে ঠিকানা ও GPS অবস্থান যোগ হয়েছে।"
-                        ));
-                    } else {
-                        showToast(getCurrentText(
-                            "GPS location was added. Please enter the address or area manually.",
-                            "GPS অবস্থান যোগ হয়েছে। ঠিকানা বা এলাকার নাম লিখুন।"
-                        ));
-                    }
-                } catch (error) {
-                    console.warn("Current location reverse geocoding failed:", error.message);
-                    const gpsFallback = getCurrentText(
-                        `GPS point: ${position.coords.latitude.toFixed(7)}, ${position.coords.longitude.toFixed(7)} (address lookup unavailable)`,
-                        `GPS অবস্থান: ${position.coords.latitude.toFixed(7)}, ${position.coords.longitude.toFixed(7)} (ঠিকানা পাওয়া যায়নি)`
+            const accuracyStatus = $("locationAccuracy");
+            if (accuracyStatus) {
+                accuracyStatus.textContent = capture.targetReached
+                    ? getCurrentText(
+                        "GPS accuracy target reached (±" + gpsAccuracy + " m). Address is matched from map data.",
+                        "GPS নির্ভুলতার লক্ষ্য পূরণ হয়েছে (±" + gpsAccuracy + " মিটার)। ঠিকানাটি মানচিত্রের তথ্য থেকে পাওয়া।"
+                    )
+                    : getCurrentText(
+                        "Best GPS reading: ±" + (gpsAccuracy === null ? "unknown" : gpsAccuracy + " m") + ". The ±50 m target was not reached; move outdoors and retry or verify the pin manually.",
+                        "সেরা GPS রিডিং: ±" + (gpsAccuracy === null ? "অজানা" : gpsAccuracy + " মিটার") + "। ±৫০ মিটারের লক্ষ্য পূরণ হয়নি; বাইরে গিয়ে আবার চেষ্টা করুন অথবা মানচিত্রে অবস্থান যাচাই করুন।"
                     );
-                    if ($("issueLocation") && !$("issueLocation").value.trim()) {
-                        $("issueLocation").value = gpsFallback;
-                    }
-                    showToast(getCurrentText(
-                        "GPS coordinates were saved. The street address could not be matched; please add a nearby road, building or area name.",
-                        "GPS স্থানাঙ্ক সংরক্ষিত হয়েছে। রাস্তার ঠিকানা পাওয়া যায়নি; কাছের রাস্তা, ভবন বা এলাকার নাম যোগ করুন।"
-                    ));
-                } finally {
-                    button.disabled = false;
-                    button.textContent = getCurrentText("◎ Location added", "◎ অবস্থান যুক্ত হয়েছে");
-                }
-            },
-            error => {
-                button.disabled = false;
-                button.textContent = originalText;
-
-                let message = getCurrentText(
-                    "Could not get your location.",
-                    "আপনার অবস্থান নেওয়া যায়নি।"
-                );
-
-                if (error && error.code === 1) {
-                    message = getCurrentText(
-                        "Location permission was denied.",
-                        "অবস্থান ব্যবহারের অনুমতি দেওয়া হয়নি।"
-                    );
-                } else if (error && error.code === 3) {
-                    message = getCurrentText(
-                        "Location request timed out. Please try again.",
-                        "অবস্থান পেতে বেশি সময় লাগছে। আবার চেষ্টা করুন।"
-                    );
-                }
-
-                showToast(message);
-            },
-            {
-                enableHighAccuracy: true,
-                timeout: 30000,
-                maximumAge: 0
+                accuracyStatus.hidden = false;
             }
-        );
+
+            if ($("latitude")) $("latitude").value = position.coords.latitude.toFixed(7);
+            if ($("longitude")) $("longitude").value = position.coords.longitude.toFixed(7);
+            button.textContent = getCurrentText("Finding your address…", "আপনার ঠিকানা খোঁজা হচ্ছে…");
+
+            try {
+                const params = new URLSearchParams({
+                    lat: position.coords.latitude.toFixed(7),
+                    lon: position.coords.longitude.toFixed(7)
+                });
+                const result = await apiRequest(`${API_URL}/reverse-geocode?${params.toString()}`);
+                if (result.address && $("issueLocation")) {
+                    $("issueLocation").value = result.address;
+                } else {
+                    showToast(getCurrentText(
+                        "GPS point added. Please enter the address or area manually.",
+                        "GPS অবস্থান যোগ হয়েছে। ঠিকানা বা এলাকার নাম লিখুন।"
+                    ));
+                }
+            } catch (error) {
+                console.warn("Current location reverse geocoding failed:", error.message);
+                const gpsFallback = getCurrentText(
+                    "GPS point: " + position.coords.latitude.toFixed(7) + ", " + position.coords.longitude.toFixed(7) + " (address lookup unavailable)",
+                    "GPS অবস্থান: " + position.coords.latitude.toFixed(7) + ", " + position.coords.longitude.toFixed(7) + " (ঠিকানা পাওয়া যায়নি)"
+                );
+                if ($("issueLocation") && !$("issueLocation").value.trim()) {
+                    $("issueLocation").value = gpsFallback;
+                }
+                showToast(getCurrentText(
+                    "Coordinates were captured, but the street address could not be matched. Please add a nearby road, building or area name.",
+                    "স্থানাঙ্ক নেওয়া হয়েছে, কিন্তু রাস্তার ঠিকানা পাওয়া যায়নি। কাছের রাস্তা, ভবন বা এলাকার নাম যোগ করুন।"
+                ));
+            }
+
+            if (!capture.targetReached) {
+                showToast(getCurrentText(
+                    "The best available GPS point was added, but it did not meet the ±50 m target. Retry outdoors or verify the location before submitting.",
+                    "সেরা উপলব্ধ GPS অবস্থান যোগ হয়েছে, তবে ±৫০ মিটারের লক্ষ্য পূরণ হয়নি। জমা দেওয়ার আগে বাইরে গিয়ে আবার চেষ্টা করুন অথবা অবস্থান যাচাই করুন।"
+                ));
+            } else {
+                showToast(getCurrentText(
+                    "Location captured with an estimated accuracy of ±" + gpsAccuracy + " m.",
+                    "±" + gpsAccuracy + " মিটার আনুমানিক নির্ভুলতায় অবস্থান নেওয়া হয়েছে।"
+                ));
+            }
+        } catch (error) {
+            let message = getCurrentText(
+                "Could not get your location. Please try again.",
+                "আপনার অবস্থান নেওয়া যায়নি। আবার চেষ্টা করুন।"
+            );
+            if (error && error.code === 1) {
+                message = getCurrentText(
+                    "Location permission was denied.",
+                    "অবস্থান ব্যবহারের অনুমতি দেওয়া হয়নি।"
+                );
+            } else if (error && error.code === 3) {
+                message = getCurrentText(
+                    "GPS timed out. Move outdoors and try again.",
+                    "GPS-এর সময় শেষ হয়েছে। বাইরে গিয়ে আবার চেষ্টা করুন।"
+                );
+            }
+            showToast(message);
+            button.textContent = originalText;
+        } finally {
+            button.disabled = false;
+            if (button.textContent !== originalText && !button.textContent.includes("Finding")) {
+                button.textContent = getCurrentText("◎ Location added", "◎ অবস্থান যুক্ত হয়েছে");
+            }
+        }
     });
 }
 
