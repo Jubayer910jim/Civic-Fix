@@ -1266,6 +1266,8 @@ if ($("newsfeedLocateButton")) {
             return;
         }
 
+        const waitHint = $("newsfeedLocationWaitHint");
+        if (waitHint) waitHint.hidden = false;
         button.disabled = true;
         button.textContent = getCurrentText("Checking GPS accuracy…", "GPS নির্ভুলতা যাচাই করা হচ্ছে…");
         try {
@@ -1299,6 +1301,7 @@ if ($("newsfeedLocateButton")) {
             if (intentId === newsfeedLocationIntentId) {
                 button.disabled = false;
                 button.textContent = getCurrentText("Update my location", "আমার অবস্থান আপডেট করুন");
+                if (waitHint) waitHint.hidden = true;
             }
         }
     });
@@ -2544,6 +2547,8 @@ if ($("locationButton")) {
             "◎ Use my current location",
             "◎ আমার বর্তমান অবস্থান ব্যবহার করুন"
         );
+        const waitHint = $("complaintLocationWaitHint");
+        if (waitHint) waitHint.hidden = false;
         button.disabled = true;
         button.textContent = getCurrentText(
             "Checking GPS accuracy…",
@@ -2643,6 +2648,7 @@ if ($("locationButton")) {
             button.textContent = citizenCurrentLocation
                 ? getCurrentText("◎ Location added", "◎ অবস্থান যুক্ত হয়েছে")
                 : originalText;
+            if (waitHint) waitHint.hidden = true;
         }
     });
 }
