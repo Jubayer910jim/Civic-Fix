@@ -25,7 +25,8 @@
     "migrate:admin": "node scripts/migrateAdminPortal.js",
     "reset:institution-passwords": "node scripts/seedInstitutionAccounts.js --reset-passwords",
     "migrate:uploads:cloudinary": "node scripts/migrateUploadsToCloudinary.js",
-    "seed:test-citizens": "node scripts/seedFiveCitizensFiftyReports.js"
+    "seed:test-citizens": "node scripts/seedFiveCitizensFiftyReports.js",
+    "seed:test-savar": "node scripts/seedSavarCitizensSixAndSeven.js"
   },
   "keywords": [],
   "author": "",
@@ -46,8 +47,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "eslint": "^10.16.0",
-    "globals": "^17.15.0",
-    "nodemon": "^3.1.14"
+    "globals": "^17.15.0"
   },
   "allowScripts": {
     "bcrypt@6.0.0": true
