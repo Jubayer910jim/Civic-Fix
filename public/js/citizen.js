@@ -18,6 +18,8 @@ let citizenCurrentLocation = null;
 let newsfeedReports = [];
 let hasLoadedNewsfeed = false;
 let communityMap = null;
+let communityMapResizeObserver = null;
+let communityMapResizeFrame = null;
 let communityMapMarkers = [];
 let communityReportMarkers = new Map();
 let communitySearchMarker = null;
@@ -885,20 +887,49 @@ function getNewsfeedCenter() {
     return newsfeedAreaLocation || citizenCurrentLocation;
 }
 
+function scheduleCommunityMapResize() {
+    if (!communityMap) return;
+    if (communityMapResizeFrame) window.cancelAnimationFrame(communityMapResizeFrame);
+    communityMapResizeFrame = window.requestAnimationFrame(() => {
+        communityMapResizeFrame = null;
+        if (!communityMap) return;
+        const mapElement = $("newsfeedMap");
+        if (!mapElement || mapElement.clientWidth === 0 || mapElement.clientHeight === 0) return;
+        communityMap.invalidateSize({ animate: false, pan: false });
+    });
+}
+
 function ensureCommunityMap() {
     if (!window.L) return false;
+    const mapElement = $("newsfeedMap");
+    if (!mapElement) return false;
     const center = getNewsfeedCenter() || { latitude: 23.685, longitude: 90.3563 };
     if (!communityMap) {
-        communityMap = L.map("newsfeedMap", { scrollWheelZoom: true }).setView(
+        communityMap = L.map(mapElement, { scrollWheelZoom: true, fadeAnimation: false }).setView(
             [center.latitude, center.longitude], getNewsfeedCenter() ? 13 : 7
         );
         L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
             maxZoom: 19,
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>'
         }).addTo(communityMap);
+
+        // The newsfeed can be initialized while its page section is hidden.
+        // Observe the real map element so Leaflet recalculates after it becomes visible.
+        if (typeof ResizeObserver !== "undefined") {
+            communityMapResizeObserver = new ResizeObserver(scheduleCommunityMapResize);
+            communityMapResizeObserver.observe(mapElement);
+            const panel = mapElement.closest(".newsfeed-map-panel");
+            if (panel) communityMapResizeObserver.observe(panel);
+        }
+        communityMap.whenReady(() => {
+            scheduleCommunityMapResize();
+            window.setTimeout(scheduleCommunityMapResize, 180);
+            window.setTimeout(scheduleCommunityMapResize, 500);
+        });
     } else if (getNewsfeedCenter()) {
         communityMap.setView([center.latitude, center.longitude], communityMap.getZoom());
     }
+    scheduleCommunityMapResize();
     return true;
 }
 function getFilteredNewsfeedReports() {
@@ -1072,7 +1103,8 @@ function renderNewsfeed() {
             communityMap.fitBounds(reportBounds, { padding: [28, 28], maxZoom: 14 });
         }
     }
-    window.setTimeout(() => communityMap && communityMap.invalidateSize(), 80);
+    scheduleCommunityMapResize();
+    window.setTimeout(scheduleCommunityMapResize, 180);
 }
 
 function focusNewsfeedReport(reportId) {
@@ -2648,21 +2680,36 @@ function addImageUploadStyles() {
             line-height: 1.55;
         }
         .citizen-image-picker {
-            display: inline-flex;
+            display: flex;
             align-items: center;
             justify-content: center;
             gap: 8px;
-            min-height: 34px;
-            padding: 6px 10px;
+            width: 100%;
+            min-height: 54px;
+            padding: 12px 16px;
             border: 1px solid var(--border-color, #d8dce5);
             border-radius: 10px;
             cursor: pointer;
-            font-size: 12px;
-            font-weight: 600;
+            font-size: 13px;
+            font-weight: 700;
             background: var(--card-bg, #fff);
-            color: inherit;
+            color: var(--text-color, #18352f);
+            text-align: center;
+            transition: background .18s ease, border-color .18s ease, color .18s ease;
         }
         .citizen-image-picker:hover { filter: brightness(.97); }
+        body.dark .citizen-image-picker {
+            background: #223a34;
+            border-color: #42665a;
+            color: #f0f7f4;
+        }
+        body.dark .citizen-image-picker:hover {
+            background: #2b4940;
+            border-color: #5a8b79;
+            color: #ffffff;
+        }
+        .citizen-image-picker > span { color: inherit; }
+        .citizen-image-picker > span:first-child { font-size: 19px; line-height: 1; }
         .citizen-image-picker input { display: none; }
         .citizen-image-count {
             display: inline-block;
