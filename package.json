@@ -24,7 +24,8 @@
     "seed:admin": "node scripts/seedAdminAccount.js",
     "migrate:admin": "node scripts/migrateAdminPortal.js",
     "reset:institution-passwords": "node scripts/seedInstitutionAccounts.js --reset-passwords",
-    "migrate:uploads:cloudinary": "node scripts/migrateUploadsToCloudinary.js"
+    "migrate:uploads:cloudinary": "node scripts/migrateUploadsToCloudinary.js",
+    "seed:test-citizens": "node scripts/seedFiveCitizensFiftyReports.js"
   },
   "keywords": [],
   "author": "",
