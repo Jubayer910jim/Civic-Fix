@@ -86,7 +86,6 @@ async function main() {
     const connection = await db.getConnection();
     const passwordHash = await bcrypt.hash(process.env.TEST_CITIZEN_SHARED_PASSWORD, 12);
     const reportIds = [];
-    const reportOwners = [];
 
     try {
         await connection.beginTransaction();
@@ -119,7 +118,6 @@ async function main() {
             );
             const reportId = created.insertId;
             reportIds.push(reportId);
-            reportOwners.push(userIndex);
 
             await connection.query(
                 "INSERT INTO report_status_history (report_id, old_status, new_status, actor_user_id, actor_role, action_label, remarks) VALUES (?, NULL, 'pending', ?, 'citizen', 'Complaint submitted', 'Synthetic Dhaka test report; scenario is not a verified incident.')",
